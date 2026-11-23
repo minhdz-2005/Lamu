@@ -21,7 +21,7 @@ const trimLower = ({ value }: { value: unknown }) =>
 // BR-FMT-04: same slug rule for organizations and events.
 export const SLUG = /^[a-z0-9](?:-?[a-z0-9]){2,59}$/;
 // BR-FMT-07: input must carry an explicit offset (frontend sends +07:00).
-const WITH_OFFSET = /(Z|[+-]\d{2}:\d{2})$/;
+export const WITH_OFFSET = /(Z|[+-]\d{2}:\d{2})$/;
 export const TIMEZONE = "Asia/Ho_Chi_Minh";
 
 // BR-FMT-09: fixed keys {name, address}; empty strings allowed; extra keys are

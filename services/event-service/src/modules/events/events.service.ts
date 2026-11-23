@@ -5,6 +5,7 @@ import { DATABASE, type Database } from "../../database";
 import type { Event } from "../../generated/client";
 import { AuthorizationService } from "./authorization.service";
 import { type CreateEventDto, TIMEZONE } from "./dto/create-event.dto";
+import type { ListQuery } from "./list-query";
 
 const TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
 
@@ -96,10 +97,145 @@ export class EventsService {
   }
 
   async get(userId: string, eventId: string) {
-    const event = await this.db.event.findUnique({ where: { id: eventId } });
-    if (!event) fail(404, "NOT_FOUND", "Event not found");
+    const event = await this.load(eventId);
     // Check after loading: the permission is scoped to this event (and its org).
     await this.authz.require(userId, "event.read", { type: "EVENT", id: event.id });
     return toView(event);
   }
+
+  // Organizer calendar. Window filter is on starts_at: [from, to).
+  async list(userId: string, organizationId: string, q: ListQuery) {
+    await this.authz.require(userId, "event.read", {
+      type: "ORG",
+      id: organizationId,
+    });
+    const where = {
+      organization_id: organizationId,
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.from || q.to
+        ? { starts_at: { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lt: q.to } : {}) } }
+        : {}),
+    };
+    const [rows, total] = await this.db.$transaction([
+      this.db.event.findMany({
+        where,
+        orderBy: [{ starts_at: "asc" }, { id: "asc" }],
+        take: q.limit,
+        skip: q.offset,
+        select: { id: true, title: true, slug: true, status: true, starts_at: true, ends_at: true },
+      }),
+      this.db.event.count({ where }),
+    ]);
+    return {
+      items: rows.map((e) => ({
+        id: e.id,
+        title: e.title,
+        slug: e.slug,
+        status: e.status,
+        starts_at: e.starts_at.toISOString(),
+        ends_at: e.ends_at.toISOString(),
+      })),
+      total,
+      limit: q.limit,
+      offset: q.offset,
+    };
+  }
+
+  // DRAFT -> PUBLISHED. The state change and the EventPublished outbox row
+  // commit together, so a message exists if and only if the publish happened.
+  async publish(userId: string, eventId: string) {
+    const event = await this.load(eventId);
+    await this.authz.require(userId, "event.publish", { type: "EVENT", id: event.id });
+    if (event.status !== "DRAFT")
+      fail(409, "CONFLICT", "Only a DRAFT event can be published");
+
+    const now = new Date();
+    await this.db.$transaction(async (tx) => {
+      // Conditional update: a concurrent publish/cancel makes count 0.
+      const changed = await tx.event.updateMany({
+        where: { id: event.id, status: "DRAFT" },
+        data: { status: "PUBLISHED", published_at: now, version: { increment: 1 } },
+      });
+      if (changed.count !== 1)
+        fail(409, "CONFLICT", "Event status changed, reload and retry");
+      const saved = await tx.event.findUniqueOrThrow({ where: { id: event.id } });
+      await tx.outboxEvent.create({
+        data: envelope("EventPublished", saved, now, payloadOf(saved)),
+      });
+    });
+    return { status: "PUBLISHED" };
+  }
+
+  // DRAFT|PUBLISHED -> CANCELLED. EventCancelled is emitted only when the
+  // event had been PUBLISHED: a DRAFT was never announced, so no consumer
+  // (Registration snapshot, Payment refunds) has anything to undo.
+  async cancel(userId: string, eventId: string, reason: string) {
+    const event = await this.load(eventId);
+    await this.authz.require(userId, "event.cancel", { type: "EVENT", id: event.id });
+    if (event.status === "CANCELLED")
+      fail(409, "CONFLICT", "Event is already cancelled");
+
+    const now = new Date();
+    await this.db.$transaction(async (tx) => {
+      const changed = await tx.event.updateMany({
+        where: { id: event.id, status: event.status },
+        data: {
+          status: "CANCELLED",
+          cancelled_at: now,
+          cancelled_reason: reason,
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1)
+        fail(409, "CONFLICT", "Event status changed, reload and retry");
+      if (event.status === "PUBLISHED") {
+        const saved = await tx.event.findUniqueOrThrow({ where: { id: event.id } });
+        await tx.outboxEvent.create({
+          data: envelope("EventCancelled", saved, now, {
+            ...payloadOf(saved),
+            cancelled_reason: reason,
+          }),
+        });
+      }
+    });
+    return { status: "CANCELLED" };
+  }
+
+  private async load(eventId: string) {
+    const event = await this.db.event.findUnique({ where: { id: eventId } });
+    if (!event) fail(404, "NOT_FOUND", "Event not found");
+    return event;
+  }
+}
+
+// Payload fields required by shared/contracts/events/README.md.
+function payloadOf(e: Event) {
+  return {
+    event_id: e.id,
+    organization_id: e.organization_id,
+    slug: e.slug,
+    title: e.title,
+    status: e.status,
+    starts_at: e.starts_at.toISOString(),
+    ends_at: e.ends_at.toISOString(),
+  };
+}
+
+// Common envelope; event_id doubles as the broker message_id for dedupe.
+function envelope(
+  type: "EventPublished" | "EventCancelled",
+  e: Event,
+  occurredAt: Date,
+  payload: Record<string, string>,
+) {
+  return {
+    event_id: randomUUID(),
+    event_type: type,
+    version: 1,
+    occurred_at: occurredAt,
+    aggregate_type: "event",
+    aggregate_id: e.id,
+    producer: "event-service",
+    payload,
+  };
 }
