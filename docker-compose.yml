@@ -161,6 +161,9 @@ services:
       UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-3000}
       APP_ENV: ${APP_ENV:-local}
       HTTP_LOG: "1"
+      # Per-IP limit; behind the Gateway all users share one IP, and the
+      # Gateway already limits each client.
+      RATE_LIMIT_MAX: ${EVENT_RATE_LIMIT_MAX:-300}
     depends_on:
       event-migrate:
         condition: service_completed_successfully
@@ -169,6 +172,25 @@ services:
       interval: 5s
       timeout: 4s
       retries: 15
+    networks: [backend]
+  # Publishes event_db outbox rows to RabbitMQ (lamu.events). Same image as
+  # event-service; runs with: docker compose --profile event up -d event-worker
+  event-worker:
+    profiles: [event]
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+    command: ["node", "services/event-service/dist/messaging/main.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
+      RABBITMQ_USER: ${RABBITMQ_USER:-luma}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-local_dev_only}
+    depends_on:
+      event-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    stop_grace_period: 20s
     networks: [backend]
   identity-db:
     image: postgres:16-alpine

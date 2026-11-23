@@ -27,6 +27,8 @@ COPY --from=build /app/services/event-service/dist services/event-service/dist
 COPY --from=build /app/services/event-service/package.json services/event-service/package.json
 COPY --from=build /app/shared/libraries/runtime/dist shared/libraries/runtime/dist
 COPY --from=build /app/shared/libraries/runtime/package.json shared/libraries/runtime/package.json
+# The outbox worker validates envelopes against the shared message schemas.
+COPY shared/contracts/events shared/contracts/events
 ENV NODE_ENV=production PORT=8080
 USER node
 CMD ["node","services/event-service/dist/main.js"]
