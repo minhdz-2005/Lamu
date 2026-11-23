@@ -63,3 +63,19 @@ model OutboxEvent {
   @@index([status, occurred_at])
   @@map("outbox_events")
 }
+
+// Idempotency-Key replay store for POST /events, /publish, /cancel. The row
+// commits in the same transaction as the use case (see application/idempotency.ts).
+model IdempotencyKey {
+  user_id       String   @db.Uuid
+  key           String   @db.VarChar(128)
+  operation     String   @db.VarChar(200)
+  request_hash  String   @db.Char(64)
+  response_body Json?
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  expires_at    DateTime @db.Timestamptz(6)
+
+  @@id([user_id, key])
+  @@index([expires_at])
+  @@map("idempotency_keys")
+}

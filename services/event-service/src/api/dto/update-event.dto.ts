@@ -8,12 +8,8 @@ import {
   Matches,
   ValidateNested,
 } from "class-validator";
-import { SLUG, VenueDto, WITH_OFFSET } from "./create-event.dto";
-
-const trim = ({ value }: { value: unknown }) =>
-  typeof value === "string" ? value.trim() : value;
-const trimLower = ({ value }: { value: unknown }) =>
-  typeof value === "string" ? value.trim().toLowerCase() : value;
+import { SLUG, WITH_OFFSET } from "../../domain/event";
+import { trim, trimLower, VenueDto } from "./create-event.dto";
 
 // Partial update: same rules as create for every field that is present.
 // organization_id and timezone are not editable; status changes go through

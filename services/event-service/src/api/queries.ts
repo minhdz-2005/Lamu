@@ -1,22 +1,12 @@
 import { fail } from "@lamu/runtime";
-import { WITH_OFFSET } from "./dto/create-event.dto";
-
-export const STATUSES = ["DRAFT", "PUBLISHED", "CANCELLED"] as const;
-export type EventStatus = (typeof STATUSES)[number];
-
-export interface ListQuery {
-  status?: EventStatus;
-  from?: Date;
-  to?: Date;
-  limit: number;
-  offset: number;
-}
+import { type EventStatus, STATUSES, WITH_OFFSET } from "../domain/event";
+import type { OrganizerQuery, PublicQuery } from "../application/events.service";
 
 const ALLOWED = ["status", "from", "to", "limit", "offset"];
 
 // Parsed by hand like Identity's pagination(): a repeated parameter arrives as
 // an array and is rejected instead of silently taking the first value.
-export function parseListQuery(query: Record<string, unknown>): ListQuery {
+export function parseListQuery(query: Record<string, unknown>): OrganizerQuery {
   if (Object.keys(query).some((k) => !ALLOWED.includes(k)))
     fail(400, "VALIDATION_FAILED", "Invalid query");
 
@@ -68,16 +58,9 @@ export function parseListQuery(query: Record<string, unknown>): ListQuery {
   };
 }
 
-export interface PublicListQuery {
-  q?: string;
-  from?: Date;
-  limit: number;
-  offset: number;
-}
-
 // GET /public/events?q=&from=&limit=&offset=. Reuses the organizer parser for
 // from/limit/offset; q is a trimmed, case-insensitive substring (1–100 chars).
-export function parsePublicQuery(query: Record<string, unknown>): PublicListQuery {
+export function parsePublicQuery(query: Record<string, unknown>): PublicQuery {
   if (Object.keys(query).some((k) => !["q", "from", "limit", "offset"].includes(k)))
     fail(400, "VALIDATION_FAILED", "Invalid query");
   const { q, ...rest } = query;

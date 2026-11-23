@@ -9,8 +9,8 @@ import {
 import { NestFactory } from "@nestjs/core";
 import { fail, setupHttp } from "@lamu/runtime";
 import { type EventConfig, toRuntimeConfig } from "./config";
-import { createDatabase, type Database, DATABASE } from "./database";
-import { EventsModule } from "./modules/events/events.module";
+import { createDatabase, type Database, DATABASE } from "./infrastructure/database";
+import { EventsModule } from "./events.module";
 
 @Controller()
 class HealthController {
