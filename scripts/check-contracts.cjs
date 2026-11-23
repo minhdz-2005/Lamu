@@ -18,13 +18,16 @@ function refs(value) {
 }
 (async () => {
   const identity = read("identity.openapi.json"),
+    event = read("event.openapi.json"),
     gateway = read("gateway.openapi.json");
   refs(identity);
+  refs(event);
   refs(gateway);
-  await Parser.validate(identity);
-  await Parser.validate(gateway);
+  // Parser.validate may dereference in place, so it gets copies.
+  for (const doc of [identity, event, gateway])
+    await Parser.validate(JSON.parse(JSON.stringify(doc)));
   assert.deepEqual(
-    require("./contract-projection.cjs").project(identity),
+    require("./contract-projection.cjs").project(identity, event),
     gateway,
   );
   console.log(
