@@ -3,7 +3,7 @@
   "info": {
     "title": "Gateway auth, organizations, media and recovery",
     "version": "1.5.0",
-    "description": "Canonical HTTP contract v1.5.0. Adds an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.1.0-draft."
+    "description": "Canonical HTTP contract v1.5.0. Adds an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.2.0-draft."
   },
   "servers": [
     {
@@ -3927,6 +3927,28 @@
         ],
         "summary": "Create a DRAFT event",
         "description": "Permission event.create on the organization. No message is emitted for DRAFT.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Single UUID; otherwise a new UUID is generated. Not an identity claim."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "description": "One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3939,7 +3961,7 @@
         },
         "responses": {
           "201": {
-            "description": "DRAFT created",
+            "description": "DRAFT created, or the stored result of the same Idempotency-Key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3949,7 +3971,7 @@
             }
           },
           "400": {
-            "description": "VALIDATION_FAILED (field rules, ends_at <= starts_at, ends more than two years ahead, unknown field)",
+            "description": "VALIDATION_FAILED (field rules, ends_at <= starts_at, ends more than two years ahead, unknown field, invalid key), IDEMPOTENCY_KEY_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
@@ -3979,7 +4001,7 @@
             }
           },
           "409": {
-            "description": "SLUG_TAKEN",
+            "description": "SLUG_TAKEN, CONFLICT (key reused for another request), IDEMPOTENCY_IN_PROGRESS",
             "content": {
               "application/json": {
                 "schema": {
@@ -4008,19 +4030,7 @@
               }
             }
           }
-        },
-        "parameters": [
-          {
-            "name": "X-Request-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Single UUID; otherwise a new UUID is generated. Not an identity claim."
-          }
-        ]
+        }
       }
     },
     "/api/events/{eventId}": {
@@ -4301,15 +4311,35 @@
               "format": "uuid"
             },
             "description": "A value that is not a UUID answers 404 NOT_FOUND, like an unknown event."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "description": "One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing."
           }
         ],
         "responses": {
           "200": {
-            "description": "Published",
+            "description": "Published, or the stored result of the same Idempotency-Key",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EventStatusResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "IDEMPOTENCY_KEY_REQUIRED, VALIDATION_FAILED (invalid key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
                 }
               }
             }
@@ -4345,7 +4375,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT (not DRAFT, or status changed concurrently)",
+            "description": "CONFLICT (not DRAFT, status changed concurrently, key reused for another request), IDEMPOTENCY_IN_PROGRESS",
             "content": {
               "application/json": {
                 "schema": {
@@ -4414,6 +4444,16 @@
               "format": "uuid"
             },
             "description": "A value that is not a UUID answers 404 NOT_FOUND, like an unknown event."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "description": "One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing."
           }
         ],
         "requestBody": {
@@ -4428,7 +4468,7 @@
         },
         "responses": {
           "200": {
-            "description": "Cancelled",
+            "description": "Cancelled, or the stored result of the same Idempotency-Key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4438,7 +4478,7 @@
             }
           },
           "400": {
-            "description": "VALIDATION_FAILED",
+            "description": "VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
@@ -4478,7 +4518,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT (already CANCELLED, or status changed concurrently)",
+            "description": "CONFLICT (already CANCELLED, status changed concurrently, key reused for another request), IDEMPOTENCY_IN_PROGRESS",
             "content": {
               "application/json": {
                 "schema": {
@@ -6175,6 +6215,8 @@
                   "CONFLICT",
                   "SLUG_TAKEN",
                   "TIME_LOCKED",
+                  "IDEMPOTENCY_KEY_REQUIRED",
+                  "IDEMPOTENCY_IN_PROGRESS",
                   "RATE_LIMITED",
                   "SERVICE_UNAVAILABLE",
                   "UPSTREAM_UNAVAILABLE",
