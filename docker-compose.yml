@@ -116,6 +116,8 @@ services:
       dockerfile: gateway/Dockerfile
     environment:
       IDENTITY_URL: http://identity-service:8080
+      # Event routes answer 502 until the event profile is also up.
+      EVENT_URL: ${EVENT_URL:-http://event-service:8080}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}

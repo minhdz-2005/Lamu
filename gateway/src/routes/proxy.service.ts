@@ -10,6 +10,11 @@ export class ProxyService {
     req: Request,
     res: Response,
     context?: { sub: string; sid: string },
+    // Defaults to Identity; Event routes pass their own upstream.
+    target: { url: string; name: string } = {
+      url: this.config.identityUrl,
+      name: "Identity",
+    },
   ) {
     if (headerValues(req, "authorization").length > 1)
       fail(401, "UNAUTHENTICATED", "Duplicate authorization");
@@ -50,7 +55,7 @@ export class ProxyService {
     );
     try {
       const upstream = await fetch(
-        this.config.identityUrl.replace(/\/$/, "") + path,
+        target.url.replace(/\/$/, "") + path,
         {
           method: req.method,
           headers,
@@ -76,8 +81,8 @@ export class ProxyService {
       return res.status(upstream.status).json(body);
     } catch {
       if (signal.aborted)
-        fail(504, "UPSTREAM_TIMEOUT", "Identity request timed out");
-      fail(502, "UPSTREAM_UNAVAILABLE", "Identity unavailable");
+        fail(504, "UPSTREAM_TIMEOUT", `${target.name} request timed out`);
+      fail(502, "UPSTREAM_UNAVAILABLE", `${target.name} unavailable`);
     }
   }
 }

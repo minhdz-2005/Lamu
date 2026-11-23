@@ -1,0 +1,92 @@
+import {
+  Controller,
+  Get,
+  Inject,
+  Param,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from "@nestjs/common";
+import type { Response } from "express";
+import { fail } from "@lamu/runtime";
+import { JwtGuard, type VerifiedRequest } from "../auth/jwt.guard";
+import { ProxyService } from "./proxy.service";
+
+export const EVENT_URL = Symbol("EVENT_URL");
+
+// EVENT_URL is optional so the M1 stack still starts without Event Service.
+// Same shape rules as IDENTITY_URL: http(s), no credentials, query or hash.
+export function loadEventUrl(env: NodeJS.ProcessEnv): string | undefined {
+  const raw = env.EVENT_URL?.trim();
+  if (!raw) return undefined;
+  const u = new URL(raw);
+  if (
+    !["http:", "https:"].includes(u.protocol) ||
+    u.username ||
+    u.password ||
+    u.search ||
+    u.hash
+  )
+    throw new Error("Invalid EVENT_URL");
+  return raw;
+}
+
+// Forwards the organizer event API to Event Service. The JWT is verified here
+// and X-User-Id is set from its sub claim; client identity headers are dropped.
+@Controller("api")
+@UseGuards(JwtGuard)
+export class EventsController {
+  constructor(
+    private readonly proxy: ProxyService,
+    @Inject(EVENT_URL) private readonly eventUrl: string | undefined,
+  ) {}
+
+  @Post("events") create(@Req() req: VerifiedRequest, @Res() res: Response) {
+    return this.forward("/events", req, res);
+  }
+  @Get("events/:eventId") get(
+    @Param("eventId") id: string,
+    @Req() req: VerifiedRequest,
+    @Res() res: Response,
+  ) {
+    return this.forward("/events/" + encodeURIComponent(id), req, res);
+  }
+  @Post("events/:eventId/publish") publish(
+    @Param("eventId") id: string,
+    @Req() req: VerifiedRequest,
+    @Res() res: Response,
+  ) {
+    return this.forward("/events/" + encodeURIComponent(id) + "/publish", req, res);
+  }
+  @Post("events/:eventId/cancel") cancel(
+    @Param("eventId") id: string,
+    @Req() req: VerifiedRequest,
+    @Res() res: Response,
+  ) {
+    return this.forward("/events/" + encodeURIComponent(id) + "/cancel", req, res);
+  }
+  @Get("organizations/:orgId/events") list(
+    @Param("orgId") org: string,
+    @Req() req: VerifiedRequest,
+    @Res() res: Response,
+  ) {
+    const query = req.originalUrl.includes("?")
+      ? req.originalUrl.slice(req.originalUrl.indexOf("?"))
+      : "";
+    return this.forward(
+      "/organizations/" + encodeURIComponent(org) + "/events" + query,
+      req,
+      res,
+    );
+  }
+
+  private forward(path: string, req: VerifiedRequest, res: Response) {
+    if (!this.eventUrl)
+      fail(503, "SERVICE_UNAVAILABLE", "Event service not configured");
+    return this.proxy.forward(path, req, res, req.identity, {
+      url: this.eventUrl,
+      name: "Event",
+    });
+  }
+}
