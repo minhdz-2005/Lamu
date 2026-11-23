@@ -15,9 +15,16 @@ pass=0; fail=0
 check() { # name expected actual detail
   if [ "$2" = "$3" ]; then pass=$((pass+1)); printf "PASS  %-44s %s\n" "$1" "$3";
   else fail=$((fail+1)); printf "FAIL  %-44s expected %s got %s\n      %s\n" "$1" "$2" "$3" "$4"; fi; }
-req() { # method path [body] [noauth]
+RUN_ID="smoke-$RANDOM$RANDOM"
+req() { # method path [body] [noauth] [idempotency-key|nokey]
   local args=(-s -o resp.json -w "%{http_code}" -X "$1" "$B$2" -H "Content-Type: application/json")
   [ "$4" != noauth ] && args+=(-H "X-User-Id: $U")
+  # POST is not idempotent: every POST carries a fresh Idempotency-Key unless
+  # the test passes its own key, or "nokey" to send none. req runs inside $(...)
+  # subshells, so the key comes from the clock, not from a shell counter.
+  if [ "$1" = POST ] && [ "$5" != nokey ]; then
+    args+=(-H "Idempotency-Key: ${5:-$RUN_ID-$(date +%s%N)-$RANDOM}")
+  fi
   if [ -n "$3" ]; then printf '%s' "$3" > req.json; args+=(--data-binary @req.json); fi
   curl "${args[@]}"; }
 body() { # org slug [starts] [ends] [venue] [extra-json-fields]
@@ -152,6 +159,18 @@ req POST /events/$P/cancel '{"reason":"Kiểm thử trang công khai"}' >/dev/nu
 check "PUBLIC detail event đã hủy sau publish -> 200 CANCELLED" ok "$(c=$(req GET "/public/events/pub-$SLUG" "" noauth); [ "$c" = 200 ] && has '"status":"CANCELLED"')" "$(cat resp.json)"
 check "PUBLIC list không còn event đã hủy" 0 "$(req GET "/public/events?q=$SLUG" "" noauth >/dev/null; total)"
 
+# --- Idempotency-Key: POST gọi lại với cùng key trả kết quả cũ, không chạy lại.
+K="$RUN_ID-idem"
+check "POST thiếu Idempotency-Key -> 400" ok "$(c=$(req POST /events "$(body $ORG3 "idem-$SLUG")" "" nokey); [ "$c" = 400 ] && has IDEMPOTENCY_KEY_REQUIRED)" "$(cat resp.json)"
+check "POST Idempotency-Key sai định dạng -> 400" 400 "$(req POST /events "$(body $ORG3 "idem-$SLUG")" "" 'có dấu cách')"
+check "POST lần 1 với key -> 201" 201 "$(req POST /events "$(body $ORG3 "idem-$SLUG")" "" "$K")" "$(cat resp.json)"
+FIRST=$(idof)
+check "POST lặp cùng key, cùng body -> 201 cùng event_id" "201/$FIRST" "$(c=$(req POST /events "$(body $ORG3 "idem-$SLUG")" "" "$K"); echo "$c/$(idof)")" "$(cat resp.json)"
+check "POST cùng key nhưng body khác -> 409" 409 "$(req POST /events "$(body $ORG3 "idem2-$SLUG")" "" "$K")" "$(cat resp.json)"
+check "PUBLISH lặp cùng key -> 200 cả hai lần" "200/200" "$(a=$(req POST /events/$FIRST/publish "" "" "$K-pub"); b=$(req POST /events/$FIRST/publish "" "" "$K-pub"); echo "$a/$b")" "$(cat resp.json)"
+check "PUBLISH key mới sau khi đã publish -> 409" 409 "$(req POST /events/$FIRST/publish)"
+check "CANCEL lặp cùng key -> 200 cả hai lần" "200/200" "$(a=$(req POST /events/$FIRST/cancel '{"reason":"Trùng lịch"}' "" "$K-can"); b=$(req POST /events/$FIRST/cancel '{"reason":"Trùng lịch"}' "" "$K-can"); echo "$a/$b")"
+
 # Outbox: cần Docker Compose ở thư mục gốc repo; đặt SKIP_DB=1 để bỏ qua.
 if [ -z "$SKIP_DB" ] && command -v docker >/dev/null; then
   sql() { (cd "$ROOT" && docker compose exec -T event-db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\${POSTGRES_DB:-event_db}\" -tAc \"$1\"") 2>/dev/null | tr -d '\r '; }
@@ -165,6 +184,17 @@ if [ -z "$SKIP_DB" ] && command -v docker >/dev/null; then
   (cd "$ROOT" && docker compose exec -T event-db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\${POSTGRES_DB:-event_db}\" -tAc \"select json_build_object('event_id',event_id,'event_type',event_type,'version',version,'occurred_at',occurred_at,'aggregate_type',aggregate_type,'aggregate_id',aggregate_id,'producer',producer,'payload',payload) from outbox_events where aggregate_id in ('$A','$P')\"") 2>/dev/null | tr -d '\r' > "$WORK/outbox.jsonl"
   check "OUTBOX: 6 dòng khớp JSON Schema v1" ok "$(cd "$ROOT" && node scripts/check-event-messages.cjs --from-db "$WORK/outbox.jsonl" 2>&1 | grep -q '6 outbox rows' && echo ok || node scripts/check-event-messages.cjs --from-db "$WORK/outbox.jsonl" 2>&1 | tail -1)"
   rm -f "$WORK/outbox.jsonl"
+  check "IDEMPOTENCY: chỉ 1 event được tạo cho key lặp" 1 "$(sql "select count(*) from events where slug='idem-$SLUG'")"
+  check "IDEMPOTENCY: publish lặp chỉ ghi 1 EventPublished" 1 "$(sql "select count(*) from outbox_events where aggregate_id='$FIRST' and event_type='EventPublished'")"
+  # Worker (tùy chọn): nếu event-worker đang chạy, outbox của lần chạy này phải về SENT.
+  if (cd "$ROOT" && docker compose ps --status running event-worker 2>/dev/null | grep -q event-worker); then
+    ids="'$A','$P','$FIRST'"; left=1
+    for _ in $(seq 30); do left=$(sql "select count(*) from outbox_events where aggregate_id in ($ids) and status<>'SENT'"); [ "$left" = 0 ] && break; sleep 1; done
+    check "WORKER: mọi outbox của lần chạy -> SENT" 0 "$left"
+    check "WORKER: không có dòng PARKED" 0 "$(sql "select count(*) from outbox_events where aggregate_id in ($ids) and status='PARKED'")"
+  else
+    echo "      (bỏ qua kiểm tra worker: event-worker không chạy)"
+  fi
 fi
 
 cd / && rm -f "$WORK/req.json" "$WORK/resp.json" && rmdir "$WORK"
