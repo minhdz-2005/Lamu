@@ -34,6 +34,8 @@ model Event {
   @@unique([organization_id, slug])
   @@index([status, starts_at])
   @@index([organization_id, starts_at])
+  // GET /public/events/{slug}: slug is unique per organization only.
+  @@index([slug])
   @@map("events")
 }
 

@@ -67,3 +67,28 @@ export function parseListQuery(query: Record<string, unknown>): ListQuery {
     offset: int(query.offset, 0, 0, 2147483647),
   };
 }
+
+export interface PublicListQuery {
+  q?: string;
+  from?: Date;
+  limit: number;
+  offset: number;
+}
+
+// GET /public/events?q=&from=&limit=&offset=. Reuses the organizer parser for
+// from/limit/offset; q is a trimmed, case-insensitive substring (1–100 chars).
+export function parsePublicQuery(query: Record<string, unknown>): PublicListQuery {
+  if (Object.keys(query).some((k) => !["q", "from", "limit", "offset"].includes(k)))
+    fail(400, "VALIDATION_FAILED", "Invalid query");
+  const { q, ...rest } = query;
+  const base = parseListQuery(rest);
+  if (q !== undefined && (typeof q !== "string" || q.trim().length > 100))
+    fail(400, "VALIDATION_FAILED", "Invalid q");
+  const text = typeof q === "string" ? q.trim() : "";
+  return {
+    q: text || undefined,
+    from: base.from,
+    limit: base.limit,
+    offset: base.offset,
+  };
+}
