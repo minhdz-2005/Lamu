@@ -10,6 +10,7 @@ import { NestFactory } from "@nestjs/core";
 import { fail, setupHttp } from "@lamu/runtime";
 import { type EventConfig, toRuntimeConfig } from "./config";
 import { createDatabase, type Database, DATABASE } from "./database";
+import { EventsModule } from "./modules/events/events.module";
 
 @Controller()
 class HealthController {
@@ -42,6 +43,7 @@ export async function createEventApp(config: EventConfig, database?: Database) {
   const db = database ?? createDatabase(config.databaseUrl);
 
   @Module({
+    imports: [EventsModule.register(config, db)],
     controllers: [HealthController],
     providers: [
       { provide: DATABASE, useValue: db },
