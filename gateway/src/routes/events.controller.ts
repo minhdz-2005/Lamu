@@ -3,12 +3,13 @@ import {
   Get,
   Inject,
   Param,
+  Patch,
   Post,
   Req,
   Res,
   UseGuards,
 } from "@nestjs/common";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { fail } from "@lamu/runtime";
 import { JwtGuard, type VerifiedRequest } from "../auth/jwt.guard";
 import { ProxyService } from "./proxy.service";
@@ -52,6 +53,13 @@ export class EventsController {
   ) {
     return this.forward("/events/" + encodeURIComponent(id), req, res);
   }
+  @Patch("events/:eventId") update(
+    @Param("eventId") id: string,
+    @Req() req: VerifiedRequest,
+    @Res() res: Response,
+  ) {
+    return this.forward("/events/" + encodeURIComponent(id), req, res, true);
+  }
   @Post("events/:eventId/publish") publish(
     @Param("eventId") id: string,
     @Req() req: VerifiedRequest,
@@ -71,22 +79,60 @@ export class EventsController {
     @Req() req: VerifiedRequest,
     @Res() res: Response,
   ) {
-    const query = req.originalUrl.includes("?")
-      ? req.originalUrl.slice(req.originalUrl.indexOf("?"))
-      : "";
     return this.forward(
-      "/organizations/" + encodeURIComponent(org) + "/events" + query,
+      "/organizations/" + encodeURIComponent(org) + "/events" + queryOf(req),
       req,
       res,
     );
   }
 
-  private forward(path: string, req: VerifiedRequest, res: Response) {
+  private forward(
+    path: string,
+    req: VerifiedRequest,
+    res: Response,
+    ifMatch = false,
+  ) {
     if (!this.eventUrl)
       fail(503, "SERVICE_UNAVAILABLE", "Event service not configured");
     return this.proxy.forward(path, req, res, req.identity, {
       url: this.eventUrl,
       name: "Event",
+      ifMatch,
     });
   }
+}
+
+// Anonymous discovery API: no JWT, no identity headers forwarded.
+@Controller("api/public/events")
+export class PublicEventsController {
+  constructor(
+    private readonly proxy: ProxyService,
+    @Inject(EVENT_URL) private readonly eventUrl: string | undefined,
+  ) {}
+
+  @Get() list(@Req() req: Request, @Res() res: Response) {
+    return this.forward("/public/events" + queryOf(req), req, res);
+  }
+  @Get(":slug") get(
+    @Param("slug") slug: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    return this.forward("/public/events/" + encodeURIComponent(slug), req, res);
+  }
+
+  private forward(path: string, req: Request, res: Response) {
+    if (!this.eventUrl)
+      fail(503, "SERVICE_UNAVAILABLE", "Event service not configured");
+    return this.proxy.forward(path, req, res, undefined, {
+      url: this.eventUrl,
+      name: "Event",
+    });
+  }
+}
+
+function queryOf(req: Request) {
+  return req.originalUrl.includes("?")
+    ? req.originalUrl.slice(req.originalUrl.indexOf("?"))
+    : "";
 }

@@ -11,7 +11,7 @@ export class ProxyService {
     res: Response,
     context?: { sub: string; sid: string },
     // Defaults to Identity; Event routes pass their own upstream.
-    target: { url: string; name: string } = {
+    target: { url: string; name: string; ifMatch?: boolean } = {
       url: this.config.identityUrl,
       name: "Identity",
     },
@@ -40,6 +40,13 @@ export class ProxyService {
       if (keys.length !== 1 || !/^[A-Za-z0-9._:-]{1,128}$/.test(keys[0]))
         fail(400, "VALIDATION_FAILED", "Invalid Idempotency-Key");
       headers["idempotency-key"] = keys[0];
+    }
+    // Optimistic concurrency header, only for upstreams that ask for it.
+    if (target.ifMatch) {
+      const versions = headerValues(req, "if-match");
+      if (versions.length > 1)
+        fail(400, "VALIDATION_FAILED", "Invalid If-Match");
+      if (versions.length) headers["if-match"] = versions[0];
     }
     if (context) {
       headers["x-user-id"] = context.sub;

@@ -12,7 +12,11 @@ import {
   PublicOrganizationsController,
 } from "./routes/organizations.controller";
 import { JwtGuard } from "./auth/jwt.guard";
-import { EVENT_URL, EventsController } from "./routes/events.controller";
+import {
+  EVENT_URL,
+  EventsController,
+  PublicEventsController,
+} from "./routes/events.controller";
 import { SwaggerModule, type OpenAPIObject } from "@nestjs/swagger";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -44,6 +48,7 @@ export async function createGatewayApp(config: Config, eventUrl?: string) {
       OrganizationsController,
       PublicOrganizationsController,
       EventsController,
+      PublicEventsController,
     ],
     providers: [
       ProxyService,
