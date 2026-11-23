@@ -76,7 +76,9 @@ export function OrganizerPage() {
     try {
       // 05 §3.1: API có nhận ?status= nhưng UI lọc client-side để tab Bán vé/Check-in
       // nhìn thấy cả event DRAFT từ cùng một nguồn dữ liệu.
-      const data = await request<Paged<OrganizerEvent>>(`/organizations/${orgId}/events`);
+      const data = await request<Paged<OrganizerEvent>>(
+        `/organizations/${orgId}/events?limit=100`,
+      );
       setEvents(data.items);
     } catch (err) {
       setEventsError(describeError(err));

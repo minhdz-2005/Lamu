@@ -183,3 +183,24 @@ test("proxy forwards pagination, role replacement and idempotency, with a privat
     globalThis.fetch = original;
   }
 });
+
+test("organizer event API goes through the Gateway only at the Event Service paths", () => {
+  const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const routes = [
+    [`/organizations/${org}/events`, "GET"],
+    [`/events/${event}`, "GET"],
+    ["/events", "POST"],
+    [`/events/${event}/publish`, "POST"],
+    [`/events/${event}/cancel`, "POST"],
+  ];
+  for (const [path, method] of routes) {
+    assert.ok(identityPath(path));
+    for (const candidate of ["GET", "POST", "PUT", "PATCH", "DELETE"])
+      assert.equal(allowsIdentityRequest(candidate, path), candidate === method);
+  }
+  assert.ok(identityPath(`/organizations/${org}/events?limit=100`));
+  // Registration-owned paths stay on the mock API.
+  assert.ok(!identityPath(`/events/${event}/availability`));
+  assert.ok(!identityPath(`/events/${event}/ticket-types`));
+  assert.ok(!identityPath("/events/not-an-id/publish"));
+});

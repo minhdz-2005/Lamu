@@ -9,13 +9,18 @@ const org = `/organizations/${uuidPattern}`;
 const members = `${org}/members`;
 const sent = `${members}/invitations`;
 const inbox = "/users/me/invitations";
-const get = new RegExp(`^(?:/users/me|${inbox}|${org}|${members}|${sent})$`);
+// Event Service organizer API, also reached through the Gateway in real mode.
+const orgEvents = `${org}/events`;
+const event = `/events/${uuidPattern}`;
+const get = new RegExp(
+  `^(?:/users/me|${inbox}|${org}|${members}|${sent}|${orgEvents}|${event})$`,
+);
 const post = new RegExp(
-  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline))$`,
+  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel))$`,
 );
 const put = new RegExp(`^(?:/users/me/avatar|${org}/cover|${members}/${uuidPattern}/roles)$`);
 const patch = new RegExp(`^${org}$`);
-const paginated = new RegExp(`^(?:${members}|${sent}|${inbox})$`);
+const paginated = new RegExp(`^(?:${members}|${sent}|${inbox}|${orgEvents})$`);
 const matches = (pattern: RegExp, pathname: string) =>
   !/[\s%\\]/.test(pathname) && pattern.test(pathname);
 export const identityPath = (path: string) => {
