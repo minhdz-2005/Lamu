@@ -53,3 +53,36 @@ GET {{base}}/events/{{create.response.body.event_id}}
 ### Unknown id -> 404 NOT_FOUND
 GET {{base}}/events/44444444-4444-4444-8444-444444444444
 X-User-Id: {{user}}
+
+### Organizer calendar: events of one organization -> 200 {items, total, limit, offset}
+# Optional: status=DRAFT|PUBLISHED|CANCELLED, from/to (ISO with offset, %2B = "+"), limit 1-100, offset
+GET {{base}}/organizations/{{org}}/events?limit=10
+X-User-Id: {{user}}
+
+### Filter: published events starting from 20/12 (Vietnam time)
+GET {{base}}/organizations/{{org}}/events?status=PUBLISHED&from=2026-12-20T00:00:00%2B07:00
+X-User-Id: {{user}}
+
+### Publish the event created above: DRAFT -> PUBLISHED, writes EventPublished to outbox
+POST {{base}}/events/{{create.response.body.event_id}}/publish
+X-User-Id: {{user}}
+
+### Publish again -> 409 CONFLICT (only DRAFT can be published)
+POST {{base}}/events/{{create.response.body.event_id}}/publish
+X-User-Id: {{user}}
+
+### Cancel with a reason -> 200; writes EventCancelled because it was PUBLISHED
+POST {{base}}/events/{{create.response.body.event_id}}/cancel
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "reason": "Diễn giả không thể tham dự"
+}
+
+### Cancel without reason -> 400 VALIDATION_FAILED
+POST {{base}}/events/{{create.response.body.event_id}}/cancel
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{}
