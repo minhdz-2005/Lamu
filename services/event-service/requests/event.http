@@ -29,8 +29,29 @@ X-User-Id: {{user}}
 }
 
 ### Read it back -> 200, times in UTC (09:00+07:00 == 02:00Z)
+# @name read
 GET {{base}}/events/{{create.response.body.event_id}}
 X-User-Id: {{user}}
+
+### Edit the DRAFT: If-Match = the version just read -> 200 {event_id, version+1}
+# Send "Read it back" again before re-running, or you get 409 CONFLICT.
+PATCH {{base}}/events/{{create.response.body.event_id}}
+Content-Type: application/json
+X-User-Id: {{user}}
+If-Match: {{read.response.body.version}}
+
+{
+  "title": "Hội thảo SOA 2026 (cập nhật)",
+  "venue": { "name": "Hội trường B", "address": "227 Nguyễn Văn Cừ, Q5" }
+}
+
+### Stale version -> 409 CONFLICT
+PATCH {{base}}/events/{{create.response.body.event_id}}
+Content-Type: application/json
+X-User-Id: {{user}}
+If-Match: 999
+
+{ "title": "Ghi đè" }
 
 ### Same slug in the same organization -> 409 SLUG_TAKEN
 POST {{base}}/events
@@ -86,3 +107,9 @@ Content-Type: application/json
 X-User-Id: {{user}}
 
 {}
+
+### PUBLIC: search published events (no X-User-Id). q matches title or slug.
+GET {{base}}/public/events?q=hoi-thao&limit=10
+
+### PUBLIC: detail by slug -> 200 while PUBLISHED or CANCELLED after publish; DRAFT -> 404
+GET {{base}}/public/events/hoi-thao-soa-2026

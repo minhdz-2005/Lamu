@@ -107,6 +107,51 @@ check "CANCEL lần 2 -> 409" 409 "$(req POST /events/$A/cancel '{"reason":"x"}'
 check "PUBLISH event đã hủy -> 409" 409 "$(req POST /events/$A/publish)"
 check "CANCEL DRAFT -> 200" 200 "$(req POST /events/$BB/cancel '{"reason":"Dời lịch"}')" "$(cat resp.json)"
 
+# --- PATCH /events/{id} với If-Match = version đang đọc được.
+patch() { # id if-match body
+  printf '%s' "$3" > req.json
+  if [ -n "$2" ]; then curl -s -o resp.json -w '%{http_code}' -X PATCH "$B/events/$1" -H 'Content-Type: application/json' -H "X-User-Id: $U" -H "If-Match: $2" --data-binary @req.json
+  else curl -s -o resp.json -w '%{http_code}' -X PATCH "$B/events/$1" -H 'Content-Type: application/json' -H "X-User-Id: $U" --data-binary @req.json; fi; }
+ver() { sed -n 's/.*"version":\([0-9]*\).*/\1/p' resp.json; }
+req POST /events "$(body $ORG3 "pub-$SLUG" 2026-12-26T09:00:00+07:00 2026-12-26T17:00:00+07:00)" >/dev/null; P=$(idof)
+check "PATCH thiếu If-Match -> 400" 400 "$(patch $P "" '{"title":"Mới"}')"
+check "PATCH If-Match không phải số -> 400" 400 "$(patch $P abc '{"title":"Mới"}')"
+check "PATCH If-Match lệch version -> 409" 409 "$(patch $P 9 '{"title":"Mới"}')" "$(cat resp.json)"
+check "PATCH body rỗng -> 400" 400 "$(patch $P 1 '{}')"
+check "PATCH field lạ (status) -> 400" 400 "$(patch $P 1 '{"status":"PUBLISHED"}')"
+check "PATCH DRAFT đổi title -> 200" 200 "$(patch $P 1 '{"title":"Ngày hội SOA"}')" "$(cat resp.json)"
+check "  version 1 -> 2" 2 "$(ver)"
+check "PATCH không đổi gì -> 200, giữ version 2" "200/2" "$(c=$(patch $P 2 '{"title":"Ngày hội SOA"}'); echo "$c/$(ver)")"
+check "PATCH DRAFT đổi giờ (If-Match có ngoặc kép) -> 200" 200 "$(patch $P '"2"' '{"starts_at":"2026-12-27T09:00:00+07:00","ends_at":"2026-12-27T17:00:00+07:00"}')" "$(cat resp.json)"
+check "PATCH ends_at <= starts_at -> 400" 400 "$(patch $P 3 '{"ends_at":"2026-12-27T08:00:00+07:00"}')"
+check "PATCH slug trùng trong org -> 409 SLUG_TAKEN" ok "$(c=$(patch $P 3 '{"slug":"ev-c"}'); [ "$c" = 409 ] && has SLUG_TAKEN)" "$(cat resp.json)"
+check "PATCH id sai định dạng -> 404" 404 "$(patch abc 1 '{"title":"x"}')"
+req POST /events/$P/publish >/dev/null
+check "PATCH PUBLISHED đổi title -> 200 (version 5)" "200/5" "$(c=$(patch $P 4 "{\"title\":\"Ngày hội $SLUG\"}"); echo "$c/$(ver)")" "$(cat resp.json)"
+check "PATCH PUBLISHED đổi giờ -> 409 TIME_LOCKED" ok "$(c=$(patch $P 5 '{"starts_at":"2026-12-27T10:00:00+07:00"}'); [ "$c" = 409 ] && has TIME_LOCKED)" "$(cat resp.json)"
+check "PATCH PUBLISHED đổi slug -> 409" 409 "$(patch $P 5 '{"slug":"khac-han"}')"
+check "PATCH PUBLISHED đổi venue -> 200" 200 "$(patch $P 5 '{"venue":{"name":"Hội trường B"}}')" "$(cat resp.json)"
+check "PATCH event đã hủy -> 409" 409 "$(patch $A 3 '{"title":"x"}')" "$(cat resp.json)"
+
+# --- API công khai: không cần X-User-Id, chỉ thấy event đã publish.
+check "PUBLIC list theo q -> 200" 200 "$(req GET "/public/events?q=$SLUG" "" noauth)" "$(cat resp.json)"
+check "  chỉ event đã publish (1)" 1 "$(total)" "$(cat resp.json)"
+check "  item có organization_id, không có description" ok "$(grep -q '"organization_id"' resp.json && ! grep -q '"description"' resp.json && echo ok || echo no)"
+check "PUBLIC q viết HOA vẫn khớp slug" 1 "$(req GET "/public/events?q=$(echo "$SLUG" | tr a-z A-Z)" "" noauth >/dev/null; total)"
+check "PUBLIC q=% không khớp tất cả" 0 "$(req GET "/public/events?q=%25" "" noauth >/dev/null; total)" "$(cat resp.json)"
+check "PUBLIC q=_ không khớp tất cả" 0 "$(req GET "/public/events?q=_" "" noauth >/dev/null; total)"
+check "PUBLIC from sau event -> 0" 0 "$(req GET "/public/events?q=$SLUG&from=2027-01-01T00:00:00Z" "" noauth >/dev/null; total)"
+check "PUBLIC query lạ -> 400" 400 "$(req GET "/public/events?status=DRAFT" "" noauth)"
+check "PUBLIC limit=0 -> 400" 400 "$(req GET "/public/events?limit=0" "" noauth)"
+check "PUBLIC q dài 101 -> 400" 400 "$(req GET "/public/events?q=$(printf 'a%.0s' $(seq 101))" "" noauth)"
+check "PUBLIC detail theo slug -> 200" 200 "$(req GET "/public/events/pub-$SLUG" "" noauth)" "$(cat resp.json)"
+check "  có id/status, không lộ created_by/version" ok "$(grep -q "\"id\":\"$P\"" resp.json && grep -q '"status":"PUBLISHED"' resp.json && ! grep -q 'created_by\|"version"' resp.json && echo ok || echo no)" "$(cat resp.json)"
+check "PUBLIC detail event DRAFT -> 404" 404 "$(req GET "/public/events/$SLUG" "" noauth)"
+check "PUBLIC detail slug sai định dạng -> 404" 404 "$(req GET "/public/events/A_B" "" noauth)"
+req POST /events/$P/cancel '{"reason":"Kiểm thử trang công khai"}' >/dev/null
+check "PUBLIC detail event đã hủy sau publish -> 200 CANCELLED" ok "$(c=$(req GET "/public/events/pub-$SLUG" "" noauth); [ "$c" = 200 ] && has '"status":"CANCELLED"')" "$(cat resp.json)"
+check "PUBLIC list không còn event đã hủy" 0 "$(req GET "/public/events?q=$SLUG" "" noauth >/dev/null; total)"
+
 # Outbox: cần Docker Compose ở thư mục gốc repo; đặt SKIP_DB=1 để bỏ qua.
 if [ -z "$SKIP_DB" ] && command -v docker >/dev/null; then
   sql() { (cd "$ROOT" && docker compose exec -T event-db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\${POSTGRES_DB:-event_db}\" -tAc \"$1\"") 2>/dev/null | tr -d '\r '; }
@@ -114,6 +159,12 @@ if [ -z "$SKIP_DB" ] && command -v docker >/dev/null; then
   check "OUTBOX: EventCancelled cho A = 1" 1 "$(sql "select count(*) from outbox_events where aggregate_id='$A' and event_type='EventCancelled'")"
   check "OUTBOX: hủy DRAFT không phát event" 0 "$(sql "select count(*) from outbox_events where aggregate_id='$BB'")"
   check "OUTBOX: payload có cancelled_reason" 1 "$(sql "select count(*) from outbox_events where aggregate_id='$A' and payload ? 'cancelled_reason'")"
+  check "OUTBOX: sửa khi DRAFT không phát, sau publish phát 2 EventUpdated" 2 "$(sql "select count(*) from outbox_events where aggregate_id='$P' and event_type='EventUpdated'")"
+  check "OUTBOX: EventUpdated không có organization_id" 0 "$(sql "select count(*) from outbox_events where aggregate_id='$P' and event_type='EventUpdated' and payload ? 'organization_id'")"
+  # Mọi dòng outbox của lần chạy này phải khớp JSON Schema trong shared/contracts/events.
+  (cd "$ROOT" && docker compose exec -T event-db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\${POSTGRES_DB:-event_db}\" -tAc \"select json_build_object('event_id',event_id,'event_type',event_type,'version',version,'occurred_at',occurred_at,'aggregate_type',aggregate_type,'aggregate_id',aggregate_id,'producer',producer,'payload',payload) from outbox_events where aggregate_id in ('$A','$P')\"") 2>/dev/null | tr -d '\r' > "$WORK/outbox.jsonl"
+  check "OUTBOX: 6 dòng khớp JSON Schema v1" ok "$(cd "$ROOT" && node scripts/check-event-messages.cjs --from-db "$WORK/outbox.jsonl" 2>&1 | grep -q '6 outbox rows' && echo ok || node scripts/check-event-messages.cjs --from-db "$WORK/outbox.jsonl" 2>&1 | tail -1)"
+  rm -f "$WORK/outbox.jsonl"
 fi
 
 cd / && rm -f "$WORK/req.json" "$WORK/resp.json" && rmdir "$WORK"
