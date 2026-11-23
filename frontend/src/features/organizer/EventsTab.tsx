@@ -9,6 +9,7 @@ import { request } from "@/lib/apiClient";
 import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
+import { useIntentKey } from "./useIntentKey";
 import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
 import type { Right } from "./rights";
 
@@ -242,6 +243,7 @@ function CreateEventModal({
   const [errors, setErrors] = useState<Partial<Record<keyof DraftForm, string>>>({});
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const intentKey = useIntentKey();
 
   const set = (key: keyof DraftForm) => (value: string) => {
     setForm((prev) => {
@@ -279,21 +281,23 @@ function CreateEventModal({
     setBusy(true);
     setFailure(null);
     try {
+      const body = {
+        organization_id: orgId,
+        title: form.title.trim(),
+        slug: form.slug,
+        description: form.description.trim(),
+        starts_at: toRfc3339(form.starts_at),
+        ends_at: toRfc3339(form.ends_at),
+        timezone: form.timezone,
+        venue:
+          form.venue_name.trim() || form.venue_address.trim()
+            ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
+            : {},
+      };
       const created = await request<{ event_id: string; version: number }>("/events", {
         method: "POST",
-        body: {
-          organization_id: orgId,
-          title: form.title.trim(),
-          slug: form.slug,
-          description: form.description.trim(),
-          starts_at: toRfc3339(form.starts_at),
-          ends_at: toRfc3339(form.ends_at),
-          timezone: form.timezone,
-          venue:
-            form.venue_name.trim() || form.venue_address.trim()
-              ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
-              : {},
-        },
+        body,
+        headers: { "Idempotency-Key": intentKey(body) },
       });
       toast.push("Đã tạo bản nháp.", "success");
       onCreated(created.event_id);
@@ -415,6 +419,7 @@ function PublishDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [published, setPublished] = useState(false);
+  const intentKey = useIntentKey();
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
@@ -427,7 +432,10 @@ function PublishDialog({
     setBusy(true);
     setFailure(null);
     try {
-      await request(`/events/${event.id}/publish`, { method: "POST" });
+      await request(`/events/${event.id}/publish`, {
+        method: "POST",
+        headers: { "Idempotency-Key": intentKey(event.id) },
+      });
       setPublished(true);
       onRefresh();
       toast.push("Đã publish sự kiện.", "success");
@@ -509,6 +517,7 @@ function CancelDialog({
   const [error, setError] = useState<string | undefined>();
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const intentKey = useIntentKey();
 
   const submit = async () => {
     if (!reason.trim()) {
@@ -521,7 +530,11 @@ function CancelDialog({
     try {
       const result = await request<{ status: string; released?: number; voided?: number; refunded?: number }>(
         `/events/${event.id}/cancel`,
-        { method: "POST", body: { reason: reason.trim() } },
+        {
+          method: "POST",
+          body: { reason: reason.trim() },
+          headers: { "Idempotency-Key": intentKey({ event: event.id, reason: reason.trim() }) },
+        },
       );
       toast.push(`Đã hủy event (${result.status}).`, "success");
       onDone();
