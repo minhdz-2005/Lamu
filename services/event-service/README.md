@@ -55,3 +55,13 @@ docker compose --profile event exec event-db sh -c 'psql -U "$POSTGRES_USER" -d 
 ```
 
 Điểm còn mở cần nhóm chốt: giới hạn độ dài `venue` (tạm `name` ≤ 200, `address` ≤ 500); `GET /public/events/{slug}` nhập nhằng khi hai tổ chức trùng slug; NestJS đang tắt logger nên lỗi 500 chưa có stack trace trong log; publish/cancel chưa nhận `Idempotency-Key` (catalog yêu cầu cho endpoint ghi); có cho publish event đã qua giờ kết thúc không; hủy event `DRAFT` hiện không phát `EventCancelled`; `PATCH /events/{eventId}` chờ Registration cung cấp số chỗ đã bán/giữ cho `TIME_LOCKED`.
+
+## Nối với frontend qua Gateway
+
+Gateway chuyển `POST /api/events`, `GET /api/events/{id}`, `POST /api/events/{id}/publish|cancel`, `GET /api/organizations/{orgId}/events` sang `EVENT_URL` (mặc định `http://event-service:8080`), sau khi verify JWT và tự gắn `X-User-Id`. Frontend ở `NEXT_PUBLIC_AUTH_MODE=real` gọi các path này qua Gateway; ở `mock` vẫn dùng dữ liệu giả. Loại vé, giữ chỗ, check-in vẫn là mock (Registration chưa có), nên tab "Bán vé" của event thật báo không tìm thấy dữ liệu.
+
+```powershell
+docker compose --profile m1 --profile event up --build -d --wait gateway event-service
+```
+
+Swagger `/docs` của Gateway đọc `shared/contracts/http/gateway.openapi.json`, chưa có các route event này.
