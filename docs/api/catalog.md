@@ -112,6 +112,18 @@ P8/D09/F05: [Event resolver OpenAPI 0.1.0-draft](../../shared/contracts/http/eve
 
 Payload `EventPublished` và `EventCancelled` gồm `event_id`, `organization_id`, `slug`, `title`, `status`, `starts_at`, `ends_at`, `cancelled_reason` — đủ để Registration và Payment phản ứng mà không gọi lại Event. `EventUpdated` gồm `event_id`, `slug`, `title`, `status`, `starts_at`, `ends_at` để Registration ghi đè `event_snapshot`.
 
+### Hiện thực local 0.1.0-draft (chờ owner/consumer review, chưa freeze)
+
+Contract máy kiểm được: [Event OpenAPI 0.1.0-draft](../../shared/contracts/http/event.openapi.json); Gateway projection thêm `/api` cho mọi route trên (trừ health) trong [gateway.openapi.json](../../shared/contracts/http/gateway.openapi.json), sinh bằng `scripts/contract-projection.cjs`. Message: [EventPublished](../../shared/contracts/events/event-published.v1.schema.json), [EventUpdated](../../shared/contracts/events/event-updated.v1.schema.json), [EventCancelled](../../shared/contracts/events/event-cancelled.v1.schema.json) v1, kiểm bằng `npm run contracts:events`. Bảng trên giữ nguyên làm danh mục; các điểm dưới là quyết định hiện thực cần duyệt:
+
+- Lỗi 409 trạng thái dùng mã chung `CONFLICT`; ngoài catalog có thêm 401 (thiếu/sai `X-User-Id`), 429, 503 (authorization stub ngoài `APP_ENV=local`). Id/org không phải UUID trả 404.
+- Danh sách tổ chức trả `{items:[{id,title,slug,status,starts_at,ends_at}],total,limit,offset}`; `from`/`to` lọc `starts_at` trong `[from, to)`; chỉ nhận `status/from/to/limit/offset`.
+- `PATCH` bắt buộc `If-Match` (`3` hoặc `"3"`), body ít nhất một field trong `title/slug/description/starts_at/ends_at/venue`. Không đổi gì → 200 giữ version, không phát message. `CANCELLED` chỉ đọc. Sau PUBLISHED: đổi slug → 409 `CONFLICT`; đổi giờ → 409 `TIME_LOCKED` **luôn luôn** (fail closed) vì chưa có `sold + reserved` từ Registration.
+- `EventUpdated`/`EventCancelled` chỉ phát khi event đã từng PUBLISHED; sửa hoặc hủy DRAFT không phát.
+- `GET /public/events` chỉ trả PUBLISHED, `q` khớp chuỗi con không phân biệt hoa thường trên title/slug (`%`, `_` khớp đúng ký tự), item mang `organization_id` thay cho `organization_slug` vì Event không sở hữu slug tổ chức — cần chốt nơi bổ sung (composition Gateway hay Identity).
+- `GET /public/events/{slug}` trả thêm `id`, `slug`; thấy được PUBLISHED và CANCELLED đã từng publish. Slug chỉ unique trong một tổ chức: nhiều event trùng thì ưu tiên PUBLISHED rồi `published_at` sớm nhất — cần chốt.
+- Chưa có `Idempotency-Key` cho các endpoint ghi của Event và chưa có worker gửi outbox lên RabbitMQ (routing key chưa chốt trong messaging).
+
 ## 3. Registration & Ticketing Service (`registration_db`)
 
 | API | Làm gì | Vào → Ra | Lỗi | Quyền | Event / bảng ghi |
