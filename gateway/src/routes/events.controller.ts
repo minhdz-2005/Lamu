@@ -58,7 +58,7 @@ export class EventsController {
     @Req() req: VerifiedRequest,
     @Res() res: Response,
   ) {
-    return this.forward("/events/" + encodeURIComponent(id), req, res, true);
+    return this.forward("/events/" + encodeURIComponent(id), req, res);
   }
   @Post("events/:eventId/publish") publish(
     @Param("eventId") id: string,
@@ -86,18 +86,13 @@ export class EventsController {
     );
   }
 
-  private forward(
-    path: string,
-    req: VerifiedRequest,
-    res: Response,
-    ifMatch = false,
-  ) {
+  private forward(path: string, req: VerifiedRequest, res: Response) {
     if (!this.eventUrl)
       fail(503, "SERVICE_UNAVAILABLE", "Event service not configured");
     return this.proxy.forward(path, req, res, req.identity, {
       url: this.eventUrl,
       name: "Event",
-      ifMatch,
+      forwardHeaders: ["if-match", "idempotency-key"],
     });
   }
 }
