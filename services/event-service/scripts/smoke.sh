@@ -171,6 +171,12 @@ check "PUBLISH lặp cùng key -> 200 cả hai lần" "200/200" "$(a=$(req POST 
 check "PUBLISH key mới sau khi đã publish -> 409" 409 "$(req POST /events/$FIRST/publish)"
 check "CANCEL lặp cùng key -> 200 cả hai lần" "200/200" "$(a=$(req POST /events/$FIRST/cancel '{"reason":"Trùng lịch"}' "" "$K-can"); b=$(req POST /events/$FIRST/cancel '{"reason":"Trùng lịch"}' "" "$K-can"); echo "$a/$b")"
 
+# D09: API nội bộ cho Identity, trả tổ chức sở hữu event (kể cả DRAFT), không cần X-User-Id.
+check "D09: context event DRAFT -> 200" 200 "$(req GET /internal/events/$ID/authorization-context "" noauth)" "$(cat resp.json)"
+check "  đúng event_id + organization_id" ok "$(grep -q "{\"event_id\":\"$ID\",\"organization_id\":\"$ORG\"}" resp.json && echo ok || echo no)" "$(cat resp.json)"
+check "D09: id không tồn tại -> 404" 404 "$(req GET /internal/events/44444444-4444-4444-8444-444444444444/authorization-context "" noauth)"
+check "D09: id sai định dạng -> 400" 400 "$(req GET /internal/events/abc/authorization-context "" noauth)" "$(cat resp.json)"
+
 # Outbox: cần Docker Compose ở thư mục gốc repo; đặt SKIP_DB=1 để bỏ qua.
 if [ -z "$SKIP_DB" ] && command -v docker >/dev/null; then
   sql() { (cd "$ROOT" && docker compose exec -T event-db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\${POSTGRES_DB:-event_db}\" -tAc \"$1\"") 2>/dev/null | tr -d '\r '; }
@@ -184,6 +190,7 @@ if [ -z "$SKIP_DB" ] && command -v docker >/dev/null; then
   (cd "$ROOT" && docker compose exec -T event-db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\${POSTGRES_DB:-event_db}\" -tAc \"select json_build_object('event_id',event_id,'event_type',event_type,'version',version,'occurred_at',occurred_at,'aggregate_type',aggregate_type,'aggregate_id',aggregate_id,'producer',producer,'payload',payload) from outbox_events where aggregate_id in ('$A','$P')\"") 2>/dev/null | tr -d '\r' > "$WORK/outbox.jsonl"
   check "OUTBOX: 6 dòng khớp JSON Schema v1" ok "$(cd "$ROOT" && node scripts/check-event-messages.cjs --from-db "$WORK/outbox.jsonl" 2>&1 | grep -q '6 outbox rows' && echo ok || node scripts/check-event-messages.cjs --from-db "$WORK/outbox.jsonl" 2>&1 | tail -1)"
   rm -f "$WORK/outbox.jsonl"
+  check "OUTBOX: correlation_id = X-Request-Id của request gốc" 0 "$(sql "select count(*) from outbox_events where aggregate_id in ('$A','$P') and correlation_id is null")"
   check "IDEMPOTENCY: chỉ 1 event được tạo cho key lặp" 1 "$(sql "select count(*) from events where slug='idem-$SLUG'")"
   check "IDEMPOTENCY: publish lặp chỉ ghi 1 EventPublished" 1 "$(sql "select count(*) from outbox_events where aggregate_id='$FIRST' and event_type='EventPublished'")"
   # Worker (tùy chọn): nếu event-worker đang chạy, outbox của lần chạy này phải về SENT.
@@ -192,6 +199,10 @@ if [ -z "$SKIP_DB" ] && command -v docker >/dev/null; then
     for _ in $(seq 30); do left=$(sql "select count(*) from outbox_events where aggregate_id in ($ids) and status<>'SENT'"); [ "$left" = 0 ] && break; sleep 1; done
     check "WORKER: mọi outbox của lần chạy -> SENT" 0 "$left"
     check "WORKER: không có dòng PARKED" 0 "$(sql "select count(*) from outbox_events where aggregate_id in ($ids) and status='PARKED'")"
+    # Topology theo docs/api/messaging.md §3: hai queue consumer có bind vào luma.event.
+    binds=$(cd "$ROOT" && docker compose exec -T rabbitmq rabbitmqctl -q list_bindings source_name destination_name routing_key 2>/dev/null | tr -d '' | grep '^luma.event' | sort | tr '	' ' ' | tr '
+' ';')
+    check "BROKER: bind luma.event -> 2 queue, 4 routing key" "luma.event payment.event-cancelled event.cancelled.v1;luma.event registration.event-snapshot event.cancelled.v1;luma.event registration.event-snapshot event.published.v1;luma.event registration.event-snapshot event.updated.v1;" "$binds"
   else
     echo "      (bỏ qua kiểm tra worker: event-worker không chạy)"
   fi

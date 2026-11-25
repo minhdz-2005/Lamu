@@ -9,6 +9,8 @@ export interface EventConfig {
   timeoutMs: number;
   appEnv: string;
   rateLimit: number;
+  /** Which Authorizer adapter the composition root binds. */
+  authorizer: "identity" | "local";
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): EventConfig {
@@ -35,7 +37,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): EventConfig {
   )
     throw new Error("Invalid DATABASE_URL");
 
-  // Needed from phase 5 (authorization check); optional until then.
+  // Identity's POST /internal/authorization/check. Required unless
+  // EVENT_AUTHORIZER=local (development only, allowed just with APP_ENV=local).
   const identityUrl = env.IDENTITY_URL ?? "";
   if (identityUrl) {
     const u = new URL(identityUrl);
@@ -49,7 +52,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): EventConfig {
       throw new Error("Invalid IDENTITY_URL");
   }
 
+  const authorizer = env.EVENT_AUTHORIZER ?? (identityUrl ? "identity" : "local");
+  if (authorizer !== "identity" && authorizer !== "local")
+    throw new Error("Invalid EVENT_AUTHORIZER");
+  if (authorizer === "identity" && !identityUrl)
+    throw new Error("IDENTITY_URL required when EVENT_AUTHORIZER=identity");
+
   return {
+    authorizer,
     port: integer("PORT", 8080, 1, 65535),
     databaseUrl,
     identityUrl,

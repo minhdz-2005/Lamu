@@ -27,6 +27,7 @@ const claim = (overrides: Partial<Claim> = {}): Claim => ({
   event_id: envelope.event_id,
   claim_token: "20000000-0000-4000-8000-000000000001",
   attempt_count: 1,
+  correlation_id: null,
   envelope,
   ...overrides,
 });

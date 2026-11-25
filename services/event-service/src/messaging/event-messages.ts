@@ -6,17 +6,26 @@ import { randomUUID } from "node:crypto";
 // publishes the stored envelope unchanged.
 
 export const PRODUCER = "event-service";
-export const EXCHANGE = "lamu.events";
-// Draft routing keys, same shape as Identity (<producer>.<aggregate>.<action>.v1).
-// Pending the messaging contract review in docs/api/messaging.md.
+// Topology from docs/api/messaging.md §1–§3 (draft pending team approval):
+// one topic exchange per producer, routing key <aggregate>.<action>.v<major>.
+export const EXCHANGE = "luma.event";
 export const ROUTES = Object.freeze({
-  EventPublished: "event.event.published.v1",
-  EventUpdated: "event.event.updated.v1",
-  EventCancelled: "event.event.cancelled.v1",
+  EventPublished: "event.published.v1",
+  EventUpdated: "event.updated.v1",
+  EventCancelled: "event.cancelled.v1",
 } as const);
-// Local delivery queue so mandatory publishes are routable and observable
-// before Registration/Payment declare their own queues.
-export const QUEUE = "event.delivery.v1";
+export const DEAD_LETTER_EXCHANGE = "luma.dead";
+// Consumer queues bound to luma.event (messaging.md §3). Registration and
+// Payment own and consume them; the worker only declares them with the exact
+// same arguments (assertQueue is idempotent) so mandatory publishes are
+// routable, and kept, before those consumers exist.
+export const CONSUMER_QUEUES = Object.freeze([
+  {
+    name: "registration.event-snapshot",
+    routes: [ROUTES.EventPublished, ROUTES.EventUpdated, ROUTES.EventCancelled],
+  },
+  { name: "payment.event-cancelled", routes: [ROUTES.EventCancelled] },
+] as const);
 
 export type EventMessageType = keyof typeof ROUTES;
 

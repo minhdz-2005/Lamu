@@ -1,8 +1,8 @@
 import { fail } from "@lamu/runtime";
 import type { Authorizer, Permission, ResourceRef } from "../application/authorization.port";
 
-// Placeholder adapter until Identity's POST /internal/authorization/check is
-// wired (it needs the EVENT-scope resolver, D09, agreed with Identity).
+// Development adapter (EVENT_AUTHORIZER=local), used when Identity is not
+// running, e.g. by the smoke test. The default is IdentityAuthorizer.
 // FAIL-CLOSED: it allows only when APP_ENV=local, so it can never open access
 // in a shared or production environment.
 export class LocalAuthorizer implements Authorizer {

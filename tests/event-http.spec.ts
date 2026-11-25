@@ -34,6 +34,7 @@ const config = (appEnv: string): EventConfig => ({
   timeoutMs: 1000,
   appEnv,
   rateLimit: 1000,
+  authorizer: "local",
 });
 
 describe("Event Service HTTP boundary", () => {
@@ -112,6 +113,11 @@ describe("Event Service HTTP boundary", () => {
     await api().get(`/organizations/${org}/events?limit=101`).set("X-User-Id", user).expect(400);
     await api().get("/public/events?status=DRAFT").expect(400);
     await api().get("/public/events?from=2026-12-01T00:00:00").expect(400);
+  });
+
+  it("internal D09 context rejects a malformed id with 400 (service caller)", async () => {
+    const res = await api().get("/internal/events/abc/authorization-context").expect(400);
+    expect(code(res)).toBe("VALIDATION_FAILED");
   });
 
   it("authorization is fail-closed outside APP_ENV=local (503, no DB access)", async () => {

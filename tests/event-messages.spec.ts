@@ -5,6 +5,8 @@ import {
   eventCancelled,
   eventPublished,
   eventUpdated,
+  CONSUMER_QUEUES,
+  EXCHANGE,
   ROUTES,
 } from "../services/event-service/src/messaging/event-messages";
 
@@ -51,5 +53,21 @@ describe("Event message builders", () => {
   it("every message type has a routing key and a fresh event_id", () => {
     expect(Object.keys(ROUTES).sort()).toEqual(["EventCancelled", "EventPublished", "EventUpdated"]);
     expect(eventPublished(row, at).event_id).not.toBe(eventPublished(row, at).event_id);
+  });
+
+  it("topology follows docs/api/messaging.md §1–§3", () => {
+    expect(EXCHANGE).toBe("luma.event");
+    expect(ROUTES).toEqual({
+      EventPublished: "event.published.v1",
+      EventUpdated: "event.updated.v1",
+      EventCancelled: "event.cancelled.v1",
+    });
+    // Routing key derives from event_type: <aggregate>.<action>.v<version>.
+    for (const [type, key] of Object.entries(ROUTES))
+      expect(key).toBe(`event.${type.slice(5).toLowerCase()}.v1`);
+    expect(CONSUMER_QUEUES.map((q) => q.name)).toEqual([
+      "registration.event-snapshot",
+      "payment.event-cancelled",
+    ]);
   });
 });

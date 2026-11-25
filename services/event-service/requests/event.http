@@ -137,3 +137,6 @@ Idempotency-Key: demo-replay-key-1
   "ends_at": "2026-12-22T11:00:00+07:00",
   "venue": {}
 }
+
+### D09 (nội bộ, Identity gọi): tổ chức sở hữu event, kể cả DRAFT. Không cần X-User-Id
+GET {{base}}/internal/events/{{create.response.body.event_id}}/authorization-context

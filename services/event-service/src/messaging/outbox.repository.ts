@@ -19,6 +19,7 @@ export interface Claim {
   event_id: string;
   claim_token: string;
   attempt_count: number;
+  correlation_id: string | null;
   envelope: StoredEnvelope;
 }
 export type Outcome = "SENT" | "PENDING" | "PARKED";
@@ -53,7 +54,7 @@ export class OutboxRepository {
         const { rows: claimed } = await c.query(
           `UPDATE outbox_events SET status='PROCESSING',claim_token=$2,
           lease_until=clock_timestamp()+$3*interval '1 millisecond',last_attempt_at=clock_timestamp(),attempt_count=attempt_count+1
-          WHERE event_id=$1 RETURNING event_id,claim_token,attempt_count,
+          WHERE event_id=$1 RETURNING event_id,claim_token,attempt_count,correlation_id,
           jsonb_build_object('event_id',event_id,'event_type',event_type,'version',version,
           'occurred_at',to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
           'aggregate_type',aggregate_type,'aggregate_id',aggregate_id,'producer',producer,'payload',payload) AS envelope`,

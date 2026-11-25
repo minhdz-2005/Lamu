@@ -14,8 +14,9 @@ import {
   type Venue,
 } from "../domain/event";
 import { DATABASE, type Database, type Transaction } from "../infrastructure/database";
+import { currentRequestId } from "../infrastructure/request-context";
 import { eventCancelled, eventPublished, eventUpdated, type Envelope } from "../messaging/event-messages";
-import { AUTHORIZER, type Authorizer } from "./authorization.port";
+import { AUTHORIZER, type Authorizer, eventResource, orgResource } from "./authorization.port";
 import { type IdempotentRequest, runIdempotent } from "./idempotency";
 
 // Application layer: one method per use case. Each method checks permission
@@ -59,7 +60,7 @@ export class EventsService {
   ) {}
 
   async create(userId: string, input: CreateEventInput, idem: IdempotencyKey) {
-    await this.authz.require(userId, "event.create", { type: "ORG", id: input.organization_id });
+    await this.authz.require(userId, "event.create", orgResource(input.organization_id));
     domain(() => assertSchedule(input.starts_at, input.ends_at, new Date()));
     return runIdempotent(
       this.db,
@@ -90,13 +91,13 @@ export class EventsService {
   async get(userId: string, eventId: string): Promise<Event> {
     const event = await this.load(eventId);
     // Checked after loading: the permission is scoped to this event.
-    await this.authz.require(userId, "event.read", { type: "EVENT", id: event.id });
+    await this.authz.require(userId, "event.read", eventResource(event));
     return event;
   }
 
   // Organizer calendar; the window filters starts_at in [from, to).
   async list(userId: string, organizationId: string, q: OrganizerQuery) {
-    await this.authz.require(userId, "event.read", { type: "ORG", id: organizationId });
+    await this.authz.require(userId, "event.read", orgResource(organizationId));
     const where: Prisma.EventWhereInput = {
       organization_id: organizationId,
       ...(q.status ? { status: q.status } : {}),
@@ -112,7 +113,7 @@ export class EventsService {
     if (!Object.values(input).some((v) => v !== undefined))
       fail(400, "VALIDATION_FAILED", "At least one field is required");
     const event = await this.load(eventId);
-    await this.authz.require(userId, "event.update", { type: "EVENT", id: event.id });
+    await this.authz.require(userId, "event.update", eventResource(event));
     if (Number(event.version) !== expectedVersion)
       fail(409, "CONFLICT", "Version mismatch, reload and retry");
     const plan = domain(() => planUpdate(event, input, new Date()));
@@ -136,7 +137,7 @@ export class EventsService {
 
   async publish(userId: string, eventId: string, idem: IdempotencyKey) {
     const event = await this.load(eventId);
-    await this.authz.require(userId, "event.publish", { type: "EVENT", id: event.id });
+    await this.authz.require(userId, "event.publish", eventResource(event));
     return runIdempotent(
       this.db,
       { userId, key: idem.key, operation: `POST /events/${event.id}/publish`, body: {} },
@@ -157,7 +158,7 @@ export class EventsService {
 
   async cancel(userId: string, eventId: string, reason: string, idem: IdempotencyKey) {
     const event = await this.load(eventId);
-    await this.authz.require(userId, "event.cancel", { type: "EVENT", id: event.id });
+    await this.authz.require(userId, "event.cancel", eventResource(event));
     return runIdempotent(
       this.db,
       { userId, key: idem.key, operation: `POST /events/${event.id}/cancel`, body: { reason } },
@@ -208,6 +209,16 @@ export class EventsService {
     return event;
   }
 
+  // D09: who owns this event, any status. Facts only, no end-user check.
+  async authorizationContext(eventId: string) {
+    const event = await this.db.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, organization_id: true },
+    });
+    if (!event) fail(404, "NOT_FOUND", "Event not found");
+    return { event_id: event.id, organization_id: event.organization_id };
+  }
+
   private async page(where: Prisma.EventWhereInput, q: { limit: number; offset: number }) {
     const [rows, total] = await this.db.$transaction([
       this.db.event.findMany({
@@ -240,8 +251,16 @@ async function transition(
   return tx.event.findUniqueOrThrow({ where: { id: where.id } });
 }
 
+// correlation_id = X-Request-Id of the request that caused the change
+// (messaging.md §5); the worker copies it to the AMQP correlation_id.
 async function outbox(tx: Transaction, message: Envelope) {
-  await tx.outboxEvent.create({ data: { ...message, payload: message.payload as object } });
+  await tx.outboxEvent.create({
+    data: {
+      ...message,
+      payload: message.payload as object,
+      correlation_id: currentRequestId() ?? null,
+    },
+  });
 }
 
 // Domain rules speak DomainError; HTTP is decided here, at the boundary.

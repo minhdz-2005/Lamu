@@ -59,6 +59,7 @@ model OutboxEvent {
   sent_at         DateTime? @db.Timestamptz(6)
   last_error_code String?   @db.VarChar(64)
   parked_at       DateTime? @db.Timestamptz(6)
+  correlation_id  String?   @db.Uuid
 
   @@index([status, occurred_at])
   @@map("outbox_events")

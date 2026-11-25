@@ -8,19 +8,30 @@ import {
 } from "./api/events.controller";
 import type { EventConfig } from "./config";
 import { DATABASE, type Database } from "./infrastructure/database";
+import { IdentityAuthorizer } from "./infrastructure/identity-authorizer";
 import { LocalAuthorizer } from "./infrastructure/local-authorizer";
+import { InternalEventsController } from "./api/internal.controller";
 
 // Composition root: the only place that picks concrete adapters for the ports.
-// Swapping LocalAuthorizer for an Identity-backed adapter is a change here.
+export function authorizerFor(config: EventConfig) {
+  return config.authorizer === "identity"
+    ? new IdentityAuthorizer(config.identityUrl, config.timeoutMs)
+    : new LocalAuthorizer(config.appEnv);
+}
 @Module({})
 export class EventsModule {
   static register(config: EventConfig, db: Database): DynamicModule {
     return {
       module: EventsModule,
-      controllers: [EventsController, OrganizationEventsController, PublicEventsController],
+      controllers: [
+        EventsController,
+        OrganizationEventsController,
+        PublicEventsController,
+        InternalEventsController,
+      ],
       providers: [
         { provide: DATABASE, useValue: db },
-        { provide: AUTHORIZER, useValue: new LocalAuthorizer(config.appEnv) },
+        { provide: AUTHORIZER, useValue: authorizerFor(config) },
         EventsService,
       ],
     };

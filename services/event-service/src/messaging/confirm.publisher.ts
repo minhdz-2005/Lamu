@@ -8,7 +8,13 @@ import {
   type ConfirmChannel,
   type Message,
 } from "amqplib";
-import { EXCHANGE, PRODUCER, QUEUE, ROUTES } from "./event-messages";
+import {
+  CONSUMER_QUEUES,
+  DEAD_LETTER_EXCHANGE,
+  EXCHANGE,
+  PRODUCER,
+  ROUTES,
+} from "./event-messages";
 import type { Claim } from "./outbox.repository";
 
 export class DeliveryError extends Error {
@@ -78,14 +84,24 @@ export class ConfirmPublisher {
         durable: true,
         autoDelete: false,
       });
-      await channel.assertQueue(QUEUE, {
+      await channel.assertExchange(DEAD_LETTER_EXCHANGE, "direct", {
         durable: true,
-        exclusive: false,
         autoDelete: false,
-        arguments: { "x-queue-type": "classic" },
       });
-      for (const route of Object.values(ROUTES))
-        await channel.bindQueue(QUEUE, EXCHANGE, route);
+      for (const queue of CONSUMER_QUEUES) {
+        const dlq = queue.name + ".dlq";
+        await channel.assertQueue(queue.name, {
+          durable: true,
+          arguments: {
+            "x-dead-letter-exchange": DEAD_LETTER_EXCHANGE,
+            "x-dead-letter-routing-key": queue.name,
+          },
+        });
+        await channel.assertQueue(dlq, { durable: true });
+        await channel.bindQueue(dlq, DEAD_LETTER_EXCHANGE, queue.name);
+        for (const route of queue.routes)
+          await channel.bindQueue(queue.name, EXCHANGE, route);
+      }
       if (expired || this.closed || this.channel !== channel)
         throw new DeliveryError("SETUP_FAILED");
     } catch (e) {
@@ -180,7 +196,14 @@ export class ConfirmPublisher {
             mandatory: true,
             type: envelope.event_type,
             appId: PRODUCER,
+            // messaging.md §5: correlation_id = X-Request-Id of the request
+            // that caused the change; timestamp = occurred_at.
+            ...(claim.correlation_id ? { correlationId: claim.correlation_id } : {}),
+            timestamp: Math.floor(Date.parse(envelope.occurred_at) / 1000),
             headers: {
+              // Empty: Event messages are caused by a user request, not by
+              // another message.
+              causation_id: "",
               schema_version: envelope.version,
               "x-publish-attempt-id": claim.claim_token,
             },

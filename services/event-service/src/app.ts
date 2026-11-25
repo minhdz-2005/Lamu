@@ -11,6 +11,7 @@ import { fail, setupHttp } from "@lamu/runtime";
 import { type EventConfig, toRuntimeConfig } from "./config";
 import { createDatabase, type Database, DATABASE } from "./infrastructure/database";
 import { EventsModule } from "./events.module";
+import { requestContext } from "./infrastructure/request-context";
 
 @Controller()
 class HealthController {
@@ -54,5 +55,7 @@ export async function createEventApp(config: EventConfig, database?: Database) {
 
   const app = await NestFactory.create(EventModule, { logger: false });
   setupHttp(app, toRuntimeConfig(config));
+  // After setupHttp, which assigns X-Request-Id.
+  app.use(requestContext);
   return app;
 }

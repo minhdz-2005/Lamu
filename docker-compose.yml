@@ -118,6 +118,9 @@ services:
       IDENTITY_URL: http://identity-service:8080
       # Event routes answer 502 until the event profile is also up.
       EVENT_URL: ${EVENT_URL:-http://event-service:8080}
+      # Composition /api/public/events/{slug}/details reads availability here;
+      # unset (Registration not built yet) -> availability is reported degraded.
+      REGISTRATION_URL: ${REGISTRATION_URL:-}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
@@ -158,6 +161,10 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
       IDENTITY_URL: http://identity-service:8080
+      # identity: every write/read asks POST /internal/authorization/check
+      # (needs the m1 profile up). local: allow all, only with APP_ENV=local,
+      # for the smoke test without Identity.
+      EVENT_AUTHORIZER: ${EVENT_AUTHORIZER:-identity}
       UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-3000}
       APP_ENV: ${APP_ENV:-local}
       HTTP_LOG: "1"
@@ -173,7 +180,7 @@ services:
       timeout: 4s
       retries: 15
     networks: [backend]
-  # Publishes event_db outbox rows to RabbitMQ (lamu.events). Same image as
+  # Publishes event_db outbox rows to RabbitMQ (luma.event). Same image as
   # event-service; runs with: docker compose --profile event up -d event-worker
   event-worker:
     profiles: [event]
