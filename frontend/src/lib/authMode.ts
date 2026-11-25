@@ -12,9 +12,15 @@ const inbox = "/users/me/invitations";
 // Event Service organizer API, also reached through the Gateway in real mode.
 const orgEvents = `${org}/events`;
 const event = `/events/${uuidPattern}`;
+// Anonymous discovery: Event's public list and the Gateway composition used by
+// the detail page (catalog §6). Slug rule BR-FMT-04.
+const slug = "[a-z0-9](?:-?[a-z0-9]){2,59}";
+const publicEvents = "/public/events";
+const publicDetails = `/public/events/${slug}/details`;
 const get = new RegExp(
-  `^(?:/users/me|${inbox}|${org}|${members}|${sent}|${orgEvents}|${event})$`,
+  `^(?:/users/me|${inbox}|${org}|${members}|${sent}|${orgEvents}|${event}|${publicEvents}|${publicDetails})$`,
 );
+const publicRoute = new RegExp(`^(?:${publicEvents}|${publicDetails})$`);
 const post = new RegExp(
   `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel))$`,
 );
@@ -34,4 +40,14 @@ export const allowsIdentityRequest = (method: string, pathname: string) =>
   (method === "PATCH" && matches(patch, pathname));
 export const paginatedIdentityPath = (pathname: string) =>
   matches(paginated, pathname);
+/** Public routes: sent without a bearer token, never trigger a refresh. */
+export const publicEventPath = (pathname: string) =>
+  matches(publicRoute, pathname);
+/** Query keys the same-origin proxy forwards for a GET path. */
+export const identityQueryKeys = (pathname: string): readonly string[] =>
+  pathname === publicEvents
+    ? ["q", "from", "limit", "offset"]
+    : paginatedIdentityPath(pathname)
+      ? ["limit", "offset"]
+      : [];
 export const sessionKey = `lamu.session.v2.${authMode}`;

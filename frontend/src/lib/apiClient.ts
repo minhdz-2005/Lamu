@@ -1,6 +1,6 @@
 "use client";
 import { readSession, writeSession, withSessionLock } from "./auth";
-import { authMode, identityPath, isIdentityUuid } from "./authMode";
+import { authMode, identityPath, isIdentityUuid, publicEventPath } from "./authMode";
 import { ApiException } from "./errors";
 import { validAvatar } from "./avatar";
 import { emptyCover, validCover, validOrganizationDescription } from "./organizationProfile";
@@ -237,7 +237,10 @@ export async function request<T>(
 ): Promise<T> {
   const initial = readSession();
   const identity = identityPath(path);
-  const attach = !(authMode === "real" && !identity) && !options.anonymous;
+  const anonymous =
+    options.anonymous ||
+    (authMode === "real" && publicEventPath(path.split("?")[0]));
+  const attach = !(authMode === "real" && !identity) && !anonymous;
   const protectedIdentity = identity && attach && !path.startsWith("/auth/");
   const expected = options.generation ?? initial.generation;
   const checkContext = () => {

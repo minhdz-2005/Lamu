@@ -48,7 +48,9 @@ export interface PublicEventListItem {
   slug: string;
   title: string;
   starts_at: string;
-  organization_slug: string;
+  /** Catalog shape; absent from Event's real list until a source is agreed. */
+  organization_slug?: string;
+  organization_id?: string;
 }
 
 export interface OrganizerEvent {

@@ -13,7 +13,8 @@ import { useIntentKey } from "./useIntentKey";
 import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
 import type { Right } from "./rights";
 
-const TIMEZONE_OPTIONS = ["Asia/Ho_Chi_Minh", "UTC"];
+// 00 §6 / BR-FMT-08: fixed at MUST, no field to choose it.
+const TIMEZONE = "Asia/Ho_Chi_Minh";
 
 interface Props {
   orgId: string;
@@ -35,7 +36,6 @@ interface DraftForm {
   description: string;
   starts_at: string;
   ends_at: string;
-  timezone: string;
   venue_name: string;
   venue_address: string;
 }
@@ -50,7 +50,6 @@ function defaultDraft(): DraftForm {
     description: "",
     starts_at: toInputValue(start.toISOString()),
     ends_at: toInputValue(end.toISOString()),
-    timezone: TIMEZONE_OPTIONS[0],
     venue_name: "",
     venue_address: "",
   };
@@ -288,7 +287,7 @@ function CreateEventModal({
         description: form.description.trim(),
         starts_at: toRfc3339(form.starts_at),
         ends_at: toRfc3339(form.ends_at),
-        timezone: form.timezone,
+        timezone: TIMEZONE,
         venue:
           form.venue_name.trim() || form.venue_address.trim()
             ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
@@ -387,13 +386,7 @@ function CreateEventModal({
           error={errors.ends_at}
         />
       </div>
-      <Select label="Múi giờ" name="timezone" value={form.timezone} onChange={(event) => set("timezone")(event.target.value)}>
-        {TIMEZONE_OPTIONS.map((zone) => (
-          <option key={zone} value={zone}>
-            {zone}
-          </option>
-        ))}
-      </Select>
+      <p className="muted small" style={{ margin: 0 }}>Giờ theo Asia/Ho_Chi_Minh (UTC+07:00).</p>
       <div className="row">
         <Field name="venue_name" label="Địa điểm (tên)" value={form.venue_name} onChange={set("venue_name")} />
         <Field name="venue_address" label="Địa chỉ" value={form.venue_address} onChange={set("venue_address")} />

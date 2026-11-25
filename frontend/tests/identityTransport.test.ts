@@ -215,3 +215,43 @@ test("intent keys: retrying the same request reuses the key, a changed request g
   assert.equal(keyFor({ reason: "Dời lịch" }), "k3");
   assert.match(idKey(), /^[0-9a-f-]{36}$/);
 });
+
+test("public event routes go through the proxy anonymously with their own query rules", async () => {
+  const list = "/public/events";
+  const details = "/public/events/hoi-thao-2026/details";
+  assert.ok(identityPath(list + "?q=abc&limit=20"));
+  assert.ok(allowsIdentityRequest("GET", details));
+  assert.ok(!allowsIdentityRequest("POST", list));
+  assert.ok(!identityPath("/public/events/Bad_Slug/details"));
+  assert.ok(!identityPath("/public/events/hoi-thao")); // detail page uses the composition
+  const original = globalThis.fetch;
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return Response.json({ items: [], total: 0 });
+  };
+  try {
+    const base = "http://localhost/api/identity";
+    const ok = await proxyIdentity(
+      new Request(base + list + "?q=h%E1%BB%99i&from=2026-12-01T00:00:00.000Z&limit=20&offset=0", {
+        headers: { authorization: "Bearer example" },
+      }),
+      ["public", "events"],
+    );
+    assert.equal(ok.status, 200);
+    assert.match(calls[0].url, /\/api\/public\/events\?q=.*&from=.*&limit=20&offset=0$/);
+    // Public routes never carry the user's token to the Gateway.
+    assert.equal(new Headers(calls[0].init?.headers).get("authorization"), null);
+    for (const query of ["?status=DRAFT", "?from=2026-12-01", "?q=" + "x".repeat(201), "?q=a&q=b"])
+      assert.equal(
+        (await proxyIdentity(new Request(base + list + query), ["public", "events"])).status,
+        400,
+      );
+    // The detail composition takes no query (?degraded= is mock-only).
+    const parts = details.slice(1).split("/");
+    assert.equal((await proxyIdentity(new Request(base + details + "?degraded=x"), parts)).status, 400);
+    assert.equal((await proxyIdentity(new Request(base + details), parts)).status, 200);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
