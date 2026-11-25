@@ -16,10 +16,18 @@ import { ProxyService } from "./proxy.service";
 
 export const EVENT_URL = Symbol("EVENT_URL");
 
-// EVENT_URL is optional so the M1 stack still starts without Event Service.
-// Same shape rules as IDENTITY_URL: http(s), no credentials, query or hash.
+// EVENT_URL (and REGISTRATION_URL) are optional so the M1 stack still starts
+// without those services. Same shape rules as IDENTITY_URL: http(s), no
+// credentials, query or hash.
 export function loadEventUrl(env: NodeJS.ProcessEnv): string | undefined {
-  const raw = env.EVENT_URL?.trim();
+  return loadUpstreamUrl(env, "EVENT_URL");
+}
+
+export function loadUpstreamUrl(
+  env: NodeJS.ProcessEnv,
+  name: "EVENT_URL" | "REGISTRATION_URL",
+): string | undefined {
+  const raw = env[name]?.trim();
   if (!raw) return undefined;
   const u = new URL(raw);
   if (
@@ -29,7 +37,7 @@ export function loadEventUrl(env: NodeJS.ProcessEnv): string | undefined {
     u.search ||
     u.hash
   )
-    throw new Error("Invalid EVENT_URL");
+    throw new Error("Invalid " + name);
   return raw;
 }
 
