@@ -39,8 +39,8 @@ Theo khung có sẵn `src/api | application | domain | infrastructure | messagin
 | --- | --- | --- |
 | `domain/` | Luật nghiệp vụ thuần, không phụ thuộc framework | `event.ts` (`planUpdate`, `assertPublishable`, `cancellation`, …) |
 | `application/` | Use case, transaction, port | `events.service.ts`, `idempotency.ts`, `authorization.port.ts` |
-| `api/` | HTTP vào/ra: guard, DTO, query, header, presenter | `events.controller.ts`, `presenters.ts`, `queries.ts`, `headers.ts` |
-| `infrastructure/` | Adapter ra ngoài | `database.ts` (Prisma, chỉ `event_db`), `local-authorizer.ts` |
+| `api/` | HTTP vào/ra: guard, DTO, query, header, presenter | `events.controller.ts`, `internal.controller.ts`, `presenters.ts`, `queries.ts`, `headers.ts` |
+| `infrastructure/` | Adapter ra ngoài | `database.ts` (Prisma, chỉ `event_db`), `identity-authorizer.ts`, `local-authorizer.ts`, `request-context.ts` |
 | `messaging/` | Message contract và worker outbox → RabbitMQ | `event-messages.ts`, `outbox.worker.ts`, `confirm.publisher.ts` |
 | `events.module.ts` | Composition root: chọn adapter cho port | |
 
@@ -48,8 +48,10 @@ Theo khung có sẵn `src/api | application | domain | infrastructure | messagin
 
 | Loại | File | Kiểm tra |
 | --- | --- | --- |
-| HTTP (canonical, 0.2.0-draft) | [`shared/contracts/http/event.openapi.json`](../../shared/contracts/http/event.openapi.json) | `npm run contracts:check` |
-| HTTP qua Gateway (projection, thêm `/api`, bỏ `X-User-Id`) | [`shared/contracts/http/gateway.openapi.json`](../../shared/contracts/http/gateway.openapi.json) | sinh bằng `node scripts/contract-projection.cjs` |
+| HTTP (canonical, 0.3.0-draft) | [`shared/contracts/http/event.openapi.json`](../../shared/contracts/http/event.openapi.json) | `npm run contracts:check` |
+| HTTP qua Gateway (projection, thêm `/api`, bỏ `X-User-Id` và `/internal`) | [`shared/contracts/http/gateway.openapi.json`](../../shared/contracts/http/gateway.openapi.json) | sinh bằng `node scripts/contract-projection.cjs` |
+| Gateway composition `/api/public/events/{slug}/details` | [`shared/contracts/http/gateway-composition.openapi.json`](../../shared/contracts/http/gateway-composition.openapi.json) | gộp vào projection, kiểm bằng `npm run contracts:check` |
+| D09 resolver (nội bộ, Identity gọi) | [`event-context.draft.openapi.json`](../../shared/contracts/http/event-context.draft.openapi.json), cũng có trong `event.openapi.json` | DRAFT, chờ Identity duyệt |
 | TypeScript types | [`shared/contracts/http/generated/event.d.ts`](../../shared/contracts/http/generated/event.d.ts) | sinh bằng `npm run generate:contracts` |
 | Message v1 | [`event-published`](../../shared/contracts/events/event-published.v1.schema.json), [`event-updated`](../../shared/contracts/events/event-updated.v1.schema.json), [`event-cancelled`](../../shared/contracts/events/event-cancelled.v1.schema.json) | `npm run contracts:events` |
 
@@ -67,15 +69,22 @@ Contract đã hiện thực và chạy thử local, **chưa freeze**: các quy�
 | `GET /organizations/{orgId}/events?status=&from=&to=&limit=&offset=` | `X-User-Id`, `event.read` trên org | 200 `{items, total, limit, offset}` | 400 | — |
 | `GET /public/events?q=&from=&limit=&offset=` | công khai | 200 `{items:[{id,slug,title,starts_at,organization_id}], total, limit, offset}` | 400 | — |
 | `GET /public/events/{slug}` | công khai | 200 field công khai + `id`, `slug` | 404 khi chưa từng publish | — |
+| `GET /internal/events/{eventId}/authorization-context` | nội bộ (network `backend`, không qua Gateway) | 200 `{event_id, organization_id}`, mọi trạng thái kể cả DRAFT | 400 id sai định dạng, 404 | — |
 | `GET /healthz`, `GET /readyz` | — | `{status:"OK"}` | 503 khi DB lỗi | — |
 
-Quy tắc `PATCH`: DRAFT sửa được mọi field; PUBLISHED chỉ `title`/`description`/`venue` (đổi slug → `CONFLICT`, đổi giờ → `TIME_LOCKED` cho tới khi Registration cung cấp `sold + reserved`); CANCELLED chỉ đọc; không đổi gì thì giữ nguyên version. Mọi thay đổi trạng thái dùng update có điều kiện (`status` hoặc `version`) nên hai request đồng thời không ghi đè nhau. Ba POST bắt buộc `Idempotency-Key` (`[A-Za-z0-9._:-]{1,128}`, giữ 24 giờ theo từng user): gửi lại cùng key và cùng body trả kết quả lần đầu, không chạy lại; cùng key khác body → 409 `CONFLICT`; request lỗi không lưu key. Outbox ghi cùng transaction; `event-worker` đẩy lên RabbitMQ (exchange `lamu.events`, routing key nháp `event.event.<action>.v1`, queue local `event.delivery.v1`), lỗi thì retry có backoff, quá 20 lần hoặc sai schema thì `PARKED`. Kiểm tra quyền qua Identity **chưa nối**: `AuthorizationService` chỉ cho qua khi `APP_ENV=local`, môi trường khác trả `503`.
+Quy tắc `PATCH`: DRAFT sửa được mọi field; PUBLISHED chỉ `title`/`description`/`venue` (đổi slug → `CONFLICT`, đổi giờ → `TIME_LOCKED` cho tới khi Registration cung cấp `sold + reserved`); CANCELLED chỉ đọc; không đổi gì thì giữ nguyên version. Mọi thay đổi trạng thái dùng update có điều kiện (`status` hoặc `version`) nên hai request đồng thời không ghi đè nhau. Ba POST bắt buộc `Idempotency-Key` (`[A-Za-z0-9._:-]{1,128}`, giữ 24 giờ theo từng user): gửi lại cùng key và cùng body trả kết quả lần đầu, không chạy lại; cùng key khác body → 409 `CONFLICT`; request lỗi không lưu key. Outbox ghi cùng transaction, kèm `correlation_id` = `X-Request-Id` của request gốc; `event-worker` đẩy lên RabbitMQ theo [messaging.md](../../docs/api/messaging.md) (exchange `luma.event`, routing key `event.<action>.v1`, header `message_id`/`correlation_id`/`causation_id`/`timestamp`/`type`, persistent), khai báo sẵn queue `registration.event-snapshot` và `payment.event-cancelled` (DLX `luma.dead`) để message nằm chờ consumer; lỗi thì retry có backoff, quá 20 lần hoặc sai schema thì `PARKED`.
+
+**Kiểm quyền**: mọi use case gọi port `Authorizer` trước khi đọc/ghi. Mặc định (`EVENT_AUTHORIZER=identity`) adapter gọi `POST /internal/authorization/check` của Identity với `organization_id` lấy từ `event_db` (không tin client): `allowed:false` → 403 `FORBIDDEN`; Identity lỗi/trả sai → 502 `UPSTREAM_UNAVAILABLE`; quá `UPSTREAM_TIMEOUT_MS` → 504 `UPSTREAM_TIMEOUT`. Không retry, không cache: không trả lời được là từ chối. `EVENT_AUTHORIZER=local` chỉ để chạy smoke khi không có Identity, và vẫn trả 503 nếu `APP_ENV` khác `local`.
 
 ## Chạy và kiểm thử (local)
 
 ```powershell
-# 1. Bật event-db -> migration -> service + worker (RabbitMQ tự bật theo) (cần .env ở gốc repo)
+# 1a. Chạy đầy đủ, kiểm quyền thật qua Identity (cần .env ở gốc repo)
+docker compose --profile m1 --profile event up --build -d --wait gateway event-service event-worker
+# 1b. Chỉ Event, không có Identity (để chạy smoke test bên dưới)
+$env:EVENT_AUTHORIZER = "local"
 docker compose --profile event up --build -d --wait event-service event-worker
+Remove-Item Env:EVENT_AUTHORIZER
 docker compose --profile event ps -a
 docker compose logs event-worker --tail 20
 ```
@@ -89,7 +98,8 @@ services:
 ```
 
 ```powershell
-# 2. Smoke test: 112 ca (CRUD, PATCH, public, Idempotency-Key, outbox khớp JSON Schema, worker -> SENT)
+# 2. Smoke test: 118 ca (CRUD, PATCH, public, Idempotency-Key, D09, outbox khớp JSON Schema + correlation_id,
+#    worker -> SENT, bind RabbitMQ). Cần service chạy ở chế độ 1b (smoke gửi X-User-Id ngẫu nhiên).
 #    PowerShell gọi `bash` sẽ vào WSL, nên dùng Git Bash:
 & "C:\Program Files\Git\bin\bash.exe" services/event-service/scripts/smoke.sh
 ```
@@ -103,19 +113,21 @@ npm run contracts:events
 
 Smoke test gửi khoảng 170 request; chạy lại liên tiếp trong cùng một phút có thể gặp `429` (rate limit 300/phút/IP, đặt bằng `EVENT_RATE_LIMIT_MAX`).
 
-Request mẫu để gọi tay: [requests/event.http](requests/event.http). Khi gọi thẳng service, tự gửi header `X-User-Id` (UUID).
+Request mẫu để gọi tay: [requests/event.http](requests/event.http). Khi gọi thẳng service, tự gửi header `X-User-Id` (UUID); ở chế độ `identity` user đó phải là thành viên có quyền trong Identity, nên gọi qua Gateway với JWT thì dễ hơn.
 
 | Lỗi | Nơi sinh | Ghi chú |
 | --- | --- | --- |
 | `400 VALIDATION_FAILED` | `api/dto/*.dto.ts`, `api/queries.ts`, `api/headers.ts`, `domain/event.ts` | thời gian phải có offset (`+07:00`/`Z`); venue chỉ `{name, address}`; `reason` 1–300; query lạ; `limit` ngoài 1–100; thiếu/sai `If-Match`; PATCH body rỗng |
 | `400 IDEMPOTENCY_KEY_REQUIRED` | `api/headers.ts` | POST thiếu `Idempotency-Key` |
 | `401 UNAUTHENTICATED` | `api/identity.guard.ts` | thiếu/sai `X-User-Id`; guard chạy trước validate |
+| `403 FORBIDDEN` | `infrastructure/identity-authorizer.ts` | Identity trả `allowed:false` (không là thành viên ACTIVE, user bị khóa, thiếu quyền; SPEAKER không có `event.read` cấp org) |
 | `404 NOT_FOUND` | controller/service | id/slug sai định dạng cũng trả 404 |
 | `409 SLUG_TAKEN` | unique `(organization_id, slug)` | slug chỉ unique trong một tổ chức |
 | `409 CONFLICT` | `domain/event.ts`, `application/*.ts` | sai trạng thái, version lệch, trạng thái đổi đồng thời, hoặc key dùng cho request khác |
 | `409 IDEMPOTENCY_IN_PROGRESS` | `application/idempotency.ts` | hiếm: request cùng key đang chạy |
 | `409 TIME_LOCKED` | `domain/event.ts` `planUpdate` | đổi giờ sau khi publish |
-| `503 SERVICE_UNAVAILABLE` | `/readyz`, `infrastructure/local-authorizer.ts` | DB chưa sẵn sàng, hoặc `APP_ENV` khác `local` |
+| `502 UPSTREAM_UNAVAILABLE`, `504 UPSTREAM_TIMEOUT` | `infrastructure/identity-authorizer.ts` | Identity tắt/lỗi/trả sai, hoặc quá thời gian; không ghi gì |
+| `503 SERVICE_UNAVAILABLE` | `/readyz`, `infrastructure/local-authorizer.ts` | DB chưa sẵn sàng, hoặc `EVENT_AUTHORIZER=local` mà `APP_ENV` khác `local` |
 
 Xem dữ liệu không cần mật khẩu:
 
@@ -132,14 +144,15 @@ Gateway chuyển các route trên (thêm tiền tố `/api`, trừ health) sang 
 docker compose --profile m1 --profile event up --build -d --wait gateway event-service
 ```
 
-Frontend ở `NEXT_PUBLIC_AUTH_MODE=real` gọi tạo/xem/publish/hủy và danh sách của trang `/organizer` qua Gateway, mỗi ý định một `Idempotency-Key` (retry dùng lại key, đổi form thì key mới; `docs/ui/00-conventions.md §5`); ở `mock` API giả cũng đòi key và replay y như service. Giao diện sửa event không làm vì `docs/ui/05-organizer.md` xếp vào STRETCH. Trang công khai `/events` và `/events/[slug]` vẫn dùng mock vì cần `organization_slug` và composition `/api/public/events/{slug}/details` (chưa có). Loại vé, giữ chỗ, check-in vẫn là mock (Registration chưa có).
+Frontend ở `NEXT_PUBLIC_AUTH_MODE=real` gọi tạo/xem/publish/hủy và danh sách của trang `/organizer` qua Gateway (403 từ Identity → câu "Bạn không có quyền xem lịch sự kiện của tổ chức", `docs/ui/05 §7`; form tạo không còn ô múi giờ, cố định `Asia/Ho_Chi_Minh` theo `00 §6`), mỗi ý định một `Idempotency-Key` (retry dùng lại key, đổi form thì key mới; `docs/ui/00-conventions.md §5`); ở `mock` API giả cũng đòi key và replay y như service. Giao diện sửa event không làm vì `docs/ui/05-organizer.md` xếp vào STRETCH. Trang công khai `/events` (tìm, lọc ngày, phân trang) và `/events/[slug]` (qua composition Gateway) cũng dùng dữ liệu thật, không gửi token. Thiếu tên tổ chức thì thẻ event bỏ dòng "Tổ chức bởi", trang chi tiết hiện banner degraded và khóa giữ chỗ cho tới khi có `availability`. Loại vé, giữ chỗ, check-in vẫn là mock (Registration chưa có).
 
 ## Điểm còn mở cần nhóm chốt
 
 - Giới hạn độ dài `venue` (tạm `name` ≤ 200, `address` ≤ 500).
 - Public: `organization_slug` lấy ở đâu; slug trùng giữa các tổ chức chọn event nào.
 - `TIME_LOCKED` hiện luôn chặn đổi giờ sau publish; cần API/projection `sold + reserved` từ Registration.
-- Routing key RabbitMQ và tên queue mới là bản nháp; chưa có consumer.
+- Topology RabbitMQ theo `docs/api/messaging.md` (còn là bản nháp chờ duyệt). Worker tự khai báo hai queue consumer: nhóm cần đồng ý producer được khai báo queue của consumer (tham số giống hệt), hoặc bỏ phần này khi Registration/Payment tự khai báo. `producer` = `event-service` (giống Identity) nhưng messaging §5 ghi `event`.
+- Tên tổ chức cho composition và danh sách công khai: Identity cần API tra `id → {name, slug}`; tới lúc đó `organization` luôn degraded.
+- D09: provider đã có; adapter phía Identity (`EventContextResolver` gọi HTTP) là việc của Identity.
 - Có cho publish event đã qua giờ kết thúc không.
 - NestJS đang tắt logger nên lỗi 500 chưa có stack trace trong log.
-- `docs/ui/00 §6` (timezone cố định) và `docs/ui/05 §3.2` (cho chọn UTC) mâu thuẫn; backend theo §6.
