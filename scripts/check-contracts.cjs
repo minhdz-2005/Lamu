@@ -19,15 +19,18 @@ function refs(value) {
 (async () => {
   const identity = read("identity.openapi.json"),
     event = read("event.openapi.json"),
-    gateway = read("gateway.openapi.json");
+    gateway = read("gateway.openapi.json"),
+    // References Event schemas, so it is only valid inside the projection.
+    composition = read("gateway-composition.openapi.json");
   refs(identity);
+  refs(composition);
   refs(event);
   refs(gateway);
   // Parser.validate may dereference in place, so it gets copies.
   for (const doc of [identity, event, gateway])
     await Parser.validate(JSON.parse(JSON.stringify(doc)));
   assert.deepEqual(
-    require("./contract-projection.cjs").project(identity, event),
+    require("./contract-projection.cjs").project(identity, event, composition),
     gateway,
   );
   console.log(

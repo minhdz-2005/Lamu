@@ -35,13 +35,31 @@ function mergeEvent(gateway, event) {
     event.info.version +
     ".";
 }
-function project(identity, event) {
+// Composition endpoints are Gateway's own (already /api paths); they reuse
+// Event schemas, so they are merged after Event with the same collision rule.
+function mergeComposition(gateway, composition) {
+  for (const [path, item] of Object.entries(composition.paths)) {
+    if (gateway.paths[path]) throw new Error("Gateway path collision: " + path);
+    gateway.paths[path] = JSON.parse(JSON.stringify(item));
+  }
+  for (const [name, schema] of Object.entries(composition.components.schemas)) {
+    if (gateway.components.schemas[name])
+      throw new Error("Gateway schema collision: " + name);
+    gateway.components.schemas[name] = JSON.parse(JSON.stringify(schema));
+  }
+  gateway.info.description +=
+    " Composition routes from gateway-composition.openapi.json " +
+    composition.info.version +
+    ".";
+}
+function project(identity, event, composition) {
   const gateway = JSON.parse(JSON.stringify(identity));
   gateway.info.title = identity.info.title.replace(/^Identity/, "Gateway");
   gateway.servers = [{ url: "http://localhost:8080" }];
   gateway.paths = Object.fromEntries(gatewayPaths(gateway));
   gateway.paths["/readyz"].get.responses["200"].description = "Identity ready";
   if (event) mergeEvent(gateway, event);
+  if (event && composition) mergeComposition(gateway, composition);
   return gateway;
 }
 module.exports = { project };
@@ -51,12 +69,16 @@ if (require.main === module) {
   fs.writeFileSync(
     "shared/contracts/http/gateway.openapi.json",
     JSON.stringify(
-      project(read("identity.openapi.json"), read("event.openapi.json")),
+      project(
+        read("identity.openapi.json"),
+        read("event.openapi.json"),
+        read("gateway-composition.openapi.json"),
+      ),
       null,
       2,
     ) + "\n",
   );
   console.log(
-    "Generated Gateway projection from canonical Identity and Event contracts",
+    "Generated Gateway projection from Identity, Event and composition contracts",
   );
 }

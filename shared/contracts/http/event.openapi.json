@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Event Service organizer and public event API",
-    "version": "0.2.0-draft",
-    "description": "Canonical HTTP contract for Event Service, implemented and smoke-tested locally, pending owner/consumer review (not frozen). Protected operations trust X-User-Id from the Gateway; authorization is a local-only stub until Identity POST /internal/authorization/check is wired (fail closed outside APP_ENV=local). State changes and their outbox rows (EventPublished, EventUpdated, EventCancelled v1, see shared/contracts/events) commit in one transaction; the event-worker publishes them to RabbitMQ (exchange lamu.events, draft routing keys event.event.<action>.v1). 0.2.0 adds a required Idempotency-Key on the three non-idempotent POSTs; PATCH relies on If-Match. DRAFT creation and edits/cancellation of never-published events emit no message."
+    "version": "0.3.0-draft",
+    "description": "Canonical HTTP contract for Event Service, implemented and tested locally, pending owner/consumer review (not frozen). Protected operations trust X-User-Id from the Gateway and ask Identity POST /internal/authorization/check (Identity HTTP v1.2.0) before every read or write, sending organization_id from event_db; EVENT_AUTHORIZER=local is a development-only adapter (fail closed outside APP_ENV=local). State changes and their outbox rows (EventPublished, EventUpdated, EventCancelled v1, see shared/contracts/events) commit in one transaction; the event-worker publishes them to RabbitMQ following docs/api/messaging.md (exchange luma.event, routing keys event.<action>.v1). 0.2.0 added a required Idempotency-Key on the three non-idempotent POSTs; PATCH relies on If-Match. 0.3.0 wires Identity authorization (403 FORBIDDEN, 502 UPSTREAM_UNAVAILABLE, 504 UPSTREAM_TIMEOUT) and adds the internal D09 provider GET /internal/events/{eventId}/authorization-context (not routed by the Gateway). DRAFT creation and edits/cancellation of never-published events emit no message."
   },
   "servers": [
     {
@@ -141,7 +141,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -170,8 +170,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -247,7 +267,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -276,8 +296,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -384,7 +424,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -423,8 +463,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -523,7 +583,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -562,8 +622,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -672,7 +752,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -711,8 +791,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -850,7 +950,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -879,8 +979,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1038,6 +1158,90 @@
           },
           "429": {
             "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/events/{eventId}/authorization-context": {
+      "get": {
+        "security": [],
+        "operationId": "resolveEventAuthorizationContext",
+        "tags": [
+          "Event internal"
+        ],
+        "summary": "D09 provider: owning organization of an event",
+        "description": "Internal, backend network only; the Gateway has no route to it. Implements event-context.draft.openapi.json 0.1.0-draft (pending Identity consumer review). Any status resolves, DRAFT included; no status is returned. Reads event_db only and does not authorize an end user. Malformed id answers 400 (service caller), unknown id 404.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Single UUID; otherwise a new UUID is generated. Not an identity claim."
+          },
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owning organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAuthorizationContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: eventId is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: database down",
             "content": {
               "application/json": {
                 "schema": {
@@ -1577,6 +1781,24 @@
               "PUBLISHED",
               "CANCELLED"
             ]
+          }
+        }
+      },
+      "EventAuthorizationContext": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "organization_id"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       }

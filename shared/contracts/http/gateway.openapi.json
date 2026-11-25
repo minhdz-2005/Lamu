@@ -3,7 +3,7 @@
   "info": {
     "title": "Gateway auth, organizations, media and recovery",
     "version": "1.5.0",
-    "description": "Canonical HTTP contract v1.5.0. Adds an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.2.0-draft."
+    "description": "Canonical HTTP contract v1.5.0. Adds an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.3.0-draft. Composition routes from gateway-composition.openapi.json 0.1.0-draft."
   },
   "servers": [
     {
@@ -3991,7 +3991,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4020,8 +4020,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4091,7 +4111,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4120,8 +4140,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4222,7 +4262,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4261,8 +4301,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4355,7 +4415,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4394,8 +4454,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4498,7 +4578,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4537,8 +4617,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4670,7 +4770,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4699,8 +4799,28 @@
               }
             }
           },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down)",
+            "description": "SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4858,6 +4978,79 @@
           },
           "429": {
             "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/events/{slug}/details": {
+      "get": {
+        "security": [],
+        "operationId": "getPublicEventDetails",
+        "tags": [
+          "Gateway composition"
+        ],
+        "summary": "Event detail page in one request: event + organization + availability",
+        "description": "Sources: Event GET /public/events/{slug}; organization: none yet (Identity has no id -> {name, slug} read, so organization is always degraded for now); Registration GET /events/{eventId}/availability when REGISTRATION_URL is configured. 404 when Event answers 404 (unknown slug or DRAFT). 502 when the event itself cannot be read, since the other two sources need its id. Cache-Control: no-store (availability must not be cached more than 5 seconds).",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Single UUID; otherwise a new UUID is generated. Propagated to every source."
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Composed detail; degraded=true when a source failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicEventDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no visible event with this slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: Event could not be read",
             "content": {
               "application/json": {
                 "schema": {
@@ -6692,6 +6885,151 @@
               "PUBLISHED",
               "CANCELLED"
             ]
+          }
+        }
+      },
+      "EventAuthorizationContext": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "organization_id"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DetailsOrganization": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "DetailsAvailability": {
+        "type": "object",
+        "required": [
+          "ticket_type_id",
+          "name",
+          "price",
+          "currency",
+          "capacity",
+          "sold",
+          "reserved",
+          "available",
+          "sales_open",
+          "sales_start",
+          "sales_end",
+          "status"
+        ],
+        "description": "Registration availability item as returned by GET /events/{eventId}/availability (catalog §3); passed through unchanged.",
+        "properties": {
+          "ticket_type_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "integer"
+          },
+          "sold": {
+            "type": "integer"
+          },
+          "reserved": {
+            "type": "integer"
+          },
+          "available": {
+            "type": "integer"
+          },
+          "sales_open": {
+            "type": "boolean"
+          },
+          "sales_start": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "sales_end": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "CLOSED"
+            ]
+          }
+        }
+      },
+      "PublicEventDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event",
+          "organization",
+          "availability",
+          "degraded",
+          "degraded_sources"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/PublicEventDetail"
+          },
+          "organization": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DetailsOrganization"
+              }
+            ],
+            "nullable": true
+          },
+          "availability": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/DetailsAvailability"
+            }
+          },
+          "degraded": {
+            "type": "boolean"
+          },
+          "degraded_sources": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "event",
+                "organization",
+                "availability"
+              ]
+            }
           }
         }
       }

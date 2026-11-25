@@ -180,6 +180,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/events/{eventId}/authorization-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * D09 provider: owning organization of an event
+         * @description Internal, backend network only; the Gateway has no route to it. Implements event-context.draft.openapi.json 0.1.0-draft (pending Identity consumer review). Any status resolves, DRAFT included; no status is returned. Reads event_db only and does not authorize an end user. Malformed id answers 400 (service caller), unknown id 404.
+         */
+        get: operations["resolveEventAuthorizationContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -341,6 +361,12 @@ export interface components {
             /** @enum {string} */
             status: "PUBLISHED" | "CANCELLED";
         };
+        EventAuthorizationContext: {
+            /** Format: uuid */
+            event_id: string;
+            /** Format: uuid */
+            organization_id: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -446,7 +472,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description FORBIDDEN */
+            /** @description FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -473,8 +499,26 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down) */
+            /** @description UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -519,7 +563,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description FORBIDDEN */
+            /** @description FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -546,8 +590,26 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down) */
+            /** @description UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -607,7 +669,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description FORBIDDEN */
+            /** @description FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -643,8 +705,26 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down) */
+            /** @description UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -700,7 +780,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description FORBIDDEN */
+            /** @description FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -736,8 +816,26 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down) */
+            /** @description UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -797,7 +895,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description FORBIDDEN */
+            /** @description FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -833,8 +931,26 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down) */
+            /** @description UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -896,7 +1012,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description FORBIDDEN */
+            /** @description FORBIDDEN: Identity denied the permission (no active membership, locked user, or missing permission) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -923,8 +1039,26 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description SERVICE_UNAVAILABLE (authorization check not configured outside APP_ENV=local, or database down) */
+            /** @description UPSTREAM_UNAVAILABLE: Identity authorization check failed or answered invalidly; nothing was changed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE: database down, or EVENT_AUTHORIZER=local outside APP_ENV=local */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description UPSTREAM_TIMEOUT: Identity authorization check timed out; nothing was changed */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1016,6 +1150,67 @@ export interface operations {
             };
             /** @description RATE_LIMITED */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+        };
+    };
+    resolveEventAuthorizationContext: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Single UUID; otherwise a new UUID is generated. Not an identity claim. */
+                "X-Request-Id"?: string;
+            };
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owning organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventAuthorizationContext"];
+                };
+            };
+            /** @description VALIDATION_FAILED: eventId is not a UUID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description NOT_FOUND: no such event */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventError"];
+                };
+            };
+            /** @description SERVICE_UNAVAILABLE: database down */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
