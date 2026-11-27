@@ -53,4 +53,18 @@ Chưa làm trong 4 tuần (STRETCH): tạo giao dịch bằng lệnh gọi trự
 `ReservationCreated` mang `expires_at`, nên phần này biết hạn giữ chỗ mà không phải hỏi lại. Hai quy tắc chốt ở [docs/architecture.md §4.2](../../docs/architecture.md):
 
 - Chuẩn bị chốt thành công mà `now > expires_at` → ghi `SUCCEEDED`, tự tạo một `refunds` toàn phần, phát `RefundCompleted`, **không** phát `PaymentSucceeded`.
-- Nhận `EventCancelled` mà giao dịch còn `PENDING` → chuyển thẳng `FAILED`, **không** phát `PaymentSucceeded`. Đang hủy thì đừng thu tiền nữa.
+- Nhận `EventCancelled` mà giao dịch còn `PENDING` → chuyển thẳng `FAILED`, **không** phát `PaymentSucceeded` hay `PaymentFailed` (`DEC-08`). Đang hủy thì đừng thu tiền nữa.
+
+## Bộ tài liệu thiết kế & triển khai (`Stage 0`)
+
+- [Phân tích hiện trạng Repository](docs/PAYMENT_REPOSITORY_ANALYSIS.md)
+- [Phân tích Yêu cầu Nghiệp vụ & Phi nghiệp vụ](docs/PAYMENT_REQUIREMENTS_ANALYSIS.md)
+- [Product Backlog đã tinh chỉnh (`PAY-01` – `PAY-29`)](docs/PAYMENT_PRODUCT_BACKLOG_REFINED.md)
+- [Thiết kế Kiến trúc](docs/PAYMENT_ARCHITECTURE_DESIGN.md)
+- [Đặc tả Kỹ thuật Chi tiết](docs/PAYMENT_TECHNICAL_SPECIFICATION.md)
+- [Kế hoạch Triển khai (`Stage 0` – `Stage 6`)](docs/PAYMENT_IMPLEMENTATION_PLAN.md)
+- [Kế hoạch Kiểm thử](docs/PAYMENT_TEST_PLAN.md)
+- [Sổ Quyết định Kỹ thuật (`DEC-01` – `DEC-11`)](docs/PAYMENT_DECISION_REGISTER.md)
+- [Tiêu chuẩn Kỹ thuật & Clean Code](docs/PAYMENT_ENGINEERING_STANDARDS.md)
+- [Ma trận Truy vết Yêu cầu](docs/PAYMENT_TRACEABILITY_MATRIX.md)
+

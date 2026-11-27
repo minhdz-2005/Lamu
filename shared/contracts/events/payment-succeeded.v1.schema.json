@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PaymentSucceeded v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "version", "occurred_at", "aggregate_type", "aggregate_id", "producer", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "PaymentSucceeded" },
+    "version": { "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "aggregate_type": { "const": "payment" },
+    "aggregate_id": { "type": "string", "format": "uuid" },
+    "producer": { "const": "payment" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payment_id", "reservation_id", "event_id", "amount", "currency"],
+      "properties": {
+        "payment_id": { "type": "string", "format": "uuid" },
+        "reservation_id": { "type": "string", "format": "uuid" },
+        "event_id": { "type": "string", "format": "uuid" },
+        "amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 }
+      }
+    }
+  }
+}

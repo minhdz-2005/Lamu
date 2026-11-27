@@ -17,7 +17,7 @@
     "typecheck": "npm run build && tsc --noEmit -p tsconfig.tests.json",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage",
-    "generate:contracts": "openapi-typescript shared/contracts/http/identity.openapi.json -o shared/contracts/http/generated/identity.d.ts",
+    "generate:contracts": "openapi-typescript shared/contracts/http/identity.openapi.json -o shared/contracts/http/generated/identity.d.ts && openapi-typescript shared/contracts/http/payment.openapi.json -o shared/contracts/http/generated/payment.d.ts",
     "contracts:check": "node scripts/check-contracts.cjs",
     "test:m1": "node scripts/test-db.cjs --migrate --seed --schema-check --security --coverage",
     "test:compose": "node scripts/compose-smoke.cjs",

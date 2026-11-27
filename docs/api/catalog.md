@@ -147,22 +147,23 @@ Ghi chú schema và field, vì UI đọc trực tiếp các giá trị này:
 
 | API | Làm gì | Vào → Ra | Lỗi | Quyền | Event / bảng ghi |
 |---|---|---|---|---|---|
-| consume `ReservationCreated` | Tạo giao dịch `PENDING`, idempotent theo `reservation_id` của message (một reservation một giao dịch) | | trùng message → bỏ qua | Nội bộ | ghi `payments` (kèm `event_id`, `organization_id`), `outbox` |
-| `GET /internal/payments/{paymentId}` | Trạng thái giao dịch | → `{status, amount, currency, provider_reference}` | 404 | Nội bộ | đọc |
-| `GET /internal/payments/by-reservation/{reservationId}` | Payment của một reservation | → `{payment_id, status}` | 404 | Nội bộ | đọc |
-| `POST /internal/payments/{paymentId}/simulate` | Bấm nút trình bày SUCCESS/FAILURE trong demo; mode `mock` tự SUCCESS sau `PAYMENT_MOCK_DELAY_SECONDS` | `{outcome: "SUCCESS" hoặc "FAILURE"}` + HMAC mock | 401 chữ ký sai, 409 đã chốt trạng thái | Nội bộ | ghi `payments`, `outbox`; phát `PaymentSucceeded`/`PaymentFailed` |
-| `POST /internal/payments/{paymentId}/refund` | Hoàn tiền toàn phần hoặc một phần | `{amount?}` → `{refund_id, status}` | 404, 409 quá số tiền/chưa thành công | `payment.refund` | ghi `refunds`, `outbox`; phát `RefundCompleted` |
-| consume `EventCancelled` | Refund 100% mọi giao dịch SUCCESS có cùng `event_id` (quyết định 7) | | idempotent theo message_id | Nội bộ | ghi `refunds`, `outbox`; phát `RefundCompleted` |
+| `GET /healthz`, `GET /readyz` | Liveness / readiness probe (DB + broker) | → `200 {status:"OK"}` | `503` khi readiness lỗi | Nội bộ | đọc `SELECT 1`, kiểm AMQP |
+| consume `ReservationCreated` | Tạo giao dịch `PENDING`, idempotent theo `reservation_id`; nếu `event_id` đã nằm trong `cancelled_events` thì đánh dấu `FAILED` luôn và không phát `PaymentSucceeded` | | trùng `message_id`/`reservation_id` → bỏ qua | Nội bộ | ghi `payments` (kèm `event_id`, `organization_id`, `expires_at`, `settlement_due_at`, `correlation_id`), `processed_messages` |
+| `GET /internal/payments/{paymentId}` | Trạng thái giao dịch | → `{payment_id, reservation_id, event_id, organization_id, status, amount, currency, provider_reference, expires_at, settlement_due_at, refunded_amount, created_at, updated_at}` | `400`, `404` | Nội bộ | đọc `payments`, `refunds` |
+| `GET /internal/payments/by-reservation/{reservationId}` | Payment của một reservation | → `{payment_id, reservation_id, status, amount, currency, provider_reference, refunded_amount, created_at, updated_at}` | `400`, `404` | Nội bộ | đọc `payments`, `refunds` |
+| `POST /internal/payments/{paymentId}/simulate` | Bấm nút trình bày `SUCCESS`/`FAILURE` trong demo; mode `mock` tự `SUCCESS` sau `PAYMENT_MOCK_DELAY_SECONDS`. Header `X-Lamu-Timestamp` (±300s) + `X-Lamu-Signature` (`sha256=<hex>` HMAC-SHA256 của `${timestamp}.${paymentId}.${outcome}`) | `{outcome: "SUCCESS" \| "FAILURE"}` → `{payment_id, status, provider_reference}` | `400`, `401` chữ ký/timestamp sai, `404`, `409` đã chốt trạng thái | Nội bộ (HMAC) | ghi `payments`, `refunds` (nếu `now > expires_at`), `outbox_events`; phát `PaymentSucceeded`/`PaymentFailed`/`RefundCompleted` |
+| `POST /internal/payments/{paymentId}/refund` | Hoàn tiền toàn phần (`amount` bỏ trống = phần còn lại) hoặc một phần | Header `X-User-Id` (UUID), `{amount?, reason?}` → `{refund_id, payment_id, status, amount, currency}` | `400`, `401` thiếu `X-User-Id`, `403`, `404`, `409` quá số tiền/chưa thành công/đã hoàn hết | `payment.refund` trên scope `EVENT` | gọi Identity `POST /internal/authorization/check` (`EVENT`), ghi `refunds`, `outbox_events`; phát `RefundCompleted` |
+| consume `EventCancelled` | Lưu `cancelled_events`; refund 100% mọi giao dịch `SUCCEEDED` còn số dư có cùng `event_id`; chuyển `PENDING -> FAILED` nội bộ (không phát `PaymentFailed` vì Registration tự tiêu `EventCancelled`) | | idempotent theo `message_id` | Nội bộ | ghi `cancelled_events`, `payments`, `refunds`, `outbox_events`, `processed_messages`; phát `RefundCompleted` |
 | STRETCH `POST /internal/payments` | Tạo giao dịch bằng REST cho kịch bản tạo lại thủ công | | | Nội bộ | |
 
-Ghi chú cho cả mục 4:
+Ghi chú cho cả mục 4 ([ADR-0009](../adr/0009-payment-service-decisions.md)):
 
-- **Không màn hình nào của frontend gọi endpoint Payment.** Bốn đường `/internal/...` ở trên dùng cho demo và đối soát qua mạng nội bộ (`docker compose exec`, curl trong network `backend`), không route qua Gateway cho user. Trang 03 biết kết quả thanh toán nhờ `payment_status` trên reservation, trang 04 biết hoàn tiền nhờ trạng thái event — xem [docs/ui/03 §4](../ui/03-event-detail-and-booking.md).
-- Đường hoàn tiền **duy nhất trong MUST** là branch `consume EventCancelled`: tự động, toàn phần 100%, không có người bấm, không cần permission.
-- `POST /internal/payments/{id}/refund` vẫn có cho ops/demo. Nó nhận `X-User-Id` do Gateway hoặc người vận hành truyền và check `payment.refund` trên organization sở hữu event của giao dịch. Payment không gọi REST sang Event, nên **`ReservationCreated` payload phải mang `organization_id`** để Payment ghi được cột đó lúc tạo giao dịch (`EventCancelled` đã có sẵn `organization_id`). `amount` bỏ trống = hoàn toàn phần; hoàn một phần là khả năng của API, **không** có UI ở MUST.
+- **Không màn hình nào của frontend gọi endpoint Payment.** Các đường `/internal/...` dùng cho demo, probe và đối soát qua mạng nội bộ (`docker compose exec`, curl trong network `backend`), không route qua Gateway cho user.
+- Đường hoàn tiền tự động **duy nhất trong MUST** là branch `consume EventCancelled`: tự động, toàn phần 100%, không cần permission.
+- `POST /internal/payments/{id}/refund` phục vụ ops/demo và khoảng hẹp hủy giữ chỗ sớm: nhận `X-User-Id` (UUID bắt buộc, `401` nếu thiếu/sai định dạng) và gọi Identity `POST /internal/authorization/check` với `resource_type: "EVENT"`, `resource_id: payment.event_id`, `organization_id: payment.organization_id`, `permission: "payment.refund"` (khớp ma trận phân quyền Identity `EVENT`). Payment không gọi REST sang Event vì `ReservationCreated` và `EventCancelled` đều đã mang sẵn `organization_id`. `amount` bỏ trống = `remaining = payment.amount - SUM(refunds WHERE status = 'SUCCEEDED')`; nếu `remaining <= 0` trả `409 CONFLICT`.
 - `payments.status`: `PENDING` → `SUCCEEDED` \| `FAILED`; đã chốt `SUCCEEDED`/`FAILED` thì không đổi được nữa (`409`), chỉ `refund` mới tạo bản ghi `refunds` mới.
-- `refunds.status`: `SUCCEEDED` \| `FAILED` (mock luôn `SUCCEEDED`). `RefundCompleted` payload mang `payment_id`, `reservation_id`, `event_id`, `amount`, `currency`, `organization_id`.
-- `payment.refund` là 1 trong 10 mã seed; `OWNER` và `ADMIN` đều có (ADMIN chỉ mất `org.member.manage` — §3.1.1 kiến trúc). Ở MUST không có màn hình nào gọi, nên đường này chỉ phục vụ kiểm thử thủ công.
+- `refunds.status`: `SUCCEEDED` \| `FAILED` (mock luôn `SUCCEEDED`). `RefundCompleted` payload mang `refund_id`, `payment_id`, `reservation_id`, `event_id`, `organization_id`, `amount`, `currency`.
+- Hợp đồng OpenAPI chuẩn nằm tại [shared/contracts/http/payment.openapi.json](../../shared/contracts/http/payment.openapi.json).
 
 ## 5. Notification Service (`notification_db`)
 

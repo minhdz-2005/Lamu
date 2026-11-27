@@ -1,0 +1,18 @@
+{
+  "event_id": "10000000-0000-4000-8000-000000000101",
+  "event_type": "ReservationCreated",
+  "version": 1,
+  "occurred_at": "2026-11-27T08:00:00Z",
+  "aggregate_type": "reservation",
+  "aggregate_id": "20000000-0000-4000-8000-000000000101",
+  "producer": "registration",
+  "payload": {
+    "reservation_id": "20000000-0000-4000-8000-000000000101",
+    "event_id": "30000000-0000-4000-8000-000000000101",
+    "organization_id": "40000000-0000-4000-8000-000000000101",
+    "user_id": "50000000-0000-4000-8000-000000000101",
+    "total_amount": "300000.00",
+    "currency": "VND",
+    "expires_at": "2026-11-27T08:02:00Z"
+  }
+}

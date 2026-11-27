@@ -157,6 +157,15 @@ export function headerValues(req: Request, name: string): string[] {
       values.push(req.rawHeaders[i + 1]);
   return values;
 }
+export * from "./contracts.js";
+export {
+  extractVerifiedIdentity,
+  readHeaderValues,
+  resolveRequestId,
+  UUID_REGEX,
+  type RawHeaderCarrier,
+  type VerifiedIdentity,
+} from "./identity-headers.js";
 export function setupHttp(app: INestApplication, config: Config) {
   app.use(helmet());
   app.use((req: Request, res: Response, next: NextFunction) => {

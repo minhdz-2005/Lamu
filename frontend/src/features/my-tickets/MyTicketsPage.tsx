@@ -9,7 +9,7 @@ import { request } from "@/lib/apiClient";
 import { describeError } from "@/lib/errors";
 import { isPast } from "@/lib/format";
 import { useSession } from "@/lib/useSession";
-import type { MyTicket, Paged } from "@/lib/types";
+import type { MyTicket } from "@/lib/types";
 
 type Filter = "ALL" | "UPCOMING" | "USED" | "VOIDED";
 
@@ -47,10 +47,10 @@ export function MyTicketsPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await request<Paged<MyTicket>>("/users/me/tickets");
+      const items = await request<MyTicket[]>("/users/me/tickets");
       // 04 §2: không phân trang ở MUST, chỉ cảnh báo dev khi dữ liệu seed quá tay.
-      if (data.items.length > 200) console.warn("[04] users/me/tickets trả về > 200 vé, cân nhắc phân trang.");
-      setItems(data.items);
+      if (items.length > 200) console.warn("[04] users/me/tickets trả về > 200 vé, cân nhắc phân trang.");
+      setItems(items);
       fetchedAt.current = Date.now();
     } catch (err) {
       setError(describeError(err));

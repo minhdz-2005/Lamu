@@ -158,6 +158,10 @@ interface Store {
   avatarIntents: Map<string, AvatarIntent>;
   passwordAttempts: Map<string, { window: number; count: number }>;
   idempotency: Record<string, string>;
+  reservationIdempotency: Record<
+    string,
+    { reservation_id: string; user_id: string; event_id: string; payload_hash: string }
+  >;
 }
 
 export const PERMISSIONS = [
@@ -179,7 +183,7 @@ const ALL_BUT_MANAGE = PERMISSIONS.filter((p) => p !== "org.member.manage");
 export function rolePermissions(role: string): readonly string[] {
   if (role === "OWNER") return PERMISSIONS;
   if (role === "ADMIN") return ALL_BUT_MANAGE;
-  if (role === "SPEAKER") return ["event.read"];
+  // SPEAKER là role cấp EVENT (docs/architecture.md §3.1.1), không có quyền cấp tổ chức.
   return [];
 }
 
@@ -289,6 +293,7 @@ function seed(): Store {
     avatarIntents: new Map(),
     passwordAttempts: new Map(),
     idempotency: {},
+    reservationIdempotency: {},
   };
 
   // Một vé đã bán sẵn để trang "Vé của tôi" và bàn check-in có dữ liệu ngay.

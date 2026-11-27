@@ -13,7 +13,8 @@ export type Right =
 const ROLE_RIGHTS: Record<string, Right[]> = {
   OWNER: ["event.read", "event.create", "event.publish", "event.cancel", "event.update", "ticket.checkin"],
   ADMIN: ["event.read", "event.create", "event.publish", "event.cancel", "event.update", "ticket.checkin"],
-  SPEAKER: ["event.read"],
+  // SPEAKER là role cấp EVENT (docs/architecture.md §3.1.1), không có quyền cấp tổ chức.
+  SPEAKER: [],
   ATTENDEE: [],
 };
 

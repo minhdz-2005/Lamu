@@ -9,10 +9,10 @@ import { request } from "@/lib/apiClient";
 import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
-import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
+import type { AvailabilityItem, OrganizerEvent } from "@/lib/types";
 import type { Right } from "./rights";
 
-const TIMEZONE_OPTIONS = ["Asia/Ho_Chi_Minh", "UTC"];
+const MUST_TIMEZONE = "Asia/Ho_Chi_Minh";
 
 interface Props {
   orgId: string;
@@ -34,7 +34,6 @@ interface DraftForm {
   description: string;
   starts_at: string;
   ends_at: string;
-  timezone: string;
   venue_name: string;
   venue_address: string;
 }
@@ -49,7 +48,6 @@ function defaultDraft(): DraftForm {
     description: "",
     starts_at: toInputValue(start.toISOString()),
     ends_at: toInputValue(end.toISOString()),
-    timezone: TIMEZONE_OPTIONS[0],
     venue_name: "",
     venue_address: "",
   };
@@ -288,7 +286,7 @@ function CreateEventModal({
           description: form.description.trim(),
           starts_at: toRfc3339(form.starts_at),
           ends_at: toRfc3339(form.ends_at),
-          timezone: form.timezone,
+          timezone: MUST_TIMEZONE,
           venue:
             form.venue_name.trim() || form.venue_address.trim()
               ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
@@ -383,13 +381,6 @@ function CreateEventModal({
           error={errors.ends_at}
         />
       </div>
-      <Select label="Múi giờ" name="timezone" value={form.timezone} onChange={(event) => set("timezone")(event.target.value)}>
-        {TIMEZONE_OPTIONS.map((zone) => (
-          <option key={zone} value={zone}>
-            {zone}
-          </option>
-        ))}
-      </Select>
       <div className="row">
         <Field name="venue_name" label="Địa điểm (tên)" value={form.venue_name} onChange={set("venue_name")} />
         <Field name="venue_address" label="Địa chỉ" value={form.venue_address} onChange={set("venue_address")} />
@@ -418,8 +409,8 @@ function PublishDialog({
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
-    request<Paged<AvailabilityItem>>(`/events/${event.id}/availability`)
-      .then((data) => setNoTicketType(data.items.length === 0))
+    request<AvailabilityItem[]>(`/events/${event.id}/availability`)
+      .then((items) => setNoTicketType(items.length === 0))
       .catch(() => setNoTicketType(true));
   }, [event.id]);
 

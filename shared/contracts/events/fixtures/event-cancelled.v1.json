@@ -1,0 +1,19 @@
+{
+  "event_id": "10000000-0000-4000-8000-000000000102",
+  "event_type": "EventCancelled",
+  "version": 1,
+  "occurred_at": "2026-11-27T08:05:00Z",
+  "aggregate_type": "event",
+  "aggregate_id": "30000000-0000-4000-8000-000000000101",
+  "producer": "event",
+  "payload": {
+    "event_id": "30000000-0000-4000-8000-000000000101",
+    "organization_id": "40000000-0000-4000-8000-000000000101",
+    "slug": "lamu-tech-summit",
+    "title": "Lamu Tech Summit",
+    "status": "CANCELLED",
+    "starts_at": "2026-12-01T02:30:00Z",
+    "ends_at": "2026-12-01T09:00:00Z",
+    "cancelled_reason": "Organizer rescheduled event"
+  }
+}

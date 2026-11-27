@@ -1,0 +1,15 @@
+{
+  "event_id": "10000000-0000-4000-8000-000000000104",
+  "event_type": "PaymentFailed",
+  "version": 1,
+  "occurred_at": "2026-11-27T08:00:06Z",
+  "aggregate_type": "payment",
+  "aggregate_id": "60000000-0000-4000-8000-000000000101",
+  "producer": "payment",
+  "payload": {
+    "payment_id": "60000000-0000-4000-8000-000000000101",
+    "reservation_id": "20000000-0000-4000-8000-000000000101",
+    "event_id": "30000000-0000-4000-8000-000000000101",
+    "failure_reason": "Simulated card decline"
+  }
+}

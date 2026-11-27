@@ -96,3 +96,11 @@ export function slugify(value: string): string {
 export function isValidSlug(value: string): boolean {
   return SLUG_RE.test(value);
 }
+
+/** YYYY-MM-DD theo múi giờ local (tránh lệch 1 ngày vào 00:00–06:59 GMT+7 khi dùng toISOString). */
+export function localDateOffset(days: number): string {
+  const target = new Date(Date.now() + days * 24 * 3600 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`;
+}
+

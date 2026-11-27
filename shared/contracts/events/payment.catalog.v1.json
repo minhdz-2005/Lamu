@@ -1,0 +1,79 @@
+{
+  "version": "1.0.0",
+  "scope": "payment-service",
+  "deadLetterExchange": {
+    "name": "luma.dead",
+    "type": "direct",
+    "durable": true
+  },
+  "events": [
+    {
+      "eventType": "ReservationCreated",
+      "exchange": "luma.registration",
+      "routingKey": "reservation.created.v1",
+      "aggregateType": "reservation",
+      "producer": "registration",
+      "consumers": ["payment.checkout"],
+      "schema": "reservation-created.v1.schema.json",
+      "fixture": "fixtures/reservation-created.v1.json"
+    },
+    {
+      "eventType": "EventCancelled",
+      "exchange": "luma.event",
+      "routingKey": "event.cancelled.v1",
+      "aggregateType": "event",
+      "producer": "event",
+      "consumers": ["registration.event-snapshot", "payment.event-cancelled"],
+      "schema": "event-cancelled.v1.schema.json",
+      "fixture": "fixtures/event-cancelled.v1.json"
+    },
+    {
+      "eventType": "PaymentSucceeded",
+      "exchange": "luma.payment",
+      "routingKey": "payment.succeeded.v1",
+      "aggregateType": "payment",
+      "producer": "payment",
+      "consumers": ["registration.saga"],
+      "schema": "payment-succeeded.v1.schema.json",
+      "fixture": "fixtures/payment-succeeded.v1.json"
+    },
+    {
+      "eventType": "PaymentFailed",
+      "exchange": "luma.payment",
+      "routingKey": "payment.failed.v1",
+      "aggregateType": "payment",
+      "producer": "payment",
+      "consumers": ["registration.saga"],
+      "schema": "payment-failed.v1.schema.json",
+      "fixture": "fixtures/payment-failed.v1.json"
+    },
+    {
+      "eventType": "RefundCompleted",
+      "exchange": "luma.payment",
+      "routingKey": "refund.completed.v1",
+      "aggregateType": "refund",
+      "producer": "payment",
+      "consumers": [],
+      "schema": "refund-completed.v1.schema.json",
+      "fixture": "fixtures/refund-completed.v1.json"
+    }
+  ],
+  "queues": [
+    {
+      "name": "payment.checkout",
+      "dlq": "payment.checkout.dlq",
+      "prefetch": 1,
+      "bindings": [
+        { "exchange": "luma.registration", "routingKey": "reservation.created.v1" }
+      ]
+    },
+    {
+      "name": "payment.event-cancelled",
+      "dlq": "payment.event-cancelled.dlq",
+      "prefetch": 1,
+      "bindings": [
+        { "exchange": "luma.event", "routingKey": "event.cancelled.v1" }
+      ]
+    }
+  ]
+}

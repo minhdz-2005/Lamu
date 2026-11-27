@@ -136,7 +136,7 @@ Không service nào được nhân danh service khác để phát event, và kh�
 
 ## 10. Bốn event chưa có queue trong bản MUST — vẫn phải phát
 
-`UserRegistered`, `OrganizationCreated`, `MembershipChanged`, `RefundCompleted`. Chúng vẫn cần schema và vẫn được phát, nhưng topic exchange **không có queue nào bind** thì broker âm thầm bỏ message. Đó là hành vi được chấp nhận ở đây. **Không được** nhân danh "kẻo mất tin" mà thêm queue nhận hết (`#`), vì queue như vậy sẽ phình vô hạn và khiến một schema đổi shape trở thành lỗi dây chuyền.
+`UserRegistered`, `OrganizationCreated`, `MembershipChanged`, `RefundCompleted`. Chúng vẫn cần schema và vẫn được phát, nhưng topic exchange **không có queue nào bind** thì broker âm thầm bỏ message. Đó là hành vi được chấp nhận ở đây: khi publish các event này (ví dụ `RefundCompleted` từ Payment outbox worker), worker phải publish với `mandatory: false` trên publisher confirm để broker unroutable return không biến thành lỗi retry/DLQ vô ích. **Không được** nhân danh "kẻo mất tin" mà thêm queue nhận hết (`#`), vì queue như vậy sẽ phình vô hạn và khiến một schema đổi shape trở thành lỗi dây chuyền.
 
 ## 11. Đổi version
 
@@ -164,8 +164,8 @@ Hai việc catalog §8 đã nêu (danh sách 10 mã quyền + 4 role, và chính
 
 1. ~~`registration_db` thiếu `outbox_events` và `processed_messages`.~~ **Đã đóng.** §3.3 kiến trúc nay liệt kê đủ hai bảng, và §3.6 chốt bảng nào thuộc service nào (Identity/Event chỉ có outbox; Registration/Payment/Notification có `processed_messages`; Notification không có outbox vì không phát tin).
 2. ~~Cổng 5672 của RabbitMQ lộ ra host hay không.~~ **Đã đóng theo hướng không lộ.** §5 kiến trúc tách thành hai cột "publish ra host" và "chỉ trong network `backend`"; compose hiện tại chỉ publish 15672 là đúng hợp đồng. Hệ quả phải nhớ: cấu hình dev của service trỏ `rabbitmq:5672`, không phải `localhost:5672`.
-3. **Đường dẫn message hỏng chưa ai xác nhận.** `luma.dead` là direct exchange, còn `x-dead-letter-routing-key` đặt bằng đúng tên queue — đây là cách làm chuẩn của RabbitMQ nhưng cần cả nhóm gật đầu, để không ai tự đổi sang `x-dead-letter-exchange` trỏ thẳng về topic exchange nghiệp vụ và làm message quay vòng lại handler vừa hỏng.
-4. **Khoảng tiền-thua-hụt chưa có cơ chế tự động.** Reservation bị giải phóng *trước* `expires_at` (user bấm Hủy giữ chỗ, hoặc event bị hủy) khi `PaymentSucceeded` đã phát: Registration ack và bỏ qua, tiền nằm lại, chỉ có ops hoàn bằng `POST /internal/payments/{id}/refund`. Muốn tự động thì cần thêm queue `payment.refund` bind vào `reservation.released.v1` — đổi topology nên phải duyệt trước freeze, không tự làm trong code. Chi tiết và lý do chọn chưa làm: §4.2 kiến trúc.
+3. ~~Đường dẫn message hỏng chưa ai xác nhận.~~ **Đã đóng ([ADR-0008](../adr/0008-messaging-dlq-and-late-refund.md)).** `luma.dead` là `direct` exchange, `x-dead-letter-routing-key` đặt bằng đúng tên queue; cấm trỏ DLX về topic exchange nghiệp vụ.
+4. ~~Khoảng tiền-thua-hụt chưa có cơ chế tự động.~~ **Đã đóng cho MUST ([ADR-0008](../adr/0008-messaging-dlq-and-late-refund.md), [ADR-0009](../adr/0009-payment-service-decisions.md) `DEC-02`/`DEC-08`).** Registration ack và bỏ qua khi `reservation.status !== 'HELD'`, hoàn tiền qua `POST /internal/payments/{id}/refund`; queue tự động `payment.refund` thuộc STRETCH. Ngoài ra, khi `EventCancelled` hủy giao dịch Payment còn `PENDING`, Payment chuyển `PENDING -> FAILED` nội bộ và không phát `PaymentFailed` vì Registration tự tiêu `EventCancelled`.
 
 ## 14. Chưa làm trong 4 tuần (STRETCH)
 

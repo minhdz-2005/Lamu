@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ReservationCreated v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "version", "occurred_at", "aggregate_type", "aggregate_id", "producer", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "ReservationCreated" },
+    "version": { "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "aggregate_type": { "const": "reservation" },
+    "aggregate_id": { "type": "string", "format": "uuid" },
+    "producer": { "const": "registration" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reservation_id", "event_id", "organization_id", "user_id", "total_amount", "currency", "expires_at"],
+      "properties": {
+        "reservation_id": { "type": "string", "format": "uuid" },
+        "event_id": { "type": "string", "format": "uuid" },
+        "organization_id": { "type": "string", "format": "uuid" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "total_amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+        "expires_at": { "type": "string", "format": "date-time", "pattern": "Z$" }
+      }
+    }
+  }
+}

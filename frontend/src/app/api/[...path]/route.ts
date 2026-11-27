@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
   HttpError,
@@ -463,7 +463,7 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const { limit, offset } = pageOf(url);
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
     const from = url.searchParams.get("from");
-    let items = store.events.filter((e) => e.status === "PUBLISHED" || e.status === "CANCELLED");
+    let items = store.events.filter((e) => e.status === "PUBLISHED");
     if (q) items = items.filter((e) => e.title.toLowerCase().includes(q) || e.slug.includes(q));
     if (from) items = items.filter((e) => new Date(e.starts_at).getTime() >= new Date(from).getTime());
     const sorted = [...items].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
@@ -540,14 +540,14 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const items = store.ticketTypes
       .filter((t) => t.event_id === event.id)
       .map((t) => ({ id: t.id, name: t.name, price: t.price, currency: t.currency, status: t.status, sales_start: t.sales_start, sales_end: t.sales_end }));
-    return json({ items, total: items.length }, 200, requestId);
+    return json(items, 200, requestId);
   }
 
   if (method === "GET" && path[0] === "events" && path[2] === "availability") {
     const event = store.events.find((e) => e.id === path[1]);
     if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
     if (event.status !== "PUBLISHED") throw new HttpError(409, "CONFLICT", "Event chưa publish.");
-    return json({ items: availabilityFor(event.id), total: availabilityFor(event.id).length }, 200, requestId);
+    return json(availabilityFor(event.id), 200, requestId);
   }
 
   if (method === "GET" && path[0] === "events" && path[2] === "tickets") {
@@ -573,15 +573,27 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
     const key = req.headers.get("idempotency-key");
     if (!key) throw new HttpError(400, "IDEMPOTENCY_KEY_REQUIRED", "Thiếu header Idempotency-Key.");
-    const existing = store.reservations.find((r) => r.idempotency_key === key);
-    if (existing) {
-      settleReservation(existing);
-      return json(viewOfCreateResult(existing), 200, requestId);
-    }
-    if (event.status !== "PUBLISHED") throw new HttpError(409, "SALES_CLOSED", "Sự kiện chưa mở bán hoặc đã đóng bán.");
-
     const body = await readBody(req);
     const rawItems = Array.isArray(body.items) ? (body.items as { ticket_type_id?: string; quantity?: number }[]) : [];
+    const payloadHash = createHash("sha256")
+      .update(JSON.stringify(rawItems.map((i) => ({ id: asString(i.ticket_type_id), qty: asNumber(i.quantity) }))))
+      .digest("hex");
+    const existingRecord = store.reservationIdempotency[key];
+    if (existingRecord) {
+      if (
+        existingRecord.user_id !== user.id ||
+        existingRecord.event_id !== event.id ||
+        existingRecord.payload_hash !== payloadHash
+      ) {
+        throw new HttpError(409, "CONFLICT", "Idempotency-Key đã dùng cho yêu cầu khác.");
+      }
+      const existing = store.reservations.find((r) => r.id === existingRecord.reservation_id);
+      if (existing) {
+        settleReservation(existing);
+        return json(viewOfCreateResult(existing), 200, requestId);
+      }
+    }
+    if (event.status !== "PUBLISHED") throw new HttpError(409, "SALES_CLOSED", "Sự kiện chưa mở bán hoặc đã đóng bán.");
     if (!rawItems.length) throw new HttpError(400, "VALIDATION_FAILED", "Chọn ít nhất một loại vé.");
 
     const items = rawItems.map((item) => {
@@ -611,7 +623,12 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
       payment_ready_at: iso(new Date(Date.now() + PAYMENT_DELAY_SECONDS * 1000)), registration_id: null,
     };
     store.reservations.push(reservation);
-    store.idempotency[key] = reservation.id;
+    store.reservationIdempotency[key] = {
+      reservation_id: reservation.id,
+      user_id: user.id,
+      event_id: event.id,
+      payload_hash: payloadHash,
+    };
 
     if (Number(total) === 0) {
       // Quyết định 2: vé miễn phí confirm ngay trong cùng "transaction".
@@ -654,7 +671,7 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
         };
       })
       .sort((a, b) => new Date(a.event_starts_at ?? 0).getTime() - new Date(b.event_starts_at ?? 0).getTime());
-    return json({ items, total: items.length }, 200, requestId);
+    return json(items, 200, requestId);
   }
 
   if (method === "POST" && joined === "tickets/check-in") {
@@ -670,7 +687,7 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     }
     if (ticket.status === "VOIDED") throw new HttpError(409, "TICKET_VOIDED", "Vé đã bị hủy vì sự kiện bị hủy.");
     if (ticket.status === "USED") {
-      throw new HttpError(409, "ALREADY_CHECKED_IN", `Mã vé đã được check-in lúc ${hhmm(ticket.checked_in_at)}.`);
+      throw new HttpError(409, "ALREADY_CHECKED_IN", `Mã vé đã được check-in lúc ${ticket.checked_in_at ?? "—"}.`);
     }
     ticket.status = "USED";
     ticket.checked_in_at = iso(new Date());

@@ -7,8 +7,8 @@ coverage/
 *.tsbuildinfo
 next-env.d.ts
 
-# Prisma client được sinh lại bằng npm run db:generate -w @lamu/identity
-/services/identity-service/src/generated/
+# Prisma client được sinh lại
+**/src/generated/
 
 # Biến môi trường — chỉ commit .env.example, secret local không bao giờ vào repo
 .env
@@ -28,3 +28,6 @@ Thumbs.db
 # Stitch design downloads and local metadata
 /.stitch/
 /frontend/.stitch/
+
+/.agents
+skills-lock.json
