@@ -204,7 +204,8 @@ class ReservationFreeTest {
                 .andExpect(jsonPath("$.registration_id").value(registrationId))
                 .andReturn().getResponse().getContentAsString();
         assertThat(com.jayway.jsonpath.JsonPath.<List<String>>read(second, "$.tickets[*].code"))
-                .containsExactlyElementsOf(
+                // Replay sắp xếp theo ticket id nên thứ tự mảng khác lượt phát đầu — cùng bộ vé mới là điều cần chốt.
+                .containsExactlyInAnyOrderElementsOf(
                         com.jayway.jsonpath.JsonPath.read(first, "$.tickets[*].code"));
         assertThat(com.jayway.jsonpath.JsonPath.<List<String>>read(second, "$.tickets[*].status"))
                 .as("một vé đã VOIDED sau khi phát — replay không được đóng băng snapshot đầu")
