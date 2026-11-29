@@ -10,6 +10,7 @@ import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
 import { useIntentKey } from "./useIntentKey";
+import { ticketingAvailable } from "./ticketing";
 import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
 import type { Right } from "./rights";
 
@@ -416,6 +417,9 @@ function PublishDialog({
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
+    // Real mode has no Registration yet: no ticket type can exist, so warn
+    // without calling the mock (which would answer 404 for a real event).
+    if (!ticketingAvailable) return setNoTicketType(true);
     request<Paged<AvailabilityItem>>(`/events/${event.id}/availability`)
       .then((data) => setNoTicketType(data.items.length === 0))
       .catch(() => setNoTicketType(true));
