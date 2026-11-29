@@ -78,6 +78,8 @@ public class EventSnapshotService {
     /**
      * 3.3: nhả mọi chỗ HELD (`ReservationReleased(EVENT_CANCELLED)`), VOIDED vé còn ISSUED, rồi
      * một `BookingCancelled` cho TỪNG registration vừa bị hủy để Notification gửi email.
+     * `registrations.status` cố tình KHÔNG đổi: BR-TCK-04 chỉ bắt buộc vé VOIDED + BookingCancelled, còn
+     * tập giá trị của enum registration thì catalog §3 chưa chốt — "vé không còn giá trị" đọc ở tickets.
      */
     private IdempotentConsumer.Result cancel(JsonNode payload) {
         UUID eventId = requiredUuid(payload, "event_id");
