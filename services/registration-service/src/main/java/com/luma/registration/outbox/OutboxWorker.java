@@ -73,9 +73,12 @@ public class OutboxWorker {
         for (PendingRow row : rows) {
             Routing routing = ROUTES.get(row.eventType());
             if (routing == null) {
-                log.error("outbox row {} có event_type '{}' không có trong routing key bảng messaging §2 — dừng quét",
+                // Không có route thì retry mãi mãi vô ích, nhưng một row rác không được đóng băng cả outbox:
+                // bỏ qua row này và giữ published_at NULL — đánh dấu "đã phát" một message không bao giờ đi
+                // là mất dữ liệu. ERROR log lặp lại mỗi lần quét là chủ ý, bảng routing là hằng số compile-time.
+                log.error("outbox row {} có event_type '{}' không có trong bảng routing messaging §2 — bỏ qua, các row sau vẫn phát",
                         row.id(), row.eventType());
-                return;
+                continue;
             }
             try {
                 Message message = buildMessage(row, routing);

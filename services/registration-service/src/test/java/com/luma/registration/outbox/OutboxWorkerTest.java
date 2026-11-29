@@ -1,5 +1,9 @@
 package com.luma.registration.outbox;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.luma.registration.common.messaging.TraceHeaders;
@@ -10,6 +14,7 @@ import com.rabbitmq.client.GetResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.Message;
@@ -54,8 +59,11 @@ class OutboxWorkerTest {
     @Autowired
     private ReservationService service;
 
+    private static final Logger WORKER_LOG = (Logger) LoggerFactory.getLogger(OutboxWorker.class);
+
     private final List<UUID> events = new ArrayList<>();
     private String testQueue;
+    private ListAppender<ILoggingEvent> logs;
 
     @BeforeEach
     void chuanBiQueue() {
@@ -64,10 +72,14 @@ class OutboxWorkerTest {
         admin.declareQueue(new Queue(testQueue, true, false, false, null));
         admin.declareBinding(new Binding(testQueue, Binding.DestinationType.QUEUE,
                 "luma.registration", "reservation.created.v1", null));
+        logs = new ListAppender<>();
+        logs.start();
+        WORKER_LOG.addAppender(logs);
     }
 
     @AfterEach
     void donDevDb() {
+        WORKER_LOG.detachAppender(logs);
         admin.deleteQueue(testQueue);
         TestData.deleteAll(jdbc, events);
         events.clear();
@@ -184,14 +196,36 @@ class OutboxWorkerTest {
                 Instant.class, UUID.fromString(reservationId))).isNotNull();
     }
 
+    /** Lọc theo appender đang sống, không lọc theo logger: logger static dùng chung cho cả class. */
+    private List<ILoggingEvent> errorsInLogs() {
+        return logs.list.stream().filter(e -> e.getLevel() == Level.ERROR).toList();
+    }
+
     @Test
-    void eventTypeKhongCoTrongBangRoutingThiKhongGhiPublishedAt() {
+    void eventTypeKhongRoutDuocThiBoQuaRowDoCacRowSauVanPhat() throws Exception {
+        // Row rác đứng TRƯỚC về id — nếu worker dừng quét ở đây thì mọi event sau nó chết đói.
+        UUID junkAggregate = UUID.randomUUID();
         jdbc.update("INSERT INTO outbox_events (aggregate_id, event_type, payload) VALUES (?, 'UnknownEvent', '{}'::jsonb)",
-                UUID.randomUUID());
+                junkAggregate);
+        String reservationId = makeHeldReservation("req-worker-junk-ahead");
 
         worker.publishPending();
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NOT NULL",
-                Integer.class)).isZero();
+        assertThat(errorsInLogs())
+                .as("phải có đúng một ERROR cho row rác (messaging §2)")
+                .hasSize(1);
+        assertThat(errorsInLogs().get(0).getFormattedMessage()).contains("UnknownEvent");
+
+        // Row phía sau vẫn tới broker và vẫn được đánh dấu đã phát.
+        GetResponse delivered = rabbit.execute(channel -> channel.basicGet(testQueue, true));
+        assertThat(delivered).as("row hợp lệ sau row rác vẫn phải được phát").isNotNull();
+        assertThat(JSON.readTree(new String(delivered.getBody(), StandardCharsets.UTF_8))
+                .get("aggregate_id").asText()).isEqualTo(reservationId);
+        assertThat(jdbc.queryForObject("SELECT published_at FROM outbox_events WHERE aggregate_id = ?",
+                Instant.class, UUID.fromString(reservationId))).isNotNull();
+
+        // Row rác KHÔNG được đánh dấu đã phát: không có message nào ra broker tương ứng.
+        assertThat(jdbc.queryForObject("SELECT published_at FROM outbox_events WHERE aggregate_id = ?",
+                Instant.class, junkAggregate)).isNull();
     }
 }
