@@ -318,7 +318,11 @@ public class ReservationService {
         return buildResponse(existing);
     }
 
-    /** Replay đúng kết quả đã trả lần đầu — không trừ chỗ lần hai (BR-INV-09). */
+    /**
+     * Replay đúng kết quả đã trả lần đầu — không trừ chỗ lần hai (BR-INV-09). "Đúng" ở đây là đúng bộ định
+     * danh (reservation_id/registration_id, ticket id + code), còn `status` đọc theo DB tại lúc replay:
+     * vé đã VOIDED hay reservation đã RELEASED phải hiện đúng trạng thái hiện hành, vì UI vẽ số này.
+     */
     private Object buildResponse(ExistingReservation existing) {
         List<Map<String, Object>> items = jdbc.queryForList(
                 "SELECT quantity, unit_price FROM reservation_items WHERE reservation_id = ?", existing.id());

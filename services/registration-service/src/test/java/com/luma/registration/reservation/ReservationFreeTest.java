@@ -186,6 +186,34 @@ class ReservationFreeTest {
         TestData.deleteDummyChain(jdbc, dummyRes, dummyReg, dummyTicket);
     }
 
+    /** Replay giữ nguyên bộ định danh của vé cũ nhưng trạng thái lấy theo DB hiện hành. */
+    @Test
+    void replayGiuNguyenViDanhVeNhungStatusLayTheoDb() throws Exception {
+        UUID eventId = freeEvent(10);
+        when(codes.generate()).thenReturn("LUMA-1111-1111", "LUMA-2222-2222");
+        String first = reserve(eventId, "free-replay-status", 2)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String registrationId = com.jayway.jsonpath.JsonPath.read(first, "$.registration_id");
+
+        jdbc.update("UPDATE tickets SET status = 'VOIDED' WHERE id = "
+                + "(SELECT id FROM tickets WHERE registration_id = ? ORDER BY id LIMIT 1)",
+                UUID.fromString(registrationId));
+
+        String second = reserve(eventId, "free-replay-status", 2)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registration_id").value(registrationId))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(com.jayway.jsonpath.JsonPath.<List<String>>read(second, "$.tickets[*].code"))
+                .containsExactlyElementsOf(
+                        com.jayway.jsonpath.JsonPath.read(first, "$.tickets[*].code"));
+        assertThat(com.jayway.jsonpath.JsonPath.<List<String>>read(second, "$.tickets[*].status"))
+                .as("một vé đã VOIDED sau khi phát — replay không được đóng băng snapshot đầu")
+                .containsExactlyInAnyOrder("VOIDED", "ISSUED");
+        assertThat(jdbc.queryForObject("SELECT sold FROM inventory WHERE ticket_type_id = ?",
+                Integer.class, UUID.fromString(typeId(eventId))))
+                .as("replay không trừ chỗ lần hai (BR-INV-09)").isEqualTo(2);
+    }
+
     @Test
     void het5LanVanTrungCodeThi500InternalErrorVaRollbackToanBo() throws Exception {
         UUID dummyRes = UUID.randomUUID();
