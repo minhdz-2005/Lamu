@@ -185,4 +185,40 @@ class ReservationFreeTest {
                 Integer.class)).isEqualTo(1);
         TestData.deleteDummyChain(jdbc, dummyRes, dummyReg, dummyTicket);
     }
+
+    @Test
+    void het5LanVanTrungCodeThi500InternalErrorVaRollbackToanBo() throws Exception {
+        UUID dummyRes = UUID.randomUUID();
+        UUID dummyReg = UUID.randomUUID();
+        UUID dummyTicket = UUID.randomUUID();
+        UUID eventId = freeEvent(10);
+        String type = typeId(eventId);
+        jdbc.update("""
+                INSERT INTO reservations (id, user_id, recipient_email, event_id, status, idempotency_key)
+                VALUES (?, ?, ?, ?, 'CONFIRMED', 'dummy-exhaust')""",
+                dummyRes, UUID.fromString(USER_ID), "dummy@test.local", eventId);
+        jdbc.update("INSERT INTO registrations (id, reservation_id, user_id, status) VALUES (?, ?, ?, 'CONFIRMED')",
+                dummyReg, dummyRes, UUID.fromString(USER_ID));
+        jdbc.update("INSERT INTO tickets (id, registration_id, ticket_type_id, code) VALUES (?, ?, ?, 'LUMA-7777-7777')",
+                dummyTicket, dummyReg, UUID.fromString(type));
+
+        // Máy phát code kẹt cứng: 6 lần gọi ra đúng một code đã tồn tại → hết lượt ở attempt 5.
+        when(codes.generate()).thenReturn("LUMA-7777-7777");
+
+        reserve(eventId, "free-exhaust", 1)
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR"));
+
+        // Không được sót dòng nào: đây là lỗi tự gây, không phải vé đã bán.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reservations WHERE idempotency_key = 'free-exhaust'",
+                Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT sold FROM inventory WHERE ticket_type_id = ?",
+                Integer.class, UUID.fromString(type))).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tickets WHERE code = 'LUMA-7777-7777'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE event_type = 'ReservationCreated' "
+                + "AND aggregate_id IN (SELECT id FROM reservations WHERE event_id = ?)",
+                Integer.class, eventId)).isZero();
+        TestData.deleteDummyChain(jdbc, dummyRes, dummyReg, dummyTicket);
+    }
 }

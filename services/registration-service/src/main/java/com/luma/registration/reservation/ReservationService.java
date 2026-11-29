@@ -237,7 +237,12 @@ public class ReservationService {
         return new FreeResponse(registrationId.toString(), tickets);
     }
 
-    /** Va chạm UNIQUE code → sinh lại TRONG cùng transaction nhờ savepoint (BR-TCK-01), không bao giờ 500. */
+    /**
+     * Va chạm UNIQUE code → sinh lại TRONG cùng transaction nhờ savepoint (BR-TCK-01). Hết 5 lần vẫn trùng
+     * là lỗi của chính service, không phải xung đột với một yêu cầu nào khác, nên 500 INTERNAL_ERROR — mã
+     * fallback đã có ở GlobalExceptionHandler và docs/ui/00-conventions §3 — chứ không phải
+     * 502 UPSTREAM_UNAVAILABLE hay 409 CONFLICT. Transaction rollback nên không có vé mồ côi.
+     */
     private String insertTicketWithCode(UUID ticketId, UUID registrationId, UUID ticketTypeId) {
         for (int attempt = 1; ; attempt++) {
             String code = codes.generate();
@@ -250,7 +255,8 @@ public class ReservationService {
             } catch (DuplicateKeyException e) {
                 jdbc.execute("ROLLBACK TO SAVEPOINT ticket_code");
                 if (attempt >= 5) {
-                    throw new ApiException(HttpStatus.BAD_GATEWAY, "CONFLICT", "Không sinh được mã vé, thử lại sau.");
+                    throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
+                            "Không sinh được mã vé, thử lại sau.");
                 }
             }
         }
