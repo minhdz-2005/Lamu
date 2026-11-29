@@ -11,6 +11,7 @@ import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
 import { useIntentKey } from "./useIntentKey";
 import { ticketingAvailable } from "./ticketing";
+import { useRetryAfter } from "./useRetryAfter";
 import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
 import type { Right } from "./rights";
 
@@ -243,6 +244,7 @@ function CreateEventModal({
   const [errors, setErrors] = useState<Partial<Record<keyof DraftForm, string>>>({});
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
   const intentKey = useIntentKey();
 
   const set = (key: keyof DraftForm) => (value: string) => {
@@ -278,6 +280,7 @@ function CreateEventModal({
       focusField(Object.keys(found)[0]);
       return;
     }
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -302,6 +305,7 @@ function CreateEventModal({
       toast.push("Đã tạo bản nháp.", "success");
       onCreated(created.event_id);
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
       if (err instanceof ApiException && err.code === "SLUG_TAKEN") focusField("slug");
     } finally {
@@ -316,8 +320,8 @@ function CreateEventModal({
       footer={
         <>
           <Button onClick={onClose}>Hủy</Button>
-          <Button variant="primary" loading={busy} onClick={() => void submit()}>
-            {busy ? "Đang lưu..." : "Tạo bản nháp"}
+          <Button variant="primary" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+            {busy ? "Đang lưu..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Tạo bản nháp"}
           </Button>
         </>
       }
@@ -411,6 +415,7 @@ function PublishDialog({
 }) {
   const [noTicketType, setNoTicketType] = useState(false);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [published, setPublished] = useState(false);
   const intentKey = useIntentKey();
@@ -426,6 +431,7 @@ function PublishDialog({
   }, [event.id]);
 
   const submit = async () => {
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -437,6 +443,7 @@ function PublishDialog({
       onRefresh();
       toast.push("Đã publish sự kiện.", "success");
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
       if (err instanceof ApiException && err.code === "CONFLICT") onDone();
     } finally {
@@ -467,8 +474,8 @@ function PublishDialog({
         ) : (
           <>
             <Button onClick={onClose}>Không</Button>
-            <Button variant="primary" loading={busy} onClick={() => void submit()}>
-              {busy ? "Đang publish..." : "Publish"}
+            <Button variant="primary" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+              {busy ? "Đang publish..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Publish"}
             </Button>
           </>
         )
@@ -514,6 +521,7 @@ function CancelDialog({
   const [error, setError] = useState<string | undefined>();
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
   const intentKey = useIntentKey();
 
   const submit = async () => {
@@ -522,6 +530,7 @@ function CancelDialog({
       focusField("reason");
       return;
     }
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -536,6 +545,7 @@ function CancelDialog({
       toast.push(`Đã hủy event (${result.status}).`, "success");
       onDone();
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
     } finally {
       setBusy(false);
@@ -549,8 +559,8 @@ function CancelDialog({
       footer={
         <>
           <Button onClick={onClose}>Quay lại</Button>
-          <Button variant="danger" loading={busy} onClick={() => void submit()}>
-            {busy ? "Đang hủy..." : "Hủy event"}
+          <Button variant="danger" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+            {busy ? "Đang hủy..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Hủy event"}
           </Button>
         </>
       }
