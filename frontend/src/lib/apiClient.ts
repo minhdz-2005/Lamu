@@ -15,7 +15,8 @@ export interface RequestOptions {
   generation?: string;
   validate?: (value: unknown) => boolean;
 }
-// Business APIs stay mock, even when Identity runs real. Never use a global external base.
+// Identity and Event APIs go through /api/identity in real mode (see authMode.ts);
+// Registration and Payment stay mock. Never use a global external base.
 export const apiBase = "/api";
 export function apiUrl(path: string) {
   return (

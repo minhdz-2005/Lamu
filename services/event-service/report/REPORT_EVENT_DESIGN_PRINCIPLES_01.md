@@ -37,7 +37,7 @@ Kiểm chứng SRP/DIP bằng test: `tests/event-domain.spec.ts` chạy luật n
 |---|---|---|
 | Tổ chức theo năng lực nghiệp vụ / Bounded Context (tr. 81, 86) | Event Service chỉ sở hữu vòng đời sự kiện (DRAFT → PUBLISHED → CANCELLED). Loại vé, giữ chỗ, thanh toán thuộc Registration/Payment; frontend tab "Bán vé" vẫn gọi các service đó. | Đạt |
 | Database per Service (tr. 88) | Chỉ kết nối `event_db`; `organization_id`, `created_by` là ID tham chiếu, không FK sang Identity (`prisma/schema.prisma`). Không service nào khác đọc `event_db`. | Đạt |
-| Smart endpoints, dumb pipes (tr. 81) | Luật nằm trong service; RabbitMQ chỉ định tuyến topic `lamu.events`, không biến đổi message. Worker gửi nguyên envelope đã lưu. | Đạt |
+| Smart endpoints, dumb pipes (tr. 81) | Luật nằm trong service; RabbitMQ chỉ định tuyến topic `luma.event`, không biến đổi message. Worker gửi nguyên envelope đã lưu. | Đạt |
 | Triển khai độc lập (tr. 81–82) | Image và profile Compose riêng (`event-migrate`, `event-service`, `event-worker`). Gateway vẫn chạy khi Event tắt (route event trả 502/503, Identity không ảnh hưởng). Identity tắt thì thao tác quản trị event trả 502, còn trang công khai vẫn 200 (đã thử). Migration forward-only, thêm cột (`correlation_id`) kiểu nullable. | Đạt |
 
 ## 3. Thách thức và mẫu xử lý (LN tr. 84–111)
@@ -60,7 +60,7 @@ Kiểm chứng SRP/DIP bằng test: `tests/event-domain.spec.ts` chạy luật n
 
 | Nguyên lý | Hiện thực | Mức |
 |---|---|---|
-| Standardized Service Contract | OpenAPI `shared/contracts/http/event.openapi.json` (0.2.0-draft) + JSON Schema message; Gateway projection sinh tự động và được kiểm (`npm run contracts:check`, `contracts:events`). | Đạt (chưa freeze) |
+| Standardized Service Contract | OpenAPI `shared/contracts/http/event.openapi.json` (0.3.0-draft), contract composition Gateway + JSON Schema message; Gateway projection sinh tự động và được kiểm (`npm run contracts:check`, `contracts:events`). | Đạt (chưa freeze) |
 | Loose Coupling | Consumer chỉ phụ thuộc contract và message; payload đủ dữ liệu để không phải gọi ngược lại Event. | Đạt |
 | Abstraction | Response public không lộ `created_by`, `version`, thời điểm nội bộ (`api/presenters.ts`). | Đạt |
 | Autonomy | Có DB, migration, worker, vòng đời riêng. Kiểm quyền phụ thuộc Identity lúc chạy (chủ ý: một điểm chốt quyền cho toàn hệ thống); đọc công khai không phụ thuộc. | Một phần (có chủ ý) |

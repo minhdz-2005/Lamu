@@ -127,7 +127,7 @@ Contract máy kiểm được: [Event OpenAPI 0.3.0-draft](../../shared/contract
 - `GET /public/events` chỉ trả PUBLISHED, `q` khớp chuỗi con không phân biệt hoa thường trên title/slug (`%`, `_` khớp đúng ký tự), item mang `organization_id` thay cho `organization_slug` vì Event không sở hữu slug tổ chức — cần chốt nơi bổ sung (composition Gateway hay Identity).
 - `GET /public/events/{slug}` trả thêm `id`, `slug`; thấy được PUBLISHED và CANCELLED đã từng publish. Slug chỉ unique trong một tổ chức: nhiều event trùng thì ưu tiên PUBLISHED rồi `published_at` sớm nhất — cần chốt.
 - `POST /events`, `/publish`, `/cancel` bắt buộc `Idempotency-Key` (cùng format Identity, TTL 24h theo user): key và kết quả commit cùng transaction với thay đổi, gửi lại trả kết quả cũ, cùng key khác body 409 `CONFLICT`. `PATCH` dùng `If-Match` thay cho key.
-- `event-worker` (profile `event`) đẩy outbox lên exchange `lamu.events` với publisher confirm + mandatory; routing key nháp `event.event.published.v1`/`updated.v1`/`cancelled.v1` và queue local `event.delivery.v1` — cần chốt trong `docs/api/messaging.md` cùng consumer. Envelope sai schema hoặc quá 20 lần thử thì `PARKED`.
+- `event-worker` (profile `event`) đẩy outbox lên exchange `luma.event` với publisher confirm + mandatory, routing key `event.published.v1`/`event.updated.v1`/`event.cancelled.v1` theo [messaging.md](messaging.md) (bản nháp chờ duyệt). Envelope sai schema hoặc quá 20 lần thử thì `PARKED`.
 - Đối chiếu nguyên lý học phần (SOLID, Microservices, SOA): [báo cáo](../../services/event-service/report/REPORT_EVENT_DESIGN_PRINCIPLES_01.md).
 
 ## 3. Registration & Ticketing Service (`registration_db`)
