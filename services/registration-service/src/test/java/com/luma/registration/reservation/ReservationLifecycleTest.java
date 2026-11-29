@@ -78,6 +78,20 @@ class ReservationLifecycleTest {
     }
 
     @Test
+    void getSauConfirmTraStatusVaPaymentStatusCungThoiDiem() throws Exception {
+        // Cặp status/payment_status phải tới từ MỘT snapshot đọc: nếu GET chạy nhiều auto-commit,
+        // confirm chen giữa hai lượt đọc sẽ trả về "HELD + SUCCEEDED" — trạng thái không hề tồn tại.
+        String reservationId = holdTickets("lc-pair", "150000.00", 10, 1);
+        mvc.perform(post("/reservations/" + reservationId + "/confirm").header("X-User-Id", USER_ID))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/reservations/" + reservationId).header("X-User-Id", USER_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.payment_status").value("SUCCEEDED"));
+    }
+
+    @Test
     void getCuaNguoiKhacTra403() throws Exception {
         String reservationId = holdTickets("lc-2", "150000.00", 10, 1);
         mvc.perform(get("/reservations/" + reservationId)
