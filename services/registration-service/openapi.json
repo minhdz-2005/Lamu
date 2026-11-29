@@ -369,7 +369,7 @@
     }
   },
   "info": {
-    "description": "B\u1ea3n m\u00e1y \u0111\u1ecdc \u0111\u01b0\u1ee3c cho contract freeze. Ngu\u1ed3n s\u1ef1 th\u1eadt v\u1eabn l\u00e0 docs/api/catalog.md; openapi.json trong th\u01b0 m\u1ee5c service l\u00e0 output sinh t\u1ef1 \u0111\u1ed9ng, l\u1ec7ch l\u00e0 test fail.",
+    "description": "B\u00e1\u00ba\u00a3n m\u00c3\u00a1y \u00c4\u2018\u00e1\u00bb\udc8dc \u00c4\u2018\u00c6\u00b0\u00e1\u00bb\u00a3c cho contract freeze. Ngu\u00e1\u00bb\u201cn s\u00e1\u00bb\u00b1 th\u00e1\u00ba\u00adt v\u00e1\u00ba\u00abn l\u00c3\u00a0 docs/api/catalog.md; openapi.json trong th\u00c6\u00b0 m\u00e1\u00bb\u00a5c service l\u00c3\u00a0 output sinh t\u00e1\u00bb\u00b1 \u00c4\u2018\u00e1\u00bb\u2122ng, l\u00e1\u00bb\u2021ch l\u00c3\u00a0 test fail.",
     "title": "Luma Registration & Ticketing Service",
     "version": "0.0.1"
   },
@@ -425,7 +425,7 @@
           {
             "in": "header",
             "name": "X-User-Id",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -522,7 +522,7 @@
           {
             "in": "header",
             "name": "X-User-Id",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -659,7 +659,7 @@
           {
             "in": "header",
             "name": "X-User-Id",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -699,7 +699,7 @@
           {
             "in": "header",
             "name": "X-User-Id",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -738,7 +738,7 @@
           {
             "in": "header",
             "name": "X-User-Id",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -777,7 +777,7 @@
           {
             "in": "header",
             "name": "X-User-Id",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }

@@ -1,5 +1,6 @@
 package com.luma.registration.ticketing;
 
+import com.luma.registration.common.web.IdentityHeaders;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -27,17 +28,18 @@ public class TicketTypeController {
 
     @PostMapping("/events/{eventId}/ticket-types")
     public CreateTicketTypeResponse create(@PathVariable UUID eventId,
-                                           @RequestHeader("X-User-Id") String userId,
+                                           @RequestHeader(value = "X-User-Id", required = false) String userId,
                                            @Valid @RequestBody CreateTicketTypeRequest request) {
-        return new CreateTicketTypeResponse(service.create(eventId, request, userId).toString());
+        return new CreateTicketTypeResponse(
+                service.create(eventId, request, IdentityHeaders.requireUserId(userId)).toString());
     }
 
     /** 1.4 — không có nút nào trong UI MUST gọi (plan §1.4) nên đường này để bàn vận hành dùng. */
     @PatchMapping("/ticket-types/{ticketTypeId}")
     public Map<String, String> patch(@PathVariable UUID ticketTypeId,
-                                     @RequestHeader("X-User-Id") String userId,
+                                     @RequestHeader(value = "X-User-Id", required = false) String userId,
                                      @Valid @RequestBody PatchTicketTypeRequest request) {
-        service.patch(ticketTypeId, request, userId);
+        service.patch(ticketTypeId, request, IdentityHeaders.requireUserId(userId));
         return Map.of("status", "OK");
     }
 

@@ -1,6 +1,7 @@
 package com.luma.registration.reservation;
 
 import com.luma.registration.common.web.ApiException;
+import com.luma.registration.common.web.IdentityHeaders;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -26,10 +27,13 @@ public class ReservationController {
 
     @PostMapping("/events/{eventId}/reservations")
     public Object create(@PathVariable UUID eventId,
-                         @RequestHeader("X-User-Id") String userId,
+                         @RequestHeader(value = "X-User-Id", required = false) String userId,
                          @RequestHeader(value = "X-User-Email", required = false) String recipientEmail,
                          @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                          @Valid @RequestBody CreateReservationRequest request) {
+        // Danh tính chốt trước mọi kiểm tra khác: header rác phải là 401 chứ không phải 500 khi
+        // service parse UUID bên trong transaction giữ chỗ.
+        String caller = IdentityHeaders.requireUserId(userId);
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
                     "Yêu cầu giữ chỗ phải kèm header Idempotency-Key.");
@@ -43,19 +47,19 @@ public class ReservationController {
                 .map(item -> new ReservationService.ItemInput(item.ticketTypeId(), item.quantity()))
                 .toList();
         return service.reserve(new ReservationService.Command(
-                userId, recipientEmail, eventId, items, idempotencyKey));
+                caller, recipientEmail, eventId, items, idempotencyKey));
     }
 
     @GetMapping("/reservations/{reservationId}")
     public ReservationService.ReservationView get(@PathVariable UUID reservationId,
-                                                  @RequestHeader("X-User-Id") String userId) {
-        return service.get(reservationId, userId);
+                                                  @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return service.get(reservationId, IdentityHeaders.requireUserId(userId));
     }
 
     @DeleteMapping("/reservations/{reservationId}")
     public Map<String, String> delete(@PathVariable UUID reservationId,
-                                      @RequestHeader("X-User-Id") String userId) {
-        return service.release(reservationId, userId);
+                                      @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return service.release(reservationId, IdentityHeaders.requireUserId(userId));
     }
 
     /**
@@ -65,8 +69,8 @@ public class ReservationController {
      */
     @PostMapping("/reservations/{reservationId}/confirm")
     public ReservationService.FreeResponse confirm(@PathVariable UUID reservationId,
-                                                   @RequestHeader("X-User-Id") String userId) {
-        ReservationService.ConfirmResult result = service.confirm(reservationId, userId);
+                                                   @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        ReservationService.ConfirmResult result = service.confirm(reservationId, IdentityHeaders.requireUserId(userId));
         return switch (result.outcome()) {
             case "CONFIRMED" -> result.issued();
             case "FORBIDDEN" -> throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN",

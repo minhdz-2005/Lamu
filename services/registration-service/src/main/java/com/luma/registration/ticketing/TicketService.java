@@ -2,6 +2,7 @@ package com.luma.registration.ticketing;
 
 import com.luma.registration.common.identity.AuthorizationClient;
 import com.luma.registration.common.web.ApiException;
+import com.luma.registration.common.web.IdentityHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -197,15 +198,7 @@ public class TicketService {
 
     /** Header danh tính do Gateway set; thiếu hoặc không phải UUID thì chưa có phiên hợp lệ (401). */
     private static String requireUser(String userId) {
-        if (userId != null && !userId.isBlank()) {
-            try {
-                UUID.fromString(userId);
-                return userId;
-            } catch (IllegalArgumentException notAnAccount) {
-                // rơi xuống 401
-            }
-        }
-        throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Phiên hết hạn, đăng nhập lại.");
+        return IdentityHeaders.requireUserId(userId);
     }
 
     /** RFC3339 giây, đúng dạng ví dụ của catalog §3: "2026-12-01T11:04:00Z". */
