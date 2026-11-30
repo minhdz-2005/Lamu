@@ -1,5 +1,48 @@
 # Payment Service
 
+## PAY-02 foundation hiện tại
+
+**VERIFIED foundation; mandatory CONSTRAINTS gates PASS.** Full root regression: 36 suites / 226 tests PASS, 0 fail; baseline optional provider skips còn 1 suite / 3 tests. Real dependency readiness/outage/recovery PASS. Audit bổ sung vẫn FAIL 4 HIGH kế thừa effect/Prisma; [evidence và giới hạn](docs/PAYMENT_TEST_PLAN.md#kết-quả-nghiệm-thu-cuối-pay-02-foundation--2026-11-30). Không suy thành toàn Stage 1 Done hoặc cho phép PAY-03.
+
+Đã có NestJS HTTP bootstrap, validated config, `/healthz` liveness và `/readyz` kiểm PostgreSQL + RabbitMQ. Chưa có business endpoints, schema/migration, consumer/topology, mock settlement hoặc refund. Phần nghiệp vụ bên dưới mô tả target, chưa triển khai.
+
+Từ repository root:
+
+```powershell
+npm run build -w @lamu/runtime
+npm run build -w @lamu/payment
+npm run start -w @lamu/payment
+npm run test:payment
+npm run test:payment:integration
+```
+
+Nghiệm thu real dependency: `npm run test:payment:integration` tự tạo PostgreSQL/RabbitMQ disposable, kiểm healthy/outage/recovery/sai credentials và dọn tài nguyên. Cần Docker Desktop/Linux engine. Credentials chỉ trong bộ nhớ, không đọc `.env`, không tạo bảng Payment. [Evidence hiện hành](docs/PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30).
+
+Full root regression có browser tests qua Next → Gateway → Identity. Build frontend với auth mode thật trước khi chạy disposable runner; Next thay giá trị public env ở build time, đặt env chỉ lúc start không đủ:
+
+```powershell
+$env:NEXT_PUBLIC_AUTH_MODE = "real"
+npm --prefix frontend run build
+npm run test:m1
+```
+
+Trước start, cung cấp environment riêng cho Payment; không dùng nhầm Identity DATABASE_URL. Không tự đọc file `.env` hoặc có credential fallback. Liveness vẫn200 khi dependency down; readiness503 sanitized. Chưa tích hợp Payment container vào Compose trong PAY-02.
+
+| Environment                          | Quy định                                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------- |
+| DATABASE_URL                         | Bắt buộc postgres/postgresql URL tới payment_db, có database path             |
+| RABBITMQ_URL                         | Bắt buộc amqp/amqps URL, credentials lấy từ môi trường                        |
+| IDENTITY_URL                         | Bắt buộc HTTP(S) base URL, không credentials/query/hash                       |
+| PAYMENT_SIMULATE_HMAC_SECRET         | Bắt buộc >=32bytes, không placeholder; chỉ validate config, chưa simulate API |
+| PORT                                 | Default8080;1..65535                                                          |
+| PAYMENT_PROBE_TIMEOUT_MS             | Default3000;1..60000ms; timeout và abort transport                            |
+| RATE_LIMIT_MAX / AUTH_RATE_LIMIT_MAX | Default100/20;1..100000                                                       |
+| PAYMENT_PROVIDER_MODE                | mock hoặc manual; defaultmock, chưa có provider runtime                       |
+| PAYMENT_MOCK_DELAY_SECONDS           | Default5; positive integer, nhỏ hơn TTL                                       |
+| RESERVATION_HOLD_TTL_SECONDS         | Default120; positive integer                                                  |
+
+Readiness chỉ SELECT1 qua pg và handshake/close AMQP, không domain writes/assert queue/exchange. Shared runtime setup cung cấp request ID, Helmet, rate limiting, validation/error filter và shutdown hooks. Unit/HTTP/transport-failure/built-startup tests PASS; healthy real DB+broker integration và full regression vẫn cần test infrastructure. Xem [evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-02--2026-11-30).
+
 Một câu: ghi nhận **một lượt giữ chỗ có phí đã trả hay chưa**, và hoàn tiền khi sự kiện bị hủy. Database: `payment_db`.
 
 `reservation_id`, `user_id`, `event_id`, `organization_id` ở đây là ID tham chiếu, không có FK chéo.
@@ -23,13 +66,13 @@ Một câu: ghi nhận **một lượt giữ chỗ có phí đã trả hay chưa
 
 Nguồn hợp đồng là [docs/api/catalog.md](../../docs/api/catalog.md). Bảng này không định nghĩa API mới.
 
-| API | Dùng để làm gì | Ai gọi | Quyền |
-|---|---|---|---|
-| `GET /internal/payments/{paymentId}` | Trạng thái một giao dịch | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ |
-| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát | Lời gọi trong network nội bộ | Nội bộ |
-| `POST /internal/payments/{paymentId}/simulate` | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm | Người vận hành demo | Nội bộ |
-| `POST /internal/payments/{paymentId}/refund` | Hoàn tiền toàn phần hoặc một phần; bản MUST chỉ dùng cho luồng tự động khi sự kiện bị hủy | Lời gọi trong network nội bộ | `payment.refund` |
-| `GET /healthz` | Cho Docker biết service đã sẵn sàng | Docker Compose | Không qua cổng vào |
+| API                                                     | Dùng để làm gì                                                                            | Ai gọi                                                   | Quyền              |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
+| `GET /internal/payments/{paymentId}`                    | Trạng thái một giao dịch                                                                  | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ             |
+| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát                                 | Lời gọi trong network nội bộ                             | Nội bộ             |
+| `POST /internal/payments/{paymentId}/simulate`          | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm              | Người vận hành demo                                      | Nội bộ             |
+| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền toàn phần hoặc một phần; bản MUST chỉ dùng cho luồng tự động khi sự kiện bị hủy | Lời gọi trong network nội bộ                             | `payment.refund`   |
+| `GET /healthz`                                          | Liveness: process còn sống; không kiểm dependency                                         | Docker Compose                                           | Không qua cổng vào |
 
 Bốn API trên là toàn bộ phần cổng của service này; frontend không gọi bất kỳ API nào trong số đó trực tiếp.
 
@@ -37,18 +80,18 @@ Chưa làm trong 4 tuần (STRETCH): tạo giao dịch bằng lệnh gọi trự
 
 ## Nhận tin đến
 
-| Thông báo | Từ ai | Phần này làm gì |
-|---|---|---|
-| `ReservationCreated` | Vé & chỗ ngồi | Tạo giao dịch ở trạng thái chờ, nhớ cả `event_id` và `organization_id` từ tin, rồi cho cổng giả lập trả kết quả |
-| `EventCancelled` | Sự kiện | Hoàn 100% mọi giao dịch thành công của sự kiện đó; giao dịch còn chờ thì chuyển sang thất bại và không thu tiền nữa |
+| Thông báo            | Từ ai         | Phần này làm gì                                                                                                     |
+| -------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ReservationCreated` | Vé & chỗ ngồi | Tạo giao dịch ở trạng thái chờ, nhớ cả `event_id` và `organization_id` từ tin, rồi cho cổng giả lập trả kết quả     |
+| `EventCancelled`     | Sự kiện       | Hoàn 100% mọi giao dịch thành công của sự kiện đó; giao dịch còn chờ thì chuyển sang thất bại và không thu tiền nữa |
 
 ## Báo tin đi
 
-| Thông báo | Khi nào | Ai nghe trong bản MUST |
-|---|---|---|
-| `PaymentSucceeded` | Giao dịch thành công **và lượt giữ chỗ còn hạn**. Hết hạn thì không phát tin này, mà phát `RefundCompleted` | Vé & chỗ ngồi |
-| `PaymentFailed` | Giao dịch thất bại | Vé & chỗ ngồi |
-| `RefundCompleted` | Đã hoàn tiền: tự hoàn khi sự kiện bị hủy, hoặc hoàn theo lệnh ops ở endpoint nội bộ | chưa có |
+| Thông báo          | Khi nào                                                                                                     | Ai nghe trong bản MUST |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `PaymentSucceeded` | Giao dịch thành công **và lượt giữ chỗ còn hạn**. Hết hạn thì không phát tin này, mà phát `RefundCompleted` | Vé & chỗ ngồi          |
+| `PaymentFailed`    | Giao dịch thất bại                                                                                          | Vé & chỗ ngồi          |
+| `RefundCompleted`  | Đã hoàn tiền: tự hoàn khi sự kiện bị hủy, hoặc hoàn theo lệnh ops ở endpoint nội bộ                         | chưa có                |
 
 `ReservationCreated` mang `expires_at`, nên phần này biết hạn giữ chỗ mà không phải hỏi lại. Hai quy tắc chốt ở [docs/architecture.md §4.2](../../docs/architecture.md):
 
@@ -67,4 +110,3 @@ Chưa làm trong 4 tuần (STRETCH): tạo giao dịch bằng lệnh gọi trự
 - [Sổ Quyết định Kỹ thuật (`DEC-01` – `DEC-11`)](docs/PAYMENT_DECISION_REGISTER.md)
 - [Tiêu chuẩn Kỹ thuật & Clean Code](docs/PAYMENT_ENGINEERING_STANDARDS.md)
 - [Ma trận Truy vết Yêu cầu](docs/PAYMENT_TRACEABILITY_MATRIX.md)
-
