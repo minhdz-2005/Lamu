@@ -8,6 +8,7 @@
     "tests/**/*.ts",
     "gateway/src/**/*.ts",
     "services/identity-service/src/**/*.ts",
-    "shared/libraries/runtime/src/**/*.ts"
+    "shared/libraries/runtime/src/**/*.ts",
+    "services/payment-service/src/**/*.ts"
   ]
 }
