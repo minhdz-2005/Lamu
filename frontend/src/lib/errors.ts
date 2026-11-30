@@ -1,5 +1,15 @@
 import type { ApiErrorBody } from "./types";
 
+const SESSION_LOCK_TIMEOUT_MESSAGE =
+  "Phiên đang được cập nhật ở tab khác. Hãy chờ rồi thử lại.";
+
+export class SessionLockTimeoutError extends Error {
+  constructor() {
+    super(SESSION_LOCK_TIMEOUT_MESSAGE);
+    this.name = "SessionLockTimeoutError";
+  }
+}
+
 /** Bảng map mã lỗi -> câu tiếng Việt, theo 00-conventions.md §3. */
 const FALLBACK: Record<string, string> = {
   RATE_LIMITED: "Bạn đã thử quá nhiều lần. Vui lòng chờ rồi thử lại.",
@@ -76,6 +86,8 @@ export function isNetworkError(err: unknown): boolean {
 }
 
 export function formatIdentityError(error: unknown): string {
+  if (error instanceof SessionLockTimeoutError)
+    return SESSION_LOCK_TIMEOUT_MESSAGE;
   if (
     error instanceof TypeError ||
     (error instanceof ApiException &&
