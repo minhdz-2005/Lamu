@@ -28,7 +28,8 @@
     "test:security:compose": "node scripts/test-security-compose.cjs",
     "smoke:cloudinary": "node scripts/test-db.cjs --migrate --cloudinary-smoke --runTestsByPath tests/cloudinary-real.spec.ts",
     "smoke:gmail": "node scripts/provider-smoke.cjs gmail",
-    "test:payment": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/payment-config.spec.ts tests/payment-bootstrap.spec.ts tests/payment-readiness.spec.ts tests/payment-startup.spec.cjs --coverage --collectCoverageFrom=\"services/payment-service/src/**/*.ts\" --collectCoverageFrom=\"!**/main.ts\""
+    "test:payment": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/payment-config.spec.ts tests/payment-bootstrap.spec.ts tests/payment-readiness.spec.ts tests/payment-startup.spec.cjs --coverage --collectCoverageFrom=\"services/payment-service/src/**/*.ts\" --collectCoverageFrom=\"!**/main.ts\"",
+    "test:payment:integration": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node scripts/test-payment-infra.cjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "12.1.0",
