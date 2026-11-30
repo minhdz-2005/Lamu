@@ -1,0 +1,92 @@
+# ADR 0010: Payment Reliability & Data Decisions (`DEC-12` – `DEC-21`)
+
+- **Trạng thái:** Chấp nhận (ACCEPTED)
+- **Ngày:** 2026-11-30 (Asia/Saigon)
+- **Người phê duyệt:** Người dùng trong cuộc hội thoại Payment của repository Lamu. Không suy diễn đã có chữ ký của các service owners hoặc reviewer khác.
+- **Bằng chứng phê duyệt:** “Tôi phê duyệt DEC-12 đến DEC-21 theo khuyến nghị, chọn A cho DEC-15 và các lựa chọn cụ thể đã nêu ở DEC-16/17. Hãy cập nhật tài liệu và ADR, chuyển sang ACCEPTED. Chưa triển khai code.”
+- **Bối cảnh:** [ADR-0009](0009-payment-service-decisions.md) chấp nhận DEC-01..11 nhưng chưa chốt timing, transaction serialization, relay ownership, refund retry và column/metadata details. Phân tích Excel/Word với HEAD033ec12 phát hiện các khoảng trống này. ADR này bổ sung và cụ thể hóa baseline; không viết lại hoặc vô hiệu ADR-0009.
+- **Phạm vi:** Accepted design cho implementation tương lai; chỉ cập nhật tài liệu/ADR. Không code, canonical HTTP/event artifact, Prisma schema, migration, package, Compose, database hoặc broker mutation. Runtime verification NOT RUN.
+
+## Quyết định
+
+### DEC-12 — Processing-time scheduling
+
+Lần đầu tạo payment từ ReservationCreated hợp lệ, lấy processing time tại lần tạo đầu tiên làm mốc và lưu settlement_due_at = processing_time + PAYMENT_MOCK_DELAY_SECONDS trong cùng transaction. Duplicate/redelivery/restart không reset due. Mặc định delay5s, nhỏ hơn reservation TTL theo baseline. Event đã đợi trong broker không tự coi là đã đợi xong mock delay. Khi settle vẫn kiểm expiry bằng DEC-21.
+
+Không chọn occurred_at + delay vì broker backlog làm thay đổi nhịp đã quy định. Không dùng timer RAM làm nguồn sự thật. Kiểm chứng delayed delivery trước create, duplicate và restart trước/sau due.
+
+### DEC-13 — Event-scoped transaction serialization
+
+Dùng PostgreSQL transaction advisory lock theo cùng namespace/key mapping từ business event UUID cho create/cancel/settle. Transaction READ COMMITTED, pinned connection; acquire lock bằng statement riêng, statement sau mới đọc tombstone. Lock order thống nhất event → payment; khi nhiều payment dùng thứ tự UUID ổn định. Poller đọc candidates trước rồi event lock, payment FOR UPDATE SKIP LOCKED và recheck, không đảo thứ tự. Manual refund chỉ payment lock sau Identity HTTP. Không HTTP/RabbitMQ/SMTP khi giữ row locks.
+
+Không chọn chỉ check tombstone vì absent-row race; guard row là alternative không chọn cho MVP vì thêm storage/lifecycle. Key derivation, lock wait và timeout cần được review/kiểm chứng trước nghiệm thu, không tự coi protocol đã chạy đúng.
+
+Cùng reservation nhưng khác message ID phải đối chiếu immutable event_id, organization_id, user_id, amount, currency, expires_at. Benign duplicate không tạo payment/reset due. Payload mâu thuẫn không overwrite hoặc tạo payment thay thế; quarantine/manual review qua DLQ hiện hữu theo retry/NACK policy. Không tự replay; giữ message ID. Có negative test khác amount/org và hai-session barrier cho create/cancel.
+
+### DEC-14 — Single-active relay cho MVP
+
+Chỉ một Outbox relay active; dừng worker cũ trước khi chạy worker mới, không rolling overlap. Chấp nhận khoảng dừng khi deploy. Multi-relay/lease/fencing deferred cần decision riêng. Replica1 không tự chứng minh không overlap.
+
+Relay đọc immutable snapshot rồi kết thúc DB transaction trước publish/confirm; mark published bằng TX ngắn sau confirm và routing result phù hợp. Stable event ID và consumer dedupe vẫn bắt buộc. BIGSERIAL không đảm bảo global commit order; không hứa exactly-once. Kiểm crash sau confirm trước mark và startup/restart/rollout policy.
+
+### DEC-15 — Phương án A: giữ contract, đối soát trước retry refund
+
+Giữ HTTP refund contract hiện hành, không thêm Idempotency-Key/operation-key header, unique refund-intent key hoặc API mới. Partial refund commit nhưng mất response có thể bị refund lần nữa nếu caller retry; row lock chỉ bảo vệ tổng refund không vượt amount.
+
+Không tự retry request hoặc transaction khi commit outcome không rõ. Ops phải xác minh kết quả bằng dữ liệu/audit có thẩm quyền trước retry; nếu chưa xác minh được thì dừng thao tác và xử lý đối soát, không đoán từ tổng tiền. Runbook và test phải thể hiện limitation này. Phương án B operation key + payload binding không được chọn; muốn mở rộng phải approval riêng. Identity authorization fail closed và money invariant giữ nguyên.
+
+### DEC-16 — Các lựa chọn schema cụ thể
+
+| Hạng mục                   | Lựa chọn đã chấp nhận                                                                     | Lý do / invariant                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| payments.idempotency_key   | Giữ cột explicit UUID NOT NULL UNIQUE, bằng reservation_id; vẫn giữ reservation_id UNIQUE | Khớp baseline; dù redundant phải enforce equality bằng schema assertion/constraint và application validation       |
+| refunds.provider_reference | Giữ nullable; không lưu credentials                                                       | Không bỏ field input ngầm; mock không buộc có reference                                                            |
+| refunds.reason             | HTTP optional; server gán default khi thiếu, phân biệt ops/automatic và bảo đảm length    | Không đổi caller contract thành required. Cancellation full reason giữ tombstone; short failure reason theo DEC-19 |
+| correlation_id             | TEXT nullable theo accepted DEC-01                                                        | Không tự thu hẹp thành VARCHAR128                                                                                  |
+| updated_at                 | Set lúc create và cập nhật mỗi mutation                                                   | DEFAULT không tự cập nhật các lần UPDATE                                                                           |
+
+Chỉ những lựa chọn trên đã được duyệt trong DEC-16. Các local DDL details khác (metadata thừa, index/default/length chưa được xác nhận) phải được ghi rõ implementation detail cần review, không suy toàn bộ column ledger đã ACCEPTED. Không cross-service FK hoặc thêm bảng tài chính không cần thiết. Migration verification trên isolated empty/upgrade DB vẫn chưa chạy; không tạo migration trong đợt này.
+
+### DEC-17 — Durable origin và immutable envelope
+
+- Bổ sung vào accepted schema design `payments.origin_message_id UUID NOT NULL`: envelope.event_id của ReservationCreated tạo payment lần đầu, immutable; không FK sang service khác. Không thay bằng payload.event_id và không overwrite khi benign duplicate có message ID khác.
+- Outbox payload JSONB chứa **toàn bộ immutable envelope** (event_id,event_type,version,occurred_at,aggregate_type,aggregate_id,producer,payload). Các cột metadata hiện hữu phục vụ tra cứu/transport, phải nhất quán envelope. Retry không regenerate ID/time/payload.
+- Với scheduled settlement, origin_message_id cho phép causation trỏ ReservationCreated sau restart. Action phát sinh từ EventCancelled dùng input cancellation message ID; không gán causation giả cho HTTP command không có incoming event.
+- AMQP messageId = envelope.event_id; correlationId từ correlation context đã lưu nếu có; causation_id đặt trong custom headers khi có trigger event ID. AMQP timestamp là số theo transport; JSON occurred_at RFC3339 UTC, đóng băng lúc tạo outbox event. Không đưa RFC3339 string vào numeric property.
+- Không thêm origin/correlation/causation field vào strict JSON event schema; origin là persistence metadata, causation/correlation là transport mapping. Giữ năm canonical event schemas và HTTP artifact nguyên trạng.
+
+Không chọn scheduled-trigger semantics bỏ origin vì khó truy vết qua restart. Bổ sung origin column chỉ là thiết kế được chấp nhận, chưa có Prisma/SQL. PAY-24 REST create vẫn STRETCH; nếu sau này mở cần quyết định origin semantics riêng, không làm nullable tùy tiện trong MUST.
+
+### DEC-18 — Attempts và ambiguous transaction outcome
+
+Một initial attempt + ba retries sau1s,5s,25s: tổng4attempts. Mỗi attempt thất bại phải kết thúc/rollback transaction trước khi chờ; exhaustion NACK requeue=false tới đúng luma.dead DLQ. Không requeue=true hoặc auto replay.
+
+DB retry chỉ khi biết chắc transaction aborted (ví dụ serialization/deadlock theo policy); timeout/disconnect không chứng minh rollback. Unknown refund commit outcome xử lý DEC-15. Consumer retry khác publisher retry; Outbox giữ stable ID và chưa published khi chưa handoff đúng. Test timeline/attemptcount/rollback/commit-boundary loss chưa chạy.
+
+### DEC-19 — Cancellation reason và bounded all-in-one transaction
+
+Payment failure_reason dùng short stable `EVENT_CANCELLED`, giữ full cancelled_reason tối đa300ký tự tại tombstone. Không prefix vào300ký tự gây overflow.
+
+MVP xử lý cancellation của event trong một transaction cho dataset đã đo; domain/outbox/dedupe cùng commit rồi ACK. Trước release phải đo volume/lock duration và chốt ngưỡng vận hành có evidence; không tự bịa max payments/time budget khi chưa đo. Nếu không đạt performance gate thì chưa nghiệm thu, phải thiết kế durable batching/progress/recovery bằng decision riêng. Không ACK sớm hoặc chỉ giữ cursor RAM. Không tuyên bố hỗ trợ event có số payment không giới hạn.
+
+### DEC-20 — Ops compensation cho delayed success delivery
+
+Settle trước expiry không đảm bảo broker giao trước expiry. Registration phải recheck HELD/expiry và không xuất vé sai; Payment vẫn có thể SUCCEEDED nhưng chưa refund. Giữ ops compensation MUST: phát hiện/đối soát reservation/ticket/payment, refund qua internal authorized endpoint, lưu evidence và xử lý unknown outcome theo DEC-15.
+
+Không tự thêm consumer/queue ReservationReleased. Automatic compensation PAY-22 vẫn STRETCH. Fault test: settle trước hạn → broker outage → reservation expiry/release → broker recovery → Registration không xuất vé → ops refund với evidence. Runbook không xem no-ticket là proof đã refund.
+
+### DEC-21 — DB actual decision clock sau lock
+
+Sau khi lấy đủ locks cần thiết, đọc DB clock_timestamp() **một lần** làm decision_time; dùng giá trị này cho quyết định expiry. Không dùng transaction-start now()/CURRENT_TIMESTAMP khi lock wait có thể đi qua hạn. Unit test có clock seam nhưng production design dùng DB actual clock.
+
+Giữ strict decision_time > expires_at; equality không là late branch. Registration vẫn kiểm confirm riêng. Không thêm EXPIRED/REFUNDED payment status. Test transaction bắt đầu trước hạn nhưng giành lock sau hạn và ba boundary trước/đúng/sau expiry.
+
+## Hệ quả, trách nhiệm và verification
+
+Payment owner chịu trách nhiệm triển khai protocol/schema design sau khi có lệnh implementation riêng; DB/API/messaging/DevOps reviewers kiểm các seams tương ứng, Registration phối hợp saga evidence. Chưa có evidence các bên đã review, chưa phân công cá nhân cụ thể. Approval owner ở ADR này là người dùng; không ghi thay chữ ký người khác.
+
+Tradeoffs được chấp nhận: relay có khoảng dừng rollout; partial refund không intent-idempotent; compensation một số race còn thủ công; cancellation volume cần đo trước nghiệm thu. Đây không phải lỗi được phép bỏ qua khi release. Giữ quality>=80%, real DB/broker/process tests và source traceability.
+
+Related PBIs: PAY-03..21 tùy decision; không đổi originalPAY01..25,105MUST/34STRETCH. [Decision register](../../services/payment-service/docs/PAYMENT_DECISION_REGISTER.md), [technical spec](../../services/payment-service/docs/PAYMENT_TECHNICAL_SPECIFICATION.md), [test plan](../../services/payment-service/docs/PAYMENT_TEST_PLAN.md), [implementation plan](../../services/payment-service/docs/PAYMENT_IMPLEMENTATION_PLAN.md).
+
+Chấp thuận thiết kế không phải implementation/verification/deployment completion. Mọi runtime assertions của DEC12..21 hiện NOT RUN. Chưa code/migrate/install/start services/commit/push. Các test additions/harness/alternative không được chọn vẫn giữ trạng thái riêng, không blanket chuyển mọi PROPOSED thành ACCEPTED.
