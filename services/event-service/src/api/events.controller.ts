@@ -16,7 +16,7 @@ import { EventsService } from "../application/events.service";
 import { CancelEventDto } from "./dto/cancel-event.dto";
 import { CreateEventDto } from "./dto/create-event.dto";
 import { UpdateEventDto } from "./dto/update-event.dto";
-import { idempotencyKey, ifMatchVersion } from "./headers";
+import { ifMatchVersion } from "./headers";
 import { type EventRequest, IdentityGuard } from "./identity.guard";
 import { eventDetail, organizerItem, page, publicDetail, publicItem } from "./presenters";
 import { parseListQuery, parsePublicQuery } from "./queries";
@@ -35,7 +35,6 @@ export class EventsController {
     return this.events.create(
       req.identity.userId,
       { ...dto, starts_at: new Date(dto.starts_at), ends_at: new Date(dto.ends_at) },
-      idempotencyKey(req),
     );
   }
 
@@ -62,7 +61,7 @@ export class EventsController {
   @HttpCode(200)
   publish(@Req() req: EventRequest, @Param("eventId") eventId: string) {
     const id = eventIdOf(eventId);
-    return this.events.publish(req.identity.userId, id, idempotencyKey(req));
+    return this.events.publish(req.identity.userId, id);
   }
 
   @Post(":eventId/cancel")
@@ -73,7 +72,7 @@ export class EventsController {
     @Body() dto: CancelEventDto,
   ) {
     const id = eventIdOf(eventId);
-    return this.events.cancel(req.identity.userId, id, dto.reason, idempotencyKey(req));
+    return this.events.cancel(req.identity.userId, id, dto.reason);
   }
 }
 

@@ -75,36 +75,6 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
   }
 }
 
-/**
- * Giống Event Service: POST tạo/publish/hủy event bắt buộc Idempotency-Key;
- * gửi lại cùng key + cùng body trả kết quả cũ, cùng key khác body -> 409.
- */
-function idempotentEventWrite<T>(
-  req: Request,
-  userId: string,
-  operation: string,
-  payload: unknown,
-  run: () => T,
-): T {
-  const key = req.headers.get("idempotency-key");
-  if (!key) throw new HttpError(400, "IDEMPOTENCY_KEY_REQUIRED", "Cần có Idempotency-Key.");
-  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(key))
-    throw new HttpError(400, "VALIDATION_FAILED", "Idempotency-Key không hợp lệ.");
-  const store = db();
-  const cacheKey = `event:${userId}:${key}`;
-  const fingerprint = JSON.stringify({ operation, payload });
-  const previous = store.idempotency[cacheKey];
-  if (previous) {
-    const saved = JSON.parse(previous) as { fingerprint: string; result: T };
-    if (saved.fingerprint !== fingerprint)
-      throw new HttpError(409, "CONFLICT", "Idempotency-Key đã được sử dụng.");
-    return saved.result;
-  }
-  const result = run();
-  store.idempotency[cacheKey] = JSON.stringify({ fingerprint, result });
-  return result;
-}
-
 function requireUser(req: Request): User {
   const user = findUserByToken(req.headers.get("authorization"));
   if (!user) throw new HttpError(401, "UNAUTHENTICATED", "Chưa đăng nhập.");
@@ -444,20 +414,18 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
       throw new HttpError(400, "VALIDATION_FAILED", "ends_at phải sau starts_at.");
     }
     const venue = (body.venue ?? {}) as { name?: string; address?: string };
-    const created = idempotentEventWrite(req, user.id, "POST /events", body, () => {
-      if (store.events.some((e) => e.organization_id === orgId && e.slug === slug)) {
-        throw new HttpError(409, "SLUG_TAKEN", "Đường dẫn (slug) này đã tồn tại trong tổ chức.");
-      }
-      const event: EventRecord = {
-        id: randomUUID(), organization_id: orgId, created_by: user.id, title, slug,
-        description: asString(body.description), status: "DRAFT", starts_at: startsAt, ends_at: endsAt,
-        timezone: asString(body.timezone) || "Asia/Ho_Chi_Minh",
-        venue: { name: asString(venue.name), address: asString(venue.address) }, version: 1,
-      };
-      store.events.push(event);
-      return { event_id: event.id, version: event.version };
-    });
-    return json(created, 201, requestId);
+    // Giống Event Service: không dùng Idempotency-Key, slug trùng trong tổ chức chặn tạo hai lần.
+    if (store.events.some((e) => e.organization_id === orgId && e.slug === slug)) {
+      throw new HttpError(409, "SLUG_TAKEN", "Đường dẫn (slug) này đã tồn tại trong tổ chức.");
+    }
+    const event: EventRecord = {
+      id: randomUUID(), organization_id: orgId, created_by: user.id, title, slug,
+      description: asString(body.description), status: "DRAFT", starts_at: startsAt, ends_at: endsAt,
+      timezone: asString(body.timezone) || "Asia/Ho_Chi_Minh",
+      venue: { name: asString(venue.name), address: asString(venue.address) }, version: 1,
+    };
+    store.events.push(event);
+    return json({ event_id: event.id, version: event.version }, 201, requestId);
   }
 
   if (method === "GET" && path[0] === "events" && path.length === 2) {
@@ -473,13 +441,10 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const event = store.events.find((e) => e.id === path[1]);
     if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
     if (!canManageEvent(user, event, "event.publish")) throw new HttpError(403, "FORBIDDEN", "Không có quyền publish event.");
-    const result = idempotentEventWrite(req, user.id, `POST /events/${event.id}/publish`, {}, () => {
-      if (event.status !== "DRAFT") throw new HttpError(409, "CONFLICT", "Event không ở trạng thái DRAFT.");
-      event.status = "PUBLISHED";
-      event.version += 1;
-      return { status: "PUBLISHED" };
-    });
-    return json(result, 200, requestId);
+    if (event.status !== "DRAFT") throw new HttpError(409, "CONFLICT", "Event không ở trạng thái DRAFT.");
+    event.status = "PUBLISHED";
+    event.version += 1;
+    return json({ status: "PUBLISHED" }, 200, requestId);
   }
 
   if (method === "POST" && path[0] === "events" && path[2] === "cancel") {
@@ -490,11 +455,8 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const body = await readBody(req);
     const reason = asString(body.reason).trim();
     if (!reason) throw new HttpError(400, "VALIDATION_FAILED", "Lý do hủy là bắt buộc.");
-    const cancelled = idempotentEventWrite(req, user.id, `POST /events/${event.id}/cancel`, { reason }, () => {
-      if (event.status === "CANCELLED") throw new HttpError(409, "CONFLICT", "Event đã bị hủy trước đó.");
-      return { status: "CANCELLED", ...cancelEvent(event, reason) };
-    });
-    return json(cancelled, 200, requestId);
+    if (event.status === "CANCELLED") throw new HttpError(409, "CONFLICT", "Event đã bị hủy trước đó.");
+    return json({ status: "CANCELLED", ...cancelEvent(event, reason) }, 200, requestId);
   }
 
   if (method === "GET" && joined === "public/events") {

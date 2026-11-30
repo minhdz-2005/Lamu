@@ -100,7 +100,7 @@ export class EventsController {
     return this.proxy.forward(path, req, res, req.identity, {
       url: this.eventUrl,
       name: "Event",
-      forwardHeaders: ["if-match", "idempotency-key"],
+      forwardHeaders: ["if-match"],
     });
   }
 }

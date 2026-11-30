@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Event Service organizer and public event API",
-    "version": "0.3.0-draft",
-    "description": "Canonical HTTP contract for Event Service, implemented and tested locally, pending owner/consumer review (not frozen). Protected operations trust X-User-Id from the Gateway and ask Identity POST /internal/authorization/check (Identity HTTP v1.2.0) before every read or write, sending organization_id from event_db; EVENT_AUTHORIZER=local is a development-only adapter (fail closed outside APP_ENV=local). State changes and their outbox rows (EventPublished, EventUpdated, EventCancelled v1, see shared/contracts/events) commit in one transaction; the event-worker publishes them to RabbitMQ following docs/api/messaging.md (exchange luma.event, routing keys event.<action>.v1). 0.2.0 added a required Idempotency-Key on the three non-idempotent POSTs; PATCH relies on If-Match. 0.3.0 wires Identity authorization (403 FORBIDDEN, 502 UPSTREAM_UNAVAILABLE, 504 UPSTREAM_TIMEOUT) and adds the internal D09 provider GET /internal/events/{eventId}/authorization-context (not routed by the Gateway). DRAFT creation and edits/cancellation of never-published events emit no message."
+    "version": "0.4.0-draft",
+    "description": "Canonical HTTP contract for Event Service, implemented and tested locally, pending owner/consumer review (not frozen). Protected operations trust X-User-Id from the Gateway and ask Identity POST /internal/authorization/check (Identity HTTP v1.2.0) before every read or write, sending organization_id from event_db; EVENT_AUTHORIZER=local is a development-only adapter (fail closed outside APP_ENV=local). State changes and their outbox rows (EventPublished, EventUpdated, EventCancelled v1, see shared/contracts/events) commit in one transaction; the event-worker publishes them to RabbitMQ following docs/api/messaging.md (exchange luma.event, routing keys event.<action>.v1). PATCH relies on If-Match. 0.3.0 wires Identity authorization (403 FORBIDDEN, 502 UPSTREAM_UNAVAILABLE, 504 UPSTREAM_TIMEOUT) and adds the internal D09 provider GET /internal/events/{eventId}/authorization-context (not routed by the Gateway). DRAFT creation and edits/cancellation of never-published events emit no message. 0.4.0 removes the Idempotency-Key that 0.2.0 required on POST /events, /publish and /cancel (catalog §0: only POST /events/{eventId}/reservations takes one); duplicate submits are stopped by the unique (organization_id, slug) constraint (409 SLUG_TAKEN) and by the status checks (a second publish or cancel is 409 CONFLICT)."
   },
   "servers": [
     {
@@ -87,16 +87,6 @@
               "format": "uuid"
             },
             "description": "Trusted internal context set only by Gateway after JWT verification; never accepted from public clients."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
-            },
-            "description": "One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing."
           }
         ],
         "requestBody": {
@@ -111,7 +101,7 @@
         },
         "responses": {
           "201": {
-            "description": "DRAFT created, or the stored result of the same Idempotency-Key",
+            "description": "DRAFT created",
             "content": {
               "application/json": {
                 "schema": {
@@ -121,7 +111,7 @@
             }
           },
           "400": {
-            "description": "VALIDATION_FAILED (field rules, ends_at <= starts_at, ends more than two years ahead, unknown field, invalid key), IDEMPOTENCY_KEY_REQUIRED",
+            "description": "VALIDATION_FAILED (field rules, ends_at <= starts_at, ends more than two years ahead, unknown field)",
             "content": {
               "application/json": {
                 "schema": {
@@ -151,7 +141,7 @@
             }
           },
           "409": {
-            "description": "SLUG_TAKEN, CONFLICT (key reused for another request), IDEMPOTENCY_IN_PROGRESS",
+            "description": "SLUG_TAKEN: the slug is already used in this organization (also what a double submit of the same form returns)",
             "content": {
               "application/json": {
                 "schema": {
@@ -539,35 +529,15 @@
               "format": "uuid"
             },
             "description": "A value that is not a UUID answers 404 NOT_FOUND, like an unknown event."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
-            },
-            "description": "One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing."
           }
         ],
         "responses": {
           "200": {
-            "description": "Published, or the stored result of the same Idempotency-Key",
+            "description": "Published",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EventStatusResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "IDEMPOTENCY_KEY_REQUIRED, VALIDATION_FAILED (invalid key)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EventError"
                 }
               }
             }
@@ -603,7 +573,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT (not DRAFT, status changed concurrently, key reused for another request), IDEMPOTENCY_IN_PROGRESS",
+            "description": "CONFLICT: the event is not DRAFT (already published or cancelled, including a repeated publish) or its status changed concurrently",
             "content": {
               "application/json": {
                 "schema": {
@@ -698,16 +668,6 @@
               "format": "uuid"
             },
             "description": "A value that is not a UUID answers 404 NOT_FOUND, like an unknown event."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
-            },
-            "description": "One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing."
           }
         ],
         "requestBody": {
@@ -722,7 +682,7 @@
         },
         "responses": {
           "200": {
-            "description": "Cancelled, or the stored result of the same Idempotency-Key",
+            "description": "Cancelled",
             "content": {
               "application/json": {
                 "schema": {
@@ -732,7 +692,7 @@
             }
           },
           "400": {
-            "description": "VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED",
+            "description": "VALIDATION_FAILED (reason missing, too long, or unknown field)",
             "content": {
               "application/json": {
                 "schema": {
@@ -772,7 +732,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT (already CANCELLED, status changed concurrently, key reused for another request), IDEMPOTENCY_IN_PROGRESS",
+            "description": "CONFLICT: the event is already CANCELLED (including a repeated cancel) or its status changed concurrently",
             "content": {
               "application/json": {
                 "schema": {

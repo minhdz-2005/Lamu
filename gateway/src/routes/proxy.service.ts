@@ -41,8 +41,8 @@ export class ProxyService {
         fail(400, "VALIDATION_FAILED", "Invalid Idempotency-Key");
       headers["idempotency-key"] = keys[0];
     }
-    // Extra request headers an upstream asks for (Event: If-Match and
-    // Idempotency-Key). One value at most; the upstream validates the format.
+    // Extra request headers an upstream asks for (Event: If-Match). One value
+    // at most; the upstream validates the format.
     for (const name of target.forwardHeaders ?? []) {
       const values = headerValues(req, name);
       if (values.length > 1) fail(400, "VALIDATION_FAILED", "Invalid " + name);

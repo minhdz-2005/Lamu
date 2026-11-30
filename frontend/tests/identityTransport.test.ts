@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { sanitizeNext } from "../src/lib/auth";
 import { allowsIdentityRequest, identityPath } from "../src/lib/authMode";
 import { proxyIdentity } from "../src/lib/identityProxy";
-import { idKey, intentKeys } from "../src/lib/idKey";
+import { idKey } from "../src/lib/idKey";
 
 const org = "b899e38d-3fcb-4568-9cf6-11d92bdbde40";
 const user = "257093ad-c7d4-4a0d-97d6-aa7a36af0802";
@@ -206,13 +206,7 @@ test("organizer event API goes through the Gateway only at the Event Service pat
   assert.ok(!identityPath("/events/not-an-id/publish"));
 });
 
-test("intent keys: retrying the same request reuses the key, a changed request gets a new one", () => {
-  let n = 0;
-  const keyFor = intentKeys(() => `k${++n}`);
-  assert.equal(keyFor({ reason: "Dời lịch" }), "k1");
-  assert.equal(keyFor({ reason: "Dời lịch" }), "k1");
-  assert.equal(keyFor({ reason: "Trùng lịch" }), "k2");
-  assert.equal(keyFor({ reason: "Dời lịch" }), "k3");
+test("idKey returns a UUID for the reservation Idempotency-Key", () => {
   assert.match(idKey(), /^[0-9a-f-]{36}$/);
 });
 

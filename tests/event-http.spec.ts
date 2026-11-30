@@ -18,7 +18,7 @@ const body = {
   venue: {},
 };
 const allowed = { $disconnect: async () => {}, $queryRawUnsafe: async () => 1 };
-const dataAccess = ["event", "outboxEvent", "idempotencyKey", "$transaction"];
+const dataAccess = ["event", "outboxEvent", "$transaction"];
 const untouched = new Proxy(allowed, {
   get(target, prop) {
     if (prop in target) return target[prop as keyof typeof target];
@@ -68,26 +68,13 @@ describe("Event Service HTTP boundary", () => {
     const res = await api()
       .post("/events")
       .set("X-User-Id", user)
-      .set("Idempotency-Key", "k1")
       .send({ ...body, status: "PUBLISHED" })
       .expect(400);
     expect(code(res)).toBe("VALIDATION_FAILED");
     await api()
       .post("/events")
       .set("X-User-Id", user)
-      .set("Idempotency-Key", "k1")
       .send({ ...body, starts_at: "2026-12-20T09:00:00" })
-      .expect(400);
-  });
-
-  it("POST without a valid Idempotency-Key is rejected before any work", async () => {
-    const res = await api().post("/events").set("X-User-Id", user).send(body).expect(400);
-    expect(code(res)).toBe("IDEMPOTENCY_KEY_REQUIRED");
-    await api()
-      .post("/events")
-      .set("X-User-Id", user)
-      .set("Idempotency-Key", "has space")
-      .send(body)
       .expect(400);
   });
 
@@ -124,7 +111,6 @@ describe("Event Service HTTP boundary", () => {
     const res = await request(prod.getHttpServer())
       .post("/events")
       .set("X-User-Id", user)
-      .set("Idempotency-Key", "k2")
       .send(body)
       .expect(503);
     expect(code(res)).toBe("SERVICE_UNAVAILABLE");

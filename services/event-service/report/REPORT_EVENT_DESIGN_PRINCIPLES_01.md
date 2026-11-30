@@ -27,7 +27,7 @@ Chiều phụ thuộc đã kiểm bằng import: `domain/event.ts` không import
 | **OCP** (§3) | Kiểm quyền qua Identity được thêm đúng theo cách đã dự tính: một class mới `IdentityAuthorizer` implement `Authorizer`, `events.module.ts` chọn adapter theo `EVENT_AUTHORIZER`; `EventsService` chỉ đổi cách dựng `ResourceRef` (thêm `organizationId`), không đổi luồng use case. Thêm loại message mới là thêm builder và route, worker không đổi. | `infrastructure/identity-authorizer.ts`, `events.module.ts`, `messaging/event-messages.ts` | Đạt |
 | **LSP** (§4) | `IdentityAuthorizer` và `LocalAuthorizer` cùng một hợp đồng: resolve khi được phép, ném lỗi HTTP (403/502/503/504) khi không. Use case và test HTTP chạy y hệt với adapter nào. | `infrastructure/identity-authorizer.ts`, `infrastructure/local-authorizer.ts` | Đạt |
 | **ISP** (§5) | Port nhỏ, chuyên biệt: `Authorizer` chỉ có `require()`; worker chỉ cần `Publisher {ready, ensure, publish, close}`; API không phụ thuộc gì của worker. | `authorization.port.ts`, `messaging/outbox.worker.ts` | Đạt |
-| **DIP** (§6) | `EventsService` nhận `Authorizer` qua token `AUTHORIZER`, không `new` adapter; `IdentityAuthorizer` nhận `fetch` qua constructor nên test thay bằng fetch giả. Luật nghiệp vụ không biết Nest hay Prisma. | `application/events.service.ts`, `domain/event.ts` | **Một phần**: use case vẫn dùng trực tiếp Prisma client (`infrastructure/database.ts`) thay vì một `EventRepository` port. Đây là đánh đổi có chủ ý: transaction gộp event + outbox + idempotency dễ đọc hơn, Prisma đã là lớp trừu tượng trên SQL. Nếu cần đổi DB, tách repository port là bước tiếp theo. |
+| **DIP** (§6) | `EventsService` nhận `Authorizer` qua token `AUTHORIZER`, không `new` adapter; `IdentityAuthorizer` nhận `fetch` qua constructor nên test thay bằng fetch giả. Luật nghiệp vụ không biết Nest hay Prisma. | `application/events.service.ts`, `domain/event.ts` | **Một phần**: use case vẫn dùng trực tiếp Prisma client (`infrastructure/database.ts`) thay vì một `EventRepository` port. Đây là đánh đổi có chủ ý: transaction gộp event + outbox dễ đọc hơn, Prisma đã là lớp trừu tượng trên SQL. Nếu cần đổi DB, tách repository port là bước tiếp theo. |
 
 Kiểm chứng SRP/DIP bằng test: `tests/event-domain.spec.ts` chạy luật nghiệp vụ không cần DB hay Nest; `tests/event-http.spec.ts` dựng app với DB giả **ném lỗi nếu bị chạm**, chứng minh validate và kiểm quyền xảy ra trước mọi truy vấn.
 
@@ -49,7 +49,7 @@ Kiểm chứng SRP/DIP bằng test: `tests/event-domain.spec.ts` chạy luật n
 | Đặt tên sự kiện ở thì quá khứ (tr. 103) | `OrderCreated`, … | `EventPublished`, `EventUpdated`, `EventCancelled`. | Đạt |
 | Pub/Sub qua broker (tr. 104) | Topic/exchange | Theo `docs/api/messaging.md`: exchange topic `luma.event`, routing key `event.<action>.v1`, queue `registration.event-snapshot` và `payment.event-cancelled` (DLX `luma.dead`), publisher confirm + `mandatory`, message persistent. | Đạt (topology chờ nhóm duyệt) |
 | Lỗi khi phát message, DLQ (tr. 107) | Retry rồi DLQ | Worker retry có backoff + jitter, tối đa 20 lần rồi `PARKED` (đóng vai DLQ ở phía producer); envelope sai schema bị `PARKED` ngay, không gửi. | Đạt |
-| Idempotency (tr. 46, 56) | POST không lũy đẳng → cần key | `Idempotency-Key` bắt buộc cho `POST /events`, `/publish`, `/cancel`: key và kết quả commit cùng transaction, gửi lại trả kết quả cũ, cùng key khác body → 409. `PATCH` dùng `If-Match` (optimistic concurrency). | Đạt |
+| Idempotency (tr. 46, 56) | POST không lũy đẳng → phải chống gửi trùng | Theo catalog §0 chỉ giữ chỗ vé dùng `Idempotency-Key`. Event chống trùng bằng ràng buộc tự nhiên: slug unique trong tổ chức (`409 SLUG_TAKEN`), publish/hủy là update có điều kiện theo trạng thái (lặp lại → `409`, không thêm outbox). `PATCH` dùng `If-Match` (optimistic concurrency). | Đạt |
 | Truy vết phân tán (tr. 85) | Correlation ID | `X-Request-Id` sinh ở Gateway, chuyển xuống service, sang Identity khi kiểm quyền, sang các nguồn của composition, trả trong mọi lỗi (`request_id`); lưu vào `outbox_events.correlation_id` rồi thành `correlation_id` của message AMQP. | Đạt |
 | Retry/Timeout/Circuit Breaker (tr. 45–46) | | Gateway và lời gọi Event → Identity đều có timeout (`UPSTREAM_TIMEOUT_MS`), trả 502/504 rõ ràng; kiểm quyền không retry (fail closed). Chưa có circuit breaker. | Một phần |
 | API Gateway: routing, auth (tr. 107) | Single entry point | Gateway verify JWT, gắn `X-User-Id`, chặn header danh tính giả; route public không cần JWT. | Đạt |
@@ -79,7 +79,7 @@ Kiểm chứng SRP/DIP bằng test: `tests/event-domain.spec.ts` chạy luật n
 
 | Lệnh | Kết quả 23/11/2026 |
 |---|---|
-| `npm run test:event` (Jest: domain, message + topology, idempotency, HTTP + D09, worker, Identity authorizer) | 39/39 (25/11) |
+| `npm run test:event` (Jest: domain, message + topology, gửi trùng, HTTP + D09, worker, Identity authorizer) | 39/39 (25/11) |
 | `Git Bash: services/event-service/scripts/smoke.sh` (`EVENT_AUTHORIZER=local`, có `event-worker`) | 118/118 (25/11): thêm D09, `correlation_id`, bind `luma.event` |
 | Thử tay qua Gateway với Identity thật (`EVENT_AUTHORIZER=identity`) | owner 201/200; người ngoài 403 ×4; Identity tắt → 502; composition 200 degraded, slug lạ 404 |
 | `npm run contracts:check`, `npm run contracts:events` | PASS |

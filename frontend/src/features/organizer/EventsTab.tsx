@@ -9,7 +9,6 @@ import { request } from "@/lib/apiClient";
 import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
-import { useIntentKey } from "./useIntentKey";
 import { ticketingAvailable } from "./ticketing";
 import { useRetryAfter } from "./useRetryAfter";
 import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
@@ -245,7 +244,6 @@ function CreateEventModal({
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const retry = useRetryAfter();
-  const intentKey = useIntentKey();
 
   const set = (key: keyof DraftForm) => (value: string) => {
     setForm((prev) => {
@@ -300,7 +298,6 @@ function CreateEventModal({
       const created = await request<{ event_id: string; version: number }>("/events", {
         method: "POST",
         body,
-        headers: { "Idempotency-Key": intentKey(body) },
       });
       toast.push("Đã tạo bản nháp.", "success");
       onCreated(created.event_id);
@@ -418,7 +415,6 @@ function PublishDialog({
   const retry = useRetryAfter();
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [published, setPublished] = useState(false);
-  const intentKey = useIntentKey();
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
@@ -435,10 +431,7 @@ function PublishDialog({
     setBusy(true);
     setFailure(null);
     try {
-      await request(`/events/${event.id}/publish`, {
-        method: "POST",
-        headers: { "Idempotency-Key": intentKey(event.id) },
-      });
+      await request(`/events/${event.id}/publish`, { method: "POST" });
       setPublished(true);
       onRefresh();
       toast.push("Đã publish sự kiện.", "success");
@@ -522,7 +515,6 @@ function CancelDialog({
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const retry = useRetryAfter();
-  const intentKey = useIntentKey();
 
   const submit = async () => {
     if (!reason.trim()) {
@@ -539,7 +531,6 @@ function CancelDialog({
         {
           method: "POST",
           body: { reason: reason.trim() },
-          headers: { "Idempotency-Key": intentKey({ event: event.id, reason: reason.trim() }) },
         },
       );
       toast.push(`Đã hủy event (${result.status}).`, "success");
@@ -547,6 +538,8 @@ function CancelDialog({
     } catch (err) {
       retry.hold(err);
       setFailure(describeError(err));
+      // 409: event đã bị hủy (vd. bấm lại sau khi mất phản hồi). Tải lại danh sách.
+      if (err instanceof ApiException && err.code === "CONFLICT") onDone();
     } finally {
       setBusy(false);
     }

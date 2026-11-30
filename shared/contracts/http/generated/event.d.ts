@@ -433,8 +433,6 @@ export interface operations {
                 "X-Request-Id"?: string;
                 /** @description Trusted internal context set only by Gateway after JWT verification; never accepted from public clients. */
                 "X-User-Id": string;
-                /** @description One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing. */
-                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -445,7 +443,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description DRAFT created, or the stored result of the same Idempotency-Key */
+            /** @description DRAFT created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -454,7 +452,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventVersion"];
                 };
             };
-            /** @description VALIDATION_FAILED (field rules, ends_at <= starts_at, ends more than two years ahead, unknown field, invalid key), IDEMPOTENCY_KEY_REQUIRED */
+            /** @description VALIDATION_FAILED (field rules, ends_at <= starts_at, ends more than two years ahead, unknown field) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -481,7 +479,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description SLUG_TAKEN, CONFLICT (key reused for another request), IDEMPOTENCY_IN_PROGRESS */
+            /** @description SLUG_TAKEN: the slug is already used in this organization (also what a double submit of the same form returns) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -742,8 +740,6 @@ export interface operations {
                 "X-Request-Id"?: string;
                 /** @description Trusted internal context set only by Gateway after JWT verification; never accepted from public clients. */
                 "X-User-Id": string;
-                /** @description One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing. */
-                "Idempotency-Key": string;
             };
             path: {
                 /** @description A value that is not a UUID answers 404 NOT_FOUND, like an unknown event. */
@@ -753,22 +749,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Published, or the stored result of the same Idempotency-Key */
+            /** @description Published */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["EventStatusResult"];
-                };
-            };
-            /** @description IDEMPOTENCY_KEY_REQUIRED, VALIDATION_FAILED (invalid key) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventError"];
                 };
             };
             /** @description UNAUTHENTICATED (missing or malformed X-User-Id) */
@@ -798,7 +785,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description CONFLICT (not DRAFT, status changed concurrently, key reused for another request), IDEMPOTENCY_IN_PROGRESS */
+            /** @description CONFLICT: the event is not DRAFT (already published or cancelled, including a repeated publish) or its status changed concurrently */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -853,8 +840,6 @@ export interface operations {
                 "X-Request-Id"?: string;
                 /** @description Trusted internal context set only by Gateway after JWT verification; never accepted from public clients. */
                 "X-User-Id": string;
-                /** @description One value per user intent (UUID recommended), scoped to the user, kept 24 h. Same key and same request: the first result is returned again without running the operation. Same key, different request: 409 CONFLICT. Failed requests store nothing. */
-                "Idempotency-Key": string;
             };
             path: {
                 /** @description A value that is not a UUID answers 404 NOT_FOUND, like an unknown event. */
@@ -868,7 +853,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cancelled, or the stored result of the same Idempotency-Key */
+            /** @description Cancelled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -877,7 +862,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventStatusResult"];
                 };
             };
-            /** @description VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED */
+            /** @description VALIDATION_FAILED (reason missing, too long, or unknown field) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -913,7 +898,7 @@ export interface operations {
                     "application/json": components["schemas"]["EventError"];
                 };
             };
-            /** @description CONFLICT (already CANCELLED, status changed concurrently, key reused for another request), IDEMPOTENCY_IN_PROGRESS */
+            /** @description CONFLICT: the event is already CANCELLED (including a repeated cancel) or its status changed concurrently */
             409: {
                 headers: {
                     [name: string]: unknown;

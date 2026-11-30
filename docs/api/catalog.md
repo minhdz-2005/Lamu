@@ -126,7 +126,7 @@ Contract máy kiểm được: [Event OpenAPI 0.3.0-draft](../../shared/contract
 - `EventUpdated`/`EventCancelled` chỉ phát khi event đã từng PUBLISHED; sửa hoặc hủy DRAFT không phát.
 - `GET /public/events` chỉ trả PUBLISHED, `q` khớp chuỗi con không phân biệt hoa thường trên title/slug (`%`, `_` khớp đúng ký tự), item mang `organization_id` thay cho `organization_slug` vì Event không sở hữu slug tổ chức — cần chốt nơi bổ sung (composition Gateway hay Identity).
 - `GET /public/events/{slug}` trả thêm `id`, `slug`; thấy được PUBLISHED và CANCELLED đã từng publish. Slug chỉ unique trong một tổ chức: nhiều event trùng thì ưu tiên PUBLISHED rồi `published_at` sớm nhất — cần chốt.
-- `POST /events`, `/publish`, `/cancel` bắt buộc `Idempotency-Key` (cùng format Identity, TTL 24h theo user): key và kết quả commit cùng transaction với thay đổi, gửi lại trả kết quả cũ, cùng key khác body 409 `CONFLICT`. `PATCH` dùng `If-Match` thay cho key.
+- Theo §0, `POST /events`, `/publish`, `/cancel` **không** nhận `Idempotency-Key`. Gửi trùng bị chặn bằng ràng buộc tự nhiên: tạo lặp cùng slug trong tổ chức → 409 `SLUG_TAKEN` (unique `(organization_id, slug)`); publish/hủy lặp → 409 `CONFLICT` (update có điều kiện theo trạng thái, không ghi outbox lần hai). `PATCH` dùng `If-Match` (version).
 - `event-worker` (profile `event`) đẩy outbox lên exchange `luma.event` với publisher confirm + mandatory, routing key `event.published.v1`/`event.updated.v1`/`event.cancelled.v1` theo [messaging.md](messaging.md) (bản nháp chờ duyệt). Envelope sai schema hoặc quá 20 lần thử thì `PARKED`.
 - Đối chiếu nguyên lý học phần (SOLID, Microservices, SOA): [báo cáo](../../services/event-service/report/REPORT_EVENT_DESIGN_PRINCIPLES_01.md).
 
