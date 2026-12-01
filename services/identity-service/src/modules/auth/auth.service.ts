@@ -104,7 +104,7 @@ export class AuthService {
         },
       });
     });
-    return this.tokens(user.id, session.id, token, at);
+    return this.tokens(user.id, session.id, user.email, token, at);
   }
   async changePassword(
     identity: { sub: string; sid: string },
@@ -160,11 +160,12 @@ export class AuthService {
         Array<{
           id: string;
           user_id: string;
+          email: string;
           expires_at: Date;
           revoked_at: Date | null;
           user_status: string;
         }>
-      >`SELECT s.id,s.user_id,s.expires_at,s.revoked_at,u.status AS user_status FROM refresh_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=${tokenHash(token)} FOR UPDATE OF s`;
+      >`SELECT s.id,s.user_id,u.email,s.expires_at,s.revoked_at,u.status AS user_status FROM refresh_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=${tokenHash(token)} FOR UPDATE OF s`;
       const session = rows[0],
         at = this.now();
       if (
@@ -180,7 +181,7 @@ export class AuthService {
         where: { id: session.id },
         data: { token_hash: tokenHash(next) },
       });
-      return this.tokens(session.user_id, session.id, next, at);
+      return this.tokens(session.user_id, session.id, session.email, next, at);
     });
   }
   async logout(
@@ -216,13 +217,14 @@ export class AuthService {
   private tokens(
     userId: string,
     sid: string,
+    email: string,
     refresh: string,
     at: Date,
   ): components["schemas"]["Tokens"] {
     const iat = Math.floor(at.getTime() / 1000);
     return {
       access_token: sign(
-        { sub: userId, sid, iat, exp: iat + 900, jti: randomUUID() },
+        { sub: userId, sid, email, iat, exp: iat + 900, jti: randomUUID() },
         this.config.secret,
         {
           algorithm: "HS256",

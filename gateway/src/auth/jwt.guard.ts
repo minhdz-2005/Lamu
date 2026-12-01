@@ -9,7 +9,7 @@ import { verify, type JwtPayload } from "jsonwebtoken";
 import { type Config, fail, headerValues, UUID } from "@lamu/runtime";
 import { GATEWAY_CONFIG } from "../routes/proxy.service";
 export interface VerifiedRequest extends Request {
-  identity: { sub: string; sid: string };
+  identity: { sub: string; sid: string; email?: string };
 }
 @Injectable()
 export class JwtGuard implements CanActivate {
@@ -50,7 +50,16 @@ export class JwtGuard implements CanActivate {
         claims.exp - claims.iat !== 900
       )
         throw new Error("Invalid claims");
-      req.identity = { sub: claims.sub!, sid: claims.sid as string };
+      // Tokens issued before the email claim existed stay valid; Registration
+      // reservation endpoints reject their absence at the service boundary.
+      req.identity = {
+        sub: claims.sub!,
+        sid: claims.sid as string,
+        email:
+          typeof claims.email === "string" && claims.email.length <= 320
+            ? claims.email
+            : undefined,
+      };
       return true;
     } catch {
       fail(401, "UNAUTHENTICATED", "Invalid access token");

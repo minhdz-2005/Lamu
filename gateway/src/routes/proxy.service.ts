@@ -9,7 +9,7 @@ export class ProxyService {
     path: string,
     req: Request,
     res: Response,
-    context?: { sub: string; sid: string },
+    context?: { sub: string; sid: string; email?: string },
     // Defaults to Identity; Event routes pass their own upstream.
     target: { url: string; name: string; forwardHeaders?: string[] } = {
       url: this.config.identityUrl,
@@ -32,7 +32,9 @@ export class ProxyService {
         ) ||
           /^\/users\/me\/invitations\/[^/]+\/(accept|decline)$/.test(path))) ||
       (req.method === "PUT" &&
-        /^\/organizations\/[^/]+\/members\/[^/]+\/roles$/.test(path))
+        /^\/organizations\/[^/]+\/members\/[^/]+\/roles$/.test(path)) ||
+      // Catalog §Idempotency: the only Registration write that takes a key.
+      (req.method === "POST" && /^\/events\/[^/]+\/reservations$/.test(path))
     ) {
       const keys = headerValues(req, "idempotency-key");
       if (!keys.length)
@@ -51,6 +53,7 @@ export class ProxyService {
     if (context) {
       headers["x-user-id"] = context.sub;
       headers["x-session-id"] = context.sid;
+      if (context.email) headers["x-user-email"] = context.email;
       headers.authorization = req.headers.authorization!;
     }
     const media =
