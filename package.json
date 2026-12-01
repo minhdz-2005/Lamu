@@ -23,12 +23,12 @@
     "test:m1": "node scripts/test-db.cjs --migrate --seed --schema-check --security --coverage",
     "test:compose": "node scripts/compose-smoke.cjs",
     "test:m3": "node scripts/test-m3.cjs",
-    "format:check": "prettier --check \"gateway/src/**/*.ts\" services/identity-service/src/app.ts services/identity-service/src/database.ts services/identity-service/src/main.ts \"services/identity-service/src/common/**/*.ts\" \"services/identity-service/src/modules/**/*.ts\" \"services/identity-service/src/messaging/**/*.ts\" \"shared/libraries/runtime/src/*.ts\" \"tests/**/*.ts\" \"tests/**/*.cjs\" \"scripts/*.cjs\" \"services/identity-service/src/security/**/*.ts\" \"services/identity-service/src/media/**/*.ts\" \"services/payment-service/src/**/*.ts\"",
+    "format:check": "prettier --check \"gateway/src/**/*.ts\" services/identity-service/src/app.ts services/identity-service/src/database.ts services/identity-service/src/main.ts \"services/identity-service/src/common/**/*.ts\" \"services/identity-service/src/modules/**/*.ts\" \"services/identity-service/src/messaging/**/*.ts\" \"shared/libraries/runtime/src/*.ts\" \"tests/**/*.ts\" \"tests/**/*.cjs\" \"scripts/*.cjs\" \"services/identity-service/src/security/**/*.ts\" \"services/identity-service/src/media/**/*.ts\" \"services/payment-service/src/**/*.ts\" services/payment-service/prisma.config.ts",
     "test:security": "node scripts/test-db.cjs --migrate --seed --schema-check --security --runTestsByPath tests/recovery.spec.ts tests/media.spec.ts tests/media-recovery-upgrade.spec.ts tests/security-adapters.spec.ts",
     "test:security:compose": "node scripts/test-security-compose.cjs",
     "smoke:cloudinary": "node scripts/test-db.cjs --migrate --cloudinary-smoke --runTestsByPath tests/cloudinary-real.spec.ts",
     "smoke:gmail": "node scripts/provider-smoke.cjs gmail",
-    "test:payment": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/payment-config.spec.ts tests/payment-bootstrap.spec.ts tests/payment-readiness.spec.ts tests/payment-startup.spec.cjs --coverage --collectCoverageFrom=\"services/payment-service/src/**/*.ts\" --collectCoverageFrom=\"!**/main.ts\"",
+    "test:payment": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/payment-config.spec.ts tests/payment-bootstrap.spec.ts tests/payment-readiness.spec.ts tests/payment-startup.spec.cjs --coverage --collectCoverageFrom=\"services/payment-service/src/**/*.ts\" --collectCoverageFrom=\"!**/main.ts\" --collectCoverageFrom=\"!**/generated/**\"",
     "test:payment:integration": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node scripts/test-payment-infra.cjs"
   },
   "devDependencies": {
