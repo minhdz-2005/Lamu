@@ -1,0 +1,31 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model NotificationJob {
+  id              String   @id @default(uuid()) @db.Uuid
+  recipientUserId String?  @map("recipient_user_id") @db.Uuid
+  recipientEmail  String   @map("recipient_email") @db.Text
+  eventType       String   @map("event_type") @db.Text
+  templateKey     String   @map("template_key") @db.Text
+  payload         Json     @db.JsonB
+  status          String   @default("PENDING") @db.Text
+  attempts        Int      @default(0)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt(sort: Desc)], map: "idx_notification_jobs_status_created_at")
+  @@index([createdAt(sort: Desc)], map: "idx_notification_jobs_created_at")
+  @@map("notification_jobs")
+}
+
+model ProcessedMessage {
+  messageId   String   @id @map("message_id") @db.Uuid
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("processed_messages")
+}
