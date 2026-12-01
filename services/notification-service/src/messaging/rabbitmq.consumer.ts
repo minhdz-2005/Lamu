@@ -22,12 +22,16 @@ const BINDING_KEYS = [
 ] as const;
 
 const DEFAULT_RETRY_DELAYS_MS = [1000, 5000, 25000];
+const CONNECT_RETRY_DELAY_MS = 2000;
+const MAX_INITIAL_CONNECT_ATTEMPTS = 10;
 
 @Injectable()
 export class RabbitMqConsumer implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RabbitMqConsumer.name);
   private connection: ChannelModel | null = null;
   private channel: Channel | null = null;
+  private closing = false;
+  private reconnecting = false;
   private readonly retryDelaysMs: number[];
 
   constructor(private readonly ingestService: NotificationIngestService) {
@@ -38,10 +42,11 @@ export class RabbitMqConsumer implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit() {
-    await this.connectAndConsume();
+    await this.connectWithRetry(MAX_INITIAL_CONNECT_ATTEMPTS);
   }
 
   async onModuleDestroy() {
+    this.closing = true;
     try {
       await this.channel?.close();
       await this.connection?.close();
@@ -50,12 +55,74 @@ export class RabbitMqConsumer implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async connectWithRetry(maxAttempts: number) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (this.closing) return;
+      try {
+        await this.connectAndConsume();
+        return;
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(
+          `RabbitMQ connect attempt ${attempt}/${maxAttempts} failed: ${errMsg}`,
+        );
+        if (attempt === maxAttempts) {
+          throw err;
+        }
+        await this.sleep(CONNECT_RETRY_DELAY_MS);
+      }
+    }
+  }
+
+  private scheduleReconnect() {
+    if (this.closing || this.reconnecting) return;
+    this.reconnecting = true;
+    this.connection = null;
+    this.channel = null;
+
+    void (async () => {
+      while (!this.closing) {
+        try {
+          this.logger.warn("Attempting to reconnect to RabbitMQ...");
+          await this.connectAndConsume();
+          this.reconnecting = false;
+          return;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`RabbitMQ reconnect failed: ${errMsg}`);
+          await this.sleep(CONNECT_RETRY_DELAY_MS);
+        }
+      }
+      this.reconnecting = false;
+    })();
+  }
+
   private async connectAndConsume() {
     const url =
       process.env.RABBITMQ_URL ?? "amqp://luma:local_dev_only@rabbitmq:5672";
 
-    this.connection = await amqp.connect(url);
-    this.channel = await this.connection.createChannel();
+    const connection = await amqp.connect(url);
+    connection.on("error", (err) => {
+      if (!this.closing) {
+        this.logger.error(`RabbitMQ connection error: ${err.message}`);
+      }
+    });
+    connection.on("close", () => {
+      if (!this.closing) {
+        this.logger.warn("RabbitMQ connection closed unexpectedly");
+        this.scheduleReconnect();
+      }
+    });
+
+    const channel = await connection.createChannel();
+    channel.on("error", (err) => {
+      if (!this.closing) {
+        this.logger.error(`RabbitMQ channel error: ${err.message}`);
+      }
+    });
+
+    this.connection = connection;
+    this.channel = channel;
 
     // 1. Khai báo Exchanges (durable = true, autoDelete = false)
     await this.channel.assertExchange(SOURCE_EXCHANGE, "topic", {

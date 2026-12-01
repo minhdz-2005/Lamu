@@ -15,18 +15,49 @@ export class EmailSenderService {
     private readonly fromAddress: string;
 
     constructor() {
-        const host = process.env.SMTP_HOST ?? "mailpit";
-        const port = Number(process.env.SMTP_PORT ?? 1025);
+        const host =
+            process.env.NOTIFICATION_SMTP_HOST ||
+            process.env.SMTP_HOST ||
+            "mailpit";
+        const port = Number(
+            process.env.NOTIFICATION_SMTP_PORT ||
+                process.env.SMTP_PORT ||
+                1025,
+        );
+        const rawSecure =
+            process.env.NOTIFICATION_SMTP_SECURE ?? process.env.SMTP_SECURE;
+        const secure =
+            rawSecure !== undefined
+                ? rawSecure.toLowerCase() === "true"
+                : port === 465;
+
+        const user =
+            process.env.NOTIFICATION_SMTP_USER ??
+            (process.env.NOTIFICATION_SMTP_HOST
+                ? undefined
+                : process.env.SMTP_USER);
+        const pass =
+            process.env.NOTIFICATION_SMTP_PASSWORD ??
+            (process.env.NOTIFICATION_SMTP_HOST
+                ? undefined
+                : process.env.SMTP_PASSWORD);
+
         this.fromAddress =
-            process.env.SMTP_FROM ?? "Lamu Notifications <no-reply@luma.local>";
+            process.env.NOTIFICATION_MAIL_FROM ||
+            process.env.MAIL_FROM ||
+            process.env.SMTP_FROM ||
+            "Lamu Notifications <no-reply@luma.local>";
 
         this.transporter = nodemailer.createTransport({
             host,
             port,
-            secure: false,
+            secure,
+            ...(user && pass ? { auth: { user, pass } } : {}),
         });
 
-        this.logger.log(`SMTP transporter configured -> ${host}:${port}`);
+        this.logger.log(
+            `SMTP transporter configured -> ${host}:${port} (secure=${secure}, auth=${Boolean(user && pass)})`,
+        );
     }
 
     async send(input: SendMailInput): Promise<void> {
