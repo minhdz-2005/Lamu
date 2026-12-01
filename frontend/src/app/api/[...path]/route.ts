@@ -413,10 +413,11 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     if (new Date(endsAt).getTime() <= new Date(startsAt).getTime()) {
       throw new HttpError(400, "VALIDATION_FAILED", "ends_at phải sau starts_at.");
     }
+    const venue = (body.venue ?? {}) as { name?: string; address?: string };
+    // Giống Event Service: không dùng Idempotency-Key, slug trùng trong tổ chức chặn tạo hai lần.
     if (store.events.some((e) => e.organization_id === orgId && e.slug === slug)) {
       throw new HttpError(409, "SLUG_TAKEN", "Đường dẫn (slug) này đã tồn tại trong tổ chức.");
     }
-    const venue = (body.venue ?? {}) as { name?: string; address?: string };
     const event: EventRecord = {
       id: randomUUID(), organization_id: orgId, created_by: user.id, title, slug,
       description: asString(body.description), status: "DRAFT", starts_at: startsAt, ends_at: endsAt,
@@ -424,7 +425,7 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
       venue: { name: asString(venue.name), address: asString(venue.address) }, version: 1,
     };
     store.events.push(event);
-    return json({ event_id: event.id, version: event.version }, 200, requestId);
+    return json({ event_id: event.id, version: event.version }, 201, requestId);
   }
 
   if (method === "GET" && path[0] === "events" && path.length === 2) {
@@ -455,8 +456,7 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const reason = asString(body.reason).trim();
     if (!reason) throw new HttpError(400, "VALIDATION_FAILED", "Lý do hủy là bắt buộc.");
     if (event.status === "CANCELLED") throw new HttpError(409, "CONFLICT", "Event đã bị hủy trước đó.");
-    const result = cancelEvent(event, reason);
-    return json({ status: "CANCELLED", ...result }, 200, requestId);
+    return json({ status: "CANCELLED", ...cancelEvent(event, reason) }, 200, requestId);
   }
 
   if (method === "GET" && joined === "public/events") {

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { sanitizeNext } from "../src/lib/auth";
 import { allowsIdentityRequest, identityPath } from "../src/lib/authMode";
 import { proxyIdentity } from "../src/lib/identityProxy";
+import { idKey } from "../src/lib/idKey";
 
 const org = "b899e38d-3fcb-4568-9cf6-11d92bdbde40";
 const user = "257093ad-c7d4-4a0d-97d6-aa7a36af0802";
@@ -179,6 +180,71 @@ test("proxy forwards pagination, role replacement and idempotency, with a privat
       404,
     );
     assert.equal(calls.length, 2);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("organizer event API goes through the Gateway only at the Event Service paths", () => {
+  const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const routes = [
+    [`/organizations/${org}/events`, "GET"],
+    [`/events/${event}`, "GET"],
+    ["/events", "POST"],
+    [`/events/${event}/publish`, "POST"],
+    [`/events/${event}/cancel`, "POST"],
+  ];
+  for (const [path, method] of routes) {
+    assert.ok(identityPath(path));
+    for (const candidate of ["GET", "POST", "PUT", "PATCH", "DELETE"])
+      assert.equal(allowsIdentityRequest(candidate, path), candidate === method);
+  }
+  assert.ok(identityPath(`/organizations/${org}/events?limit=100`));
+  // Registration-owned paths stay on the mock API.
+  assert.ok(!identityPath(`/events/${event}/availability`));
+  assert.ok(!identityPath(`/events/${event}/ticket-types`));
+  assert.ok(!identityPath("/events/not-an-id/publish"));
+});
+
+test("idKey returns a UUID for the reservation Idempotency-Key", () => {
+  assert.match(idKey(), /^[0-9a-f-]{36}$/);
+});
+
+test("public event routes go through the proxy anonymously with their own query rules", async () => {
+  const list = "/public/events";
+  const details = "/public/events/hoi-thao-2026/details";
+  assert.ok(identityPath(list + "?q=abc&limit=20"));
+  assert.ok(allowsIdentityRequest("GET", details));
+  assert.ok(!allowsIdentityRequest("POST", list));
+  assert.ok(!identityPath("/public/events/Bad_Slug/details"));
+  assert.ok(!identityPath("/public/events/hoi-thao")); // detail page uses the composition
+  const original = globalThis.fetch;
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return Response.json({ items: [], total: 0 });
+  };
+  try {
+    const base = "http://localhost/api/identity";
+    const ok = await proxyIdentity(
+      new Request(base + list + "?q=h%E1%BB%99i&from=2026-12-01T00:00:00.000Z&limit=20&offset=0", {
+        headers: { authorization: "Bearer example" },
+      }),
+      ["public", "events"],
+    );
+    assert.equal(ok.status, 200);
+    assert.match(calls[0].url, /\/api\/public\/events\?q=.*&from=.*&limit=20&offset=0$/);
+    // Public routes never carry the user's token to the Gateway.
+    assert.equal(new Headers(calls[0].init?.headers).get("authorization"), null);
+    for (const query of ["?status=DRAFT", "?from=2026-12-01", "?q=" + "x".repeat(201), "?q=a&q=b"])
+      assert.equal(
+        (await proxyIdentity(new Request(base + list + query), ["public", "events"])).status,
+        400,
+      );
+    // The detail composition takes no query (?degraded= is mock-only).
+    const parts = details.slice(1).split("/");
+    assert.equal((await proxyIdentity(new Request(base + details + "?degraded=x"), parts)).status, 400);
+    assert.equal((await proxyIdentity(new Request(base + details), parts)).status, 200);
   } finally {
     globalThis.fetch = original;
   }

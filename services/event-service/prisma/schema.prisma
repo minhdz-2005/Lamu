@@ -1,0 +1,66 @@
+// Event Service owns event_db only. organization_id / created_by are logical
+// references to Identity, never foreign keys across databases.
+// CHECK constraints live in the SQL migration (Prisma cannot express them).
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Event {
+  id               String    @id @db.Uuid
+  organization_id  String    @db.Uuid
+  created_by       String    @db.Uuid
+  title            String
+  slug             String
+  description      String
+  status           String    @default("DRAFT")
+  starts_at        DateTime  @db.Timestamptz(6)
+  ends_at          DateTime  @db.Timestamptz(6)
+  timezone         String    @default("Asia/Ho_Chi_Minh")
+  venue            Json      @default("{}")
+  cancelled_reason String?
+  published_at     DateTime? @db.Timestamptz(6)
+  cancelled_at     DateTime? @db.Timestamptz(6)
+  version          BigInt    @default(1)
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @updatedAt @db.Timestamptz(6)
+
+  // Produces 409 SLUG_TAKEN: the constraint is the source of truth, not a pre-check.
+  @@unique([organization_id, slug])
+  @@index([status, starts_at])
+  @@index([organization_id, starts_at])
+  // GET /public/events/{slug}: slug is unique per organization only.
+  @@index([slug])
+  @@map("events")
+}
+
+// Same envelope and delivery columns as Identity's outbox (M3), so the
+// worker in a later phase can follow the same claim/lease/confirm pattern.
+model OutboxEvent {
+  event_id        String    @id @db.Uuid
+  event_type      String
+  version         Int
+  occurred_at     DateTime  @db.Timestamptz(6)
+  aggregate_type  String
+  aggregate_id    String    @db.Uuid
+  producer        String
+  payload         Json
+  status          String    @default("PENDING")
+  attempt_count   Int       @default(0)
+  next_attempt_at DateTime  @default(now()) @db.Timestamptz(6)
+  claim_token     String?   @db.Uuid
+  lease_until     DateTime? @db.Timestamptz(6)
+  last_attempt_at DateTime? @db.Timestamptz(6)
+  sent_at         DateTime? @db.Timestamptz(6)
+  last_error_code String?   @db.VarChar(64)
+  parked_at       DateTime? @db.Timestamptz(6)
+  correlation_id  String?   @db.Uuid
+
+  @@index([status, occurred_at])
+  @@map("outbox_events")
+}

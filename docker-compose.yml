@@ -116,6 +116,11 @@ services:
       dockerfile: gateway/Dockerfile
     environment:
       IDENTITY_URL: http://identity-service:8080
+      # Event routes answer 502 until the event profile is also up.
+      EVENT_URL: ${EVENT_URL:-http://event-service:8080}
+      # Composition /api/public/events/{slug}/details reads availability here;
+      # unset (Registration not built yet) -> availability is reported degraded.
+      REGISTRATION_URL: ${REGISTRATION_URL:-}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
@@ -132,6 +137,67 @@ services:
       interval: 5s
       timeout: 4s
       retries: 15
+    networks: [backend]
+  # Event Service: docker compose --profile event up --build -d --wait event-service
+  event-migrate:
+    profiles: [event]
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+      target: tools
+    command: ["npm", "run", "db:deploy", "-w", "@lamu/event"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
+    depends_on:
+      event-db:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+  event-service:
+    profiles: [event]
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
+      IDENTITY_URL: http://identity-service:8080
+      # identity: every write/read asks POST /internal/authorization/check
+      # (needs the m1 profile up). local: allow all, only with APP_ENV=local,
+      # for the smoke test without Identity.
+      EVENT_AUTHORIZER: ${EVENT_AUTHORIZER:-identity}
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-3000}
+      APP_ENV: ${APP_ENV:-local}
+      HTTP_LOG: "1"
+      # Per-IP limit; behind the Gateway all users share one IP, and the
+      # Gateway already limits each client.
+      RATE_LIMIT_MAX: ${EVENT_RATE_LIMIT_MAX:-300}
+    depends_on:
+      event-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    networks: [backend]
+  # Publishes event_db outbox rows to RabbitMQ (luma.event). Same image as
+  # event-service; runs with: docker compose --profile event up -d event-worker
+  event-worker:
+    profiles: [event]
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+    command: ["node", "services/event-service/dist/messaging/main.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
+      RABBITMQ_USER: ${RABBITMQ_USER:-luma}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-local_dev_only}
+    depends_on:
+      event-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    stop_grace_period: 20s
     networks: [backend]
   identity-db:
     image: postgres:16-alpine

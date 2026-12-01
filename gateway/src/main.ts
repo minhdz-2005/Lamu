@@ -1,8 +1,13 @@
 import { validateConfig } from "@lamu/runtime";
 import { createGatewayApp } from "./app";
+import { loadEventUrl, loadUpstreamUrl } from "./routes/events.controller";
 async function main() {
   const config = validateConfig(process.env, "gateway");
-  const app = await createGatewayApp(config);
+  const app = await createGatewayApp(
+    config,
+    loadEventUrl(process.env),
+    loadUpstreamUrl(process.env, "REGISTRATION_URL"),
+  );
   await app.listen(config.port, "0.0.0.0");
 }
 main().catch(() => {

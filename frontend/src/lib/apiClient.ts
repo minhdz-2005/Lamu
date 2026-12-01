@@ -1,6 +1,6 @@
 "use client";
 import { readSession, writeSession, withSessionLock } from "./auth";
-import { authMode, identityPath, isIdentityUuid } from "./authMode";
+import { authMode, identityPath, isIdentityUuid, publicEventPath } from "./authMode";
 import { ApiException } from "./errors";
 import { validAvatar } from "./avatar";
 import { emptyCover, validCover, validOrganizationDescription } from "./organizationProfile";
@@ -15,7 +15,8 @@ export interface RequestOptions {
   generation?: string;
   validate?: (value: unknown) => boolean;
 }
-// Business APIs stay mock, even when Identity runs real. Never use a global external base.
+// Identity and Event APIs go through /api/identity in real mode (see authMode.ts);
+// Registration and Payment stay mock. Never use a global external base.
 export const apiBase = "/api";
 export function apiUrl(path: string) {
   return (
@@ -237,7 +238,10 @@ export async function request<T>(
 ): Promise<T> {
   const initial = readSession();
   const identity = identityPath(path);
-  const attach = !(authMode === "real" && !identity) && !options.anonymous;
+  const anonymous =
+    options.anonymous ||
+    (authMode === "real" && publicEventPath(path.split("?")[0]));
+  const attach = !(authMode === "real" && !identity) && !anonymous;
   const protectedIdentity = identity && attach && !path.startsWith("/auth/");
   const expected = options.generation ?? initial.generation;
   const checkContext = () => {

@@ -42,6 +42,8 @@ Quy tắc dự phòng: nguồn nào lỗi thì key đó trả `null`, kèm `degr
 | `/api/events/{id}/ticket-types`, `/api/events/{id}/availability`, `/api/events/{id}/tickets`, `/api/events/{id}/reservations`, `/api/ticket-types/{id}`, `/api/reservations/...`, `/api/tickets/check-in`, `/api/users/me/tickets` | Registration & Ticketing |
 | `/internal/...` của Payment và Notification | **Không route.** Trong bản MUST, frontend không có màn hình nào chạm hai service này |
 
+Composition `/api/public/events/{slug}/details` đã hiện thực ở `src/composition/event-details.controller.ts` (contract [gateway-composition.openapi.json](../shared/contracts/http/gateway-composition.openapi.json), 0.1.0-draft): lấy event từ Event; `availability` từ Registration khi có `REGISTRATION_URL`; `organization` luôn `null` + degraded vì Identity chưa có API tra tổ chức theo id. Slug sai/DRAFT → 404; không đọc được event → 502.
+
 Chỗ dễ đi sai: hai service Event và Registration cùng dùng đường dẫn bắt đầu bằng `/api/events/...`. Điểm phân biệt là đoạn con `ticket-types`, `availability`, `reservations`, `tickets` — bảng trên đã chốt từng đường, và `PATCH /api/ticket-types/{id}` (số ít, không có tiền tố event) thuộc Registration. Thêm endpoint mới dưới `/api/events/...` là phải sửa bảng này trong cùng PR, nếu không vé sẽ bị gửi nhầm sang service sự kiện. Cùng một kiểu: `/api/users/me` thuộc service hồ sơ, còn `/api/users/me/tickets` thuộc service vé.
 
 Chưa làm trong 4 tuần (STRETCH): giới hạn tần suất request phân tán, cache, mạch ngắt khi một service chết.

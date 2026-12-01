@@ -10,6 +10,11 @@ export class ProxyService {
     req: Request,
     res: Response,
     context?: { sub: string; sid: string },
+    // Defaults to Identity; Event routes pass their own upstream.
+    target: { url: string; name: string; forwardHeaders?: string[] } = {
+      url: this.config.identityUrl,
+      name: "Identity",
+    },
   ) {
     if (headerValues(req, "authorization").length > 1)
       fail(401, "UNAUTHENTICATED", "Duplicate authorization");
@@ -36,6 +41,13 @@ export class ProxyService {
         fail(400, "VALIDATION_FAILED", "Invalid Idempotency-Key");
       headers["idempotency-key"] = keys[0];
     }
+    // Extra request headers an upstream asks for (Event: If-Match). One value
+    // at most; the upstream validates the format.
+    for (const name of target.forwardHeaders ?? []) {
+      const values = headerValues(req, name);
+      if (values.length > 1) fail(400, "VALIDATION_FAILED", "Invalid " + name);
+      if (values.length) headers[name] = values[0];
+    }
     if (context) {
       headers["x-user-id"] = context.sub;
       headers["x-session-id"] = context.sid;
@@ -50,7 +62,7 @@ export class ProxyService {
     );
     try {
       const upstream = await fetch(
-        this.config.identityUrl.replace(/\/$/, "") + path,
+        target.url.replace(/\/$/, "") + path,
         {
           method: req.method,
           headers,
@@ -76,8 +88,8 @@ export class ProxyService {
       return res.status(upstream.status).json(body);
     } catch {
       if (signal.aborted)
-        fail(504, "UPSTREAM_TIMEOUT", "Identity request timed out");
-      fail(502, "UPSTREAM_UNAVAILABLE", "Identity unavailable");
+        fail(504, "UPSTREAM_TIMEOUT", `${target.name} request timed out`);
+      fail(502, "UPSTREAM_UNAVAILABLE", `${target.name} unavailable`);
     }
   }
 }
