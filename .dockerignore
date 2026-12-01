@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.local
+**/.env.*.local
+.git
+frontend
+services/identity-service/src/generated
+services/event-service/src/generated
+services/identity-service/report
+

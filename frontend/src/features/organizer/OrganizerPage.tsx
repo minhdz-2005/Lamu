@@ -7,6 +7,7 @@ import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
 import { Banner, Button, ErrorState, Field, Select, Skeleton, Tabs, focusField } from "@/components/ui";
 import { request } from "@/lib/apiClient";
+import { authMode } from "@/lib/authMode";
 import { ApiException, describeError } from "@/lib/errors";
 import { isValidSlug, slugify } from "@/lib/format";
 import { useSession } from "@/lib/useSession";
@@ -15,6 +16,7 @@ import { CheckInTab } from "./CheckInTab";
 import { EventsTab } from "./EventsTab";
 import { SellTab } from "./SellTab";
 import { rightsOf, type Right } from "./rights";
+import { TICKETING_PENDING, ticketingAvailable } from "./ticketing";
 
 /** Lựa chọn tổ chức chỉ sống trong tab này (05 §1). */
 const ORG_KEY = "luma.org";
@@ -30,7 +32,9 @@ export function OrganizerPage() {
   const [orgId, setOrgId] = useState("");
   const [events, setEvents] = useState<OrganizerEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
-  const [eventsError, setEventsError] = useState<{ message: string; requestId?: string } | null>(null);
+  const [eventsError, setEventsError] = useState<{ message: string } | null>(null);
+  // 05 §7: Identity says no event.read on this organization (e.g. SPEAKER only).
+  const [forbidden, setForbidden] = useState(false);
   const [creatingOrg, setCreatingOrg] = useState(false);
 
   const requestedTab = searchParams.get("tab");
@@ -72,13 +76,17 @@ export function OrganizerPage() {
     if (!orgId) return;
     setLoadingEvents(true);
     setEventsError(null);
+    setForbidden(false);
     try {
       // 05 §3.1: API có nhận ?status= nhưng UI lọc client-side để tab Bán vé/Check-in
       // nhìn thấy cả event DRAFT từ cùng một nguồn dữ liệu.
-      const data = await request<Paged<OrganizerEvent>>(`/organizations/${orgId}/events`);
+      const data = await request<Paged<OrganizerEvent>>(
+        `/organizations/${orgId}/events?limit=100`,
+      );
       setEvents(data.items);
     } catch (err) {
-      setEventsError(describeError(err));
+      if (err instanceof ApiException && err.status === 403) setForbidden(true);
+      else setEventsError(describeError(err));
       setEvents([]);
     } finally {
       setLoadingEvents(false);
@@ -99,6 +107,13 @@ export function OrganizerPage() {
   }
 
   if (state === "ANONYMOUS") return null;
+  if (state === "UNAVAILABLE" || state === "ERROR") {
+    return (
+      <Banner kind="warn">
+        Không thể xác minh phiên. <a href="/me">Mở tài khoản</a>
+      </Banner>
+    );
+  }
 
   if (organizations.length === 0) {
     return (
@@ -111,13 +126,15 @@ export function OrganizerPage() {
         </div>
         <div className="card">
           <Banner kind="warn">Bạn chưa là thành viên tổ chức nào. Tạo tổ chức để bắt đầu.</Banner>
-          <CreateOrgForm
+          {authMode === "real" ? (
+            <Button onClick={() => router.push("/organizations")}>Tạo tổ chức</Button>
+          ) : <CreateOrgForm
             onDone={async (id) => {
               window.sessionStorage.setItem(ORG_KEY, id);
               await reload();
               toast.push("Đã tạo tổ chức.", "success");
             }}
-          />
+          />}
         </div>
       </div>
     );
@@ -167,6 +184,13 @@ export function OrganizerPage() {
         </div>
       </div>
 
+      {forbidden ? (
+        <div className="card">
+          <Banner kind="warn">Bạn không có quyền xem lịch sự kiện của tổ chức.</Banner>
+          <Button onClick={() => router.push("/me/tickets")}>Xem vé của tôi</Button>
+        </div>
+      ) : (
+        <>
       {!rights.has("event.update") && (
         <Banner kind="warn">
           Bạn chỉ có quyền xem ở {membership.name} — các nút ghi bị ẩn. Vai trò: {membership.roles.join(", ") || "—"}
@@ -185,13 +209,23 @@ export function OrganizerPage() {
           rights={rights}
           status={status}
           onStatusChange={(next) => write({ status: next })}
-          onCreated={(eventId) => write({ tab: "sell", event: eventId })}
+          onCreated={(eventId) =>
+            // 05 §3.2 jumps to ticket types; in real mode there is no Registration yet.
+            write(ticketingAvailable ? { tab: "sell", event: eventId } : { event: eventId })
+          }
           onOpenSell={(eventId) => write({ tab: "sell", event: eventId })}
           onChanged={() => void loadEvents()}
         />
       )}
 
-      {activeTab === "sell" && (
+      {activeTab !== "events" && !ticketingAvailable && (
+        <div className="card">
+          <Banner kind="warn">{TICKETING_PENDING}</Banner>
+          <Button onClick={() => write({ tab: "events" })}>Về tab Sự kiện của tôi</Button>
+        </div>
+      )}
+
+      {activeTab === "sell" && ticketingAvailable && (
         <SellTab
           events={events}
           eventId={activeEventId}
@@ -201,13 +235,15 @@ export function OrganizerPage() {
         />
       )}
 
-      {activeTab === "checkin" && canCheckIn && (
+      {activeTab === "checkin" && canCheckIn && ticketingAvailable && (
         <CheckInTab events={events} eventId={activeEventId} onEventChange={(eventId) => write({ event: eventId })} />
       )}
 
       {loadingEvents && events.length === 0 && <Skeleton height={200} />}
-      {!loadingEvents && events.length === 0 && activeTab !== "events" && eventsError === null && (
+      {ticketingAvailable && !loadingEvents && events.length === 0 && activeTab !== "events" && eventsError === null && (
         <Banner kind="warn">Tổ chức chưa có event nào. Tạo event ở tab Sự kiện trước.</Banner>
+      )}
+        </>
       )}
 
       {creatingOrg && (
@@ -233,7 +269,7 @@ function CreateOrgForm({ onDone }: { onDone: (organizationId: string) => void })
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; slug?: string }>({});
-  const [failure, setFailure] = useState<{ message: string; requestId?: string } | null>(null);
+  const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
@@ -252,6 +288,7 @@ function CreateOrgForm({ onDone }: { onDone: (organizationId: string) => void })
       const created = await request<{ organization_id: string }>("/organizations", {
         method: "POST",
         body: { name: name.trim(), slug },
+        headers: { "Idempotency-Key": crypto.randomUUID() },
       });
       onDone(created.organization_id);
     } catch (err) {
@@ -275,7 +312,7 @@ function CreateOrgForm({ onDone }: { onDone: (organizationId: string) => void })
         void submit();
       }}
     >
-      {failure && <ErrorState message={failure.message} requestId={failure.requestId} />}
+      {failure && <ErrorState message={failure.message} />}
       <Field
         name="name"
         label="Tên tổ chức"

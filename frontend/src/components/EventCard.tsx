@@ -28,7 +28,10 @@ export function EventCard({ event }: { event: PublicEventListItem }) {
           {past && <Badge tone="muted">Đã diễn ra</Badge>}
         </div>
         <h3>{event.title}</h3>
-        <p className="event-card-host">Tổ chức bởi <strong>{event.organization_slug || "Cộng đồng Lamu"}</strong></p>
+        {/* Event API returns organization_id only; no name is invented. */}
+        {event.organization_slug && (
+          <p className="event-card-host">Tổ chức bởi <strong>{event.organization_slug}</strong></p>
+        )}
         <span className="cta">Xem sự kiện <span className="arrow" aria-hidden="true">↗</span></span>
       </div>
     </Link>

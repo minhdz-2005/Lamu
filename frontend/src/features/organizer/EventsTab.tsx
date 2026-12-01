@@ -9,16 +9,19 @@ import { request } from "@/lib/apiClient";
 import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
+import { ticketingAvailable } from "./ticketing";
+import { useRetryAfter } from "./useRetryAfter";
 import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
 import type { Right } from "./rights";
 
-const TIMEZONE_OPTIONS = ["Asia/Ho_Chi_Minh", "UTC"];
+// 00 §6 / BR-FMT-08: fixed at MUST, no field to choose it.
+const TIMEZONE = "Asia/Ho_Chi_Minh";
 
 interface Props {
   orgId: string;
   events: OrganizerEvent[];
   loading: boolean;
-  error: { message: string; requestId?: string } | null;
+  error: { message: string } | null;
   onRetry: () => void;
   rights: Set<Right>;
   status: string;
@@ -34,7 +37,6 @@ interface DraftForm {
   description: string;
   starts_at: string;
   ends_at: string;
-  timezone: string;
   venue_name: string;
   venue_address: string;
 }
@@ -49,7 +51,6 @@ function defaultDraft(): DraftForm {
     description: "",
     starts_at: toInputValue(start.toISOString()),
     ends_at: toInputValue(end.toISOString()),
-    timezone: TIMEZONE_OPTIONS[0],
     venue_name: "",
     venue_address: "",
   };
@@ -103,7 +104,7 @@ export function EventsTab({
         </div>
       </div>
 
-      {error && <ErrorBanner message={error.message} requestId={error.requestId} onRetry={onRetry} />}
+      {error && <ErrorBanner message={error.message} onRetry={onRetry} />}
 
       {loading ? (
         <div className="stack">
@@ -216,9 +217,9 @@ export function EventsTab({
   );
 }
 
-function ErrorBanner({ message, requestId, onRetry }: { message: string; requestId?: string; onRetry: () => void }) {
+function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <Banner kind="error" requestId={requestId}>
+    <Banner kind="error">
       {message}{" "}
       <Button size="sm" onClick={onRetry}>
         Thử lại
@@ -240,8 +241,9 @@ function CreateEventModal({
   const [form, setForm] = useState<DraftForm>(defaultDraft);
   const [slugEdited, setSlugEdited] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof DraftForm, string>>>({});
-  const [failure, setFailure] = useState<{ message: string; requestId?: string } | null>(null);
+  const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
 
   const set = (key: keyof DraftForm) => (value: string) => {
     setForm((prev) => {
@@ -276,28 +278,31 @@ function CreateEventModal({
       focusField(Object.keys(found)[0]);
       return;
     }
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
+      const body = {
+        organization_id: orgId,
+        title: form.title.trim(),
+        slug: form.slug,
+        description: form.description.trim(),
+        starts_at: toRfc3339(form.starts_at),
+        ends_at: toRfc3339(form.ends_at),
+        timezone: TIMEZONE,
+        venue:
+          form.venue_name.trim() || form.venue_address.trim()
+            ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
+            : {},
+      };
       const created = await request<{ event_id: string; version: number }>("/events", {
         method: "POST",
-        body: {
-          organization_id: orgId,
-          title: form.title.trim(),
-          slug: form.slug,
-          description: form.description.trim(),
-          starts_at: toRfc3339(form.starts_at),
-          ends_at: toRfc3339(form.ends_at),
-          timezone: form.timezone,
-          venue:
-            form.venue_name.trim() || form.venue_address.trim()
-              ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
-              : {},
-        },
+        body,
       });
       toast.push("Đã tạo bản nháp.", "success");
       onCreated(created.event_id);
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
       if (err instanceof ApiException && err.code === "SLUG_TAKEN") focusField("slug");
     } finally {
@@ -312,13 +317,13 @@ function CreateEventModal({
       footer={
         <>
           <Button onClick={onClose}>Hủy</Button>
-          <Button variant="primary" loading={busy} onClick={() => void submit()}>
-            {busy ? "Đang lưu..." : "Tạo bản nháp"}
+          <Button variant="primary" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+            {busy ? "Đang lưu..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Tạo bản nháp"}
           </Button>
         </>
       }
     >
-      {failure && <ErrorBanner message={failure.message} requestId={failure.requestId} onRetry={() => void submit()} />}
+      {failure && <ErrorBanner message={failure.message} onRetry={() => void submit()} />}
       <Field
         name="title"
         label="Tiêu đề"
@@ -383,13 +388,7 @@ function CreateEventModal({
           error={errors.ends_at}
         />
       </div>
-      <Select label="Múi giờ" name="timezone" value={form.timezone} onChange={(event) => set("timezone")(event.target.value)}>
-        {TIMEZONE_OPTIONS.map((zone) => (
-          <option key={zone} value={zone}>
-            {zone}
-          </option>
-        ))}
-      </Select>
+      <p className="muted small" style={{ margin: 0 }}>Giờ theo Asia/Ho_Chi_Minh (UTC+07:00).</p>
       <div className="row">
         <Field name="venue_name" label="Địa điểm (tên)" value={form.venue_name} onChange={set("venue_name")} />
         <Field name="venue_address" label="Địa chỉ" value={form.venue_address} onChange={set("venue_address")} />
@@ -413,17 +412,22 @@ function PublishDialog({
 }) {
   const [noTicketType, setNoTicketType] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; requestId?: string } | null>(null);
+  const retry = useRetryAfter();
+  const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [published, setPublished] = useState(false);
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
+    // Real mode has no Registration yet: no ticket type can exist, so warn
+    // without calling the mock (which would answer 404 for a real event).
+    if (!ticketingAvailable) return setNoTicketType(true);
     request<Paged<AvailabilityItem>>(`/events/${event.id}/availability`)
       .then((data) => setNoTicketType(data.items.length === 0))
       .catch(() => setNoTicketType(true));
   }, [event.id]);
 
   const submit = async () => {
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -432,6 +436,7 @@ function PublishDialog({
       onRefresh();
       toast.push("Đã publish sự kiện.", "success");
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
       if (err instanceof ApiException && err.code === "CONFLICT") onDone();
     } finally {
@@ -462,8 +467,8 @@ function PublishDialog({
         ) : (
           <>
             <Button onClick={onClose}>Không</Button>
-            <Button variant="primary" loading={busy} onClick={() => void submit()}>
-              {busy ? "Đang publish..." : "Publish"}
+            <Button variant="primary" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+              {busy ? "Đang publish..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Publish"}
             </Button>
           </>
         )
@@ -487,7 +492,7 @@ function PublishDialog({
               Chưa có loại vé. Khách vào sẽ thấy Hết vé cho tới khi bạn thêm vé.
             </Banner>
           )}
-          {failure && <ErrorBanner message={failure.message} requestId={failure.requestId} onRetry={() => void submit()} />}
+          {failure && <ErrorBanner message={failure.message} onRetry={() => void submit()} />}
         </div>
       )}
     </Modal>
@@ -507,8 +512,9 @@ function CancelDialog({
 }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | undefined>();
-  const [failure, setFailure] = useState<{ message: string; requestId?: string } | null>(null);
+  const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
 
   const submit = async () => {
     if (!reason.trim()) {
@@ -516,17 +522,24 @@ function CancelDialog({
       focusField("reason");
       return;
     }
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
       const result = await request<{ status: string; released?: number; voided?: number; refunded?: number }>(
         `/events/${event.id}/cancel`,
-        { method: "POST", body: { reason: reason.trim() } },
+        {
+          method: "POST",
+          body: { reason: reason.trim() },
+        },
       );
       toast.push(`Đã hủy event (${result.status}).`, "success");
       onDone();
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
+      // 409: event đã bị hủy (vd. bấm lại sau khi mất phản hồi). Tải lại danh sách.
+      if (err instanceof ApiException && err.code === "CONFLICT") onDone();
     } finally {
       setBusy(false);
     }
@@ -539,8 +552,8 @@ function CancelDialog({
       footer={
         <>
           <Button onClick={onClose}>Quay lại</Button>
-          <Button variant="danger" loading={busy} onClick={() => void submit()}>
-            {busy ? "Đang hủy..." : "Hủy event"}
+          <Button variant="danger" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+            {busy ? "Đang hủy..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Hủy event"}
           </Button>
         </>
       }
@@ -575,7 +588,7 @@ function CancelDialog({
           <span className="muted small">{reason.length}/300</span>
         </div>
       </div>
-      {failure && <ErrorBanner message={failure.message} requestId={failure.requestId} onRetry={() => void submit()} />}
+      {failure && <ErrorBanner message={failure.message} onRetry={() => void submit()} />}
       <Badge tone="warn">Hành động này không hoàn tác được</Badge>
     </Modal>
   );
