@@ -237,7 +237,12 @@ public class ReservationService {
         return new FreeResponse(registrationId.toString(), tickets);
     }
 
-    /** Va chạm UNIQUE code → sinh lại TRONG cùng transaction nhờ savepoint (BR-TCK-01), không bao giờ 500. */
+    /**
+     * Va chạm UNIQUE code → sinh lại TRONG cùng transaction nhờ savepoint (BR-TCK-01). Hết 5 lần vẫn trùng
+     * là lỗi của chính service, không phải xung đột với một yêu cầu nào khác, nên 500 INTERNAL_ERROR — mã
+     * fallback đã có ở GlobalExceptionHandler và docs/ui/00-conventions §3 — chứ không phải
+     * 502 UPSTREAM_UNAVAILABLE hay 409 CONFLICT. Transaction rollback nên không có vé mồ côi.
+     */
     private String insertTicketWithCode(UUID ticketId, UUID registrationId, UUID ticketTypeId) {
         for (int attempt = 1; ; attempt++) {
             String code = codes.generate();
@@ -250,7 +255,8 @@ public class ReservationService {
             } catch (DuplicateKeyException e) {
                 jdbc.execute("ROLLBACK TO SAVEPOINT ticket_code");
                 if (attempt >= 5) {
-                    throw new ApiException(HttpStatus.BAD_GATEWAY, "CONFLICT", "Không sinh được mã vé, thử lại sau.");
+                    throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
+                            "Không sinh được mã vé, thử lại sau.");
                 }
             }
         }
@@ -312,7 +318,11 @@ public class ReservationService {
         return buildResponse(existing);
     }
 
-    /** Replay đúng kết quả đã trả lần đầu — không trừ chỗ lần hai (BR-INV-09). */
+    /**
+     * Replay đúng kết quả đã trả lần đầu — không trừ chỗ lần hai (BR-INV-09). "Đúng" ở đây là đúng bộ định
+     * danh (reservation_id/registration_id, ticket id + code), còn `status` đọc theo DB tại lúc replay:
+     * vé đã VOIDED hay reservation đã RELEASED phải hiện đúng trạng thái hiện hành, vì UI vẽ số này.
+     */
     private Object buildResponse(ExistingReservation existing) {
         List<Map<String, Object>> items = jdbc.queryForList(
                 "SELECT quantity, unit_price FROM reservation_items WHERE reservation_id = ?", existing.id());
@@ -375,35 +385,44 @@ public class ReservationService {
 
     /** GET /reservations/{id} — self-only (catalog §3). */
     public ReservationView get(UUID reservationId, String userId) {
-        List<ExistingReservation> found = jdbc.query(
-                "SELECT id, event_id, user_id, status, expires_at FROM reservations WHERE id = ?",
-                (rs, n) -> new ExistingReservation((UUID) rs.getObject("id"), (UUID) rs.getObject("event_id"),
-                        rs.getString("user_id"), rs.getString("status"),
-                        rs.getTimestamp("expires_at") == null ? null : rs.getTimestamp("expires_at").toInstant()),
-                reservationId);
-        if (found.isEmpty()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Không tìm thấy tài nguyên.");
-        }
-        ExistingReservation reservation = found.getFirst();
-        if (!reservation.userId().equals(userId)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Tài khoản không được phép thực hiện yêu cầu này.");
-        }
-        List<ItemView> items = jdbc.query("""
-                SELECT ri.ticket_type_id, t.name, ri.quantity, ri.unit_price::text AS unit_price
-                FROM reservation_items ri JOIN ticket_types t ON t.id = ri.ticket_type_id
-                WHERE ri.reservation_id = ? ORDER BY ri.id""",
-                (rs, n) -> new ItemView(rs.getString("ticket_type_id"), rs.getString("name"),
-                        rs.getInt("quantity"), rs.getString("unit_price")),
-                reservationId);
-        BigDecimal total = BigDecimal.ZERO;
-        for (ItemView item : items) {
-            total = total.add(new BigDecimal(item.unitPrice()).multiply(BigDecimal.valueOf(item.quantity())));
-        }
-        String paymentStatus = jdbc.queryForObject("SELECT payment_status FROM reservations WHERE id = ?",
-                String.class, reservationId);
-        return new ReservationView(reservation.status(),
-                reservation.expiresAt() == null ? null : OffsetDateTime.ofInstant(reservation.expiresAt(), ZoneOffset.UTC),
-                items, decimal(total), paymentStatus);
+        // Một transaction cho mọi lượt đọc: tách làm nhiều auto-commit, confirm hoặc expiry worker chen
+        // vào giữa sẽ trả về pair vô nghĩa (status HELD nhưng payment_status đã SUCCEEDED).
+        // Không có lời gọi mạng nào trong này nên BR-INV-03 không bị vi phạm.
+        return tx.execute(status -> {
+            List<HeaderView> headers = jdbc.query("""
+                    SELECT user_id, status, expires_at, payment_status
+                    FROM reservations WHERE id = ?""",
+                    (rs, n) -> new HeaderView(rs.getString("user_id"), rs.getString("status"),
+                            rs.getTimestamp("expires_at") == null ? null : rs.getTimestamp("expires_at").toInstant(),
+                            rs.getString("payment_status")),
+                    reservationId);
+            if (headers.isEmpty()) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Không tìm thấy tài nguyên.");
+            }
+            HeaderView header = headers.getFirst();
+            if (!header.userId().equals(userId)) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                        "Tài khoản không được phép thực hiện yêu cầu này.");
+            }
+            List<ItemView> items = jdbc.query("""
+                    SELECT ri.ticket_type_id, t.name, ri.quantity, ri.unit_price::text AS unit_price
+                    FROM reservation_items ri JOIN ticket_types t ON t.id = ri.ticket_type_id
+                    WHERE ri.reservation_id = ? ORDER BY ri.id""",
+                    (rs, n) -> new ItemView(rs.getString("ticket_type_id"), rs.getString("name"),
+                            rs.getInt("quantity"), rs.getString("unit_price")),
+                    reservationId);
+            BigDecimal total = BigDecimal.ZERO;
+            for (ItemView item : items) {
+                total = total.add(new BigDecimal(item.unitPrice()).multiply(BigDecimal.valueOf(item.quantity())));
+            }
+            return new ReservationView(header.status(),
+                    header.expiresAt() == null ? null
+                            : OffsetDateTime.ofInstant(header.expiresAt(), ZoneOffset.UTC),
+                    items, decimal(total), header.paymentStatus());
+        });
+    }
+
+    private record HeaderView(String userId, String status, Instant expiresAt, String paymentStatus) {
     }
 
     /**

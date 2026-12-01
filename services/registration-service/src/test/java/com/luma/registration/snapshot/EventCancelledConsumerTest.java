@@ -160,6 +160,27 @@ class EventCancelledConsumerTest {
                 .isEqualTo(1);
     }
 
+    /**
+     * Hủy event chỉ đổi `tickets.status`, không động vào `registrations.status`: BR-TCK-04 không yêu cầu
+     * và catalog §3 chưa chốt tập giá trị của enum registration. Chốt lại bằng test để nếu cả nhóm thêm
+     * 'CANCELLED' thì phải sửa đây có chủ đích chứ không im lặng đổi hành vi.
+     */
+    @Test
+    void huyEventKhongDoiTrangThaiRegistrationChiDoiVe() {
+        String buyer = heldReservation(USER_B, "cx-status");
+        assertThat(service.confirm(UUID.fromString(buyer), null).outcome()).isEqualTo("CONFIRMED");
+        UUID registrationId = UUID.fromString(text(
+                "SELECT id FROM registrations WHERE reservation_id = ?", UUID.fromString(buyer)));
+        jdbc.update("DELETE FROM outbox_events");
+
+        TestMessages.published(rabbit, TopologyConfig.EVENT_EXCHANGE, "event.cancelled.v1",
+                "EventCancelled", eventId, cancelledPayload(), "req-cancel-status");
+        awaitBookingCancelled(1);
+
+        assertThat(text("SELECT status FROM registrations WHERE id = ?", registrationId)).isEqualTo("CONFIRMED");
+        assertThat(text("SELECT status FROM tickets WHERE registration_id = ?", registrationId)).isEqualTo("VOIDED");
+    }
+
     @Test
     void payloadBookingCancelledMangEmailCuaChuVeVaLyDoHuy() {
         String buyer = heldReservation(USER_A, "cx-mail");

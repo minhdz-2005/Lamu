@@ -185,4 +185,69 @@ class ReservationFreeTest {
                 Integer.class)).isEqualTo(1);
         TestData.deleteDummyChain(jdbc, dummyRes, dummyReg, dummyTicket);
     }
+
+    /** Replay giữ nguyên bộ định danh của vé cũ nhưng trạng thái lấy theo DB hiện hành. */
+    @Test
+    void replayGiuNguyenViDanhVeNhungStatusLayTheoDb() throws Exception {
+        UUID eventId = freeEvent(10);
+        when(codes.generate()).thenReturn("LUMA-1111-1111", "LUMA-2222-2222");
+        String first = reserve(eventId, "free-replay-status", 2)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String registrationId = com.jayway.jsonpath.JsonPath.read(first, "$.registration_id");
+
+        jdbc.update("UPDATE tickets SET status = 'VOIDED' WHERE id = "
+                + "(SELECT id FROM tickets WHERE registration_id = ? ORDER BY id LIMIT 1)",
+                UUID.fromString(registrationId));
+
+        String second = reserve(eventId, "free-replay-status", 2)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registration_id").value(registrationId))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(com.jayway.jsonpath.JsonPath.<List<String>>read(second, "$.tickets[*].code"))
+                // Replay sắp xếp theo ticket id nên thứ tự mảng khác lượt phát đầu — cùng bộ vé mới là điều cần chốt.
+                .containsExactlyInAnyOrderElementsOf(
+                        com.jayway.jsonpath.JsonPath.read(first, "$.tickets[*].code"));
+        assertThat(com.jayway.jsonpath.JsonPath.<List<String>>read(second, "$.tickets[*].status"))
+                .as("một vé đã VOIDED sau khi phát — replay không được đóng băng snapshot đầu")
+                .containsExactlyInAnyOrder("VOIDED", "ISSUED");
+        assertThat(jdbc.queryForObject("SELECT sold FROM inventory WHERE ticket_type_id = ?",
+                Integer.class, UUID.fromString(typeId(eventId))))
+                .as("replay không trừ chỗ lần hai (BR-INV-09)").isEqualTo(2);
+    }
+
+    @Test
+    void het5LanVanTrungCodeThi500InternalErrorVaRollbackToanBo() throws Exception {
+        UUID dummyRes = UUID.randomUUID();
+        UUID dummyReg = UUID.randomUUID();
+        UUID dummyTicket = UUID.randomUUID();
+        UUID eventId = freeEvent(10);
+        String type = typeId(eventId);
+        jdbc.update("""
+                INSERT INTO reservations (id, user_id, recipient_email, event_id, status, idempotency_key)
+                VALUES (?, ?, ?, ?, 'CONFIRMED', 'dummy-exhaust')""",
+                dummyRes, UUID.fromString(USER_ID), "dummy@test.local", eventId);
+        jdbc.update("INSERT INTO registrations (id, reservation_id, user_id, status) VALUES (?, ?, ?, 'CONFIRMED')",
+                dummyReg, dummyRes, UUID.fromString(USER_ID));
+        jdbc.update("INSERT INTO tickets (id, registration_id, ticket_type_id, code) VALUES (?, ?, ?, 'LUMA-7777-7777')",
+                dummyTicket, dummyReg, UUID.fromString(type));
+
+        // Máy phát code kẹt cứng: 6 lần gọi ra đúng một code đã tồn tại → hết lượt ở attempt 5.
+        when(codes.generate()).thenReturn("LUMA-7777-7777");
+
+        reserve(eventId, "free-exhaust", 1)
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR"));
+
+        // Không được sót dòng nào: đây là lỗi tự gây, không phải vé đã bán.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reservations WHERE idempotency_key = 'free-exhaust'",
+                Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT sold FROM inventory WHERE ticket_type_id = ?",
+                Integer.class, UUID.fromString(type))).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tickets WHERE code = 'LUMA-7777-7777'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE event_type = 'ReservationCreated' "
+                + "AND aggregate_id IN (SELECT id FROM reservations WHERE event_id = ?)",
+                Integer.class, eventId)).isZero();
+        TestData.deleteDummyChain(jdbc, dummyRes, dummyReg, dummyTicket);
+    }
 }

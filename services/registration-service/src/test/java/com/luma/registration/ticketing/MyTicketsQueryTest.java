@@ -137,4 +137,23 @@ class MyTicketsQueryTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
     }
+
+    /**
+     * V4 — PostgreSQL không tự index cột FK, nên hai đường đọc nóng này sẽ tuần toàn bảng nếu thiếu:
+     * `registrations.user_id` cho chính endpoint này và `reservations.event_id` cho bảng vé công khai
+     * + nhánh EventCancelled nhả chỗ. Assert cả tên bảng và cột trong indexdef để migration giả không trượt.
+     */
+    @Test
+    void duongDocNongCoIndexTrongSchema() {
+        assertIndex("idx_registrations_user", "registrations", "(user_id)");
+        assertIndex("idx_reservations_event", "reservations", "(event_id)");
+    }
+
+    private void assertIndex(String name, String table, String columns) {
+        List<String> definition = jdbc.query(
+                "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ? AND tablename = ?",
+                (rs, n) -> rs.getString(1), name, table);
+        assertThat(definition).as(name + " trên " + table).hasSize(1);
+        assertThat(definition.getFirst()).contains(columns);
+    }
 }
