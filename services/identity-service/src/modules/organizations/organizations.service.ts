@@ -240,7 +240,7 @@ export class OrganizationsService {
         occurred_at: this.now(),
         aggregate_type,
         aggregate_id,
-        producer: "identity-service",
+        producer: "identity",
         payload,
       },
     });

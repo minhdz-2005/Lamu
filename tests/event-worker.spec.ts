@@ -12,7 +12,7 @@ const envelope = {
   occurred_at: "2026-11-23T00:00:00.000000Z",
   aggregate_type: "event",
   aggregate_id: "50000000-0000-4000-8000-000000000001",
-  producer: "event-service",
+  producer: "event",
   payload: {
     event_id: "50000000-0000-4000-8000-000000000001",
     organization_id: "30000000-0000-4000-8000-000000000001",

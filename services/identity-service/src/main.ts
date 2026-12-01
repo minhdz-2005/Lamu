@@ -13,9 +13,11 @@ async function main() {
   );
   await app.listen(config.port, "0.0.0.0");
 }
-main().catch(() => {
+main().catch((error: unknown) => {
   process.stderr.write(
-    "Identity startup failed; check configuration and dependencies\n",
+    "Identity startup failed: " +
+      (error instanceof Error ? error.message : String(error)) +
+      "\n",
   );
   process.exitCode = 1;
 });

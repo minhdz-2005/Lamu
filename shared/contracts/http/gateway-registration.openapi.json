@@ -12,7 +12,7 @@
         "operationId": "createReservation",
         "tags": ["Registration"],
         "summary": "Giữ chỗ (khóa inventory, tăng reserved); vé miễn phí confirm + phát vé ngay",
-        "description": "Upstream: registration-service POST /events/{eventId}/reservations. Free ticket -> {registration_id, tickets[]}; paid -> {reservation_id, status: HELD, expires_at, total_amount, currency}. 400 thiếu Idempotency-Key hoặc X-User-Email, 409 SOLD_OUT / SALES_CLOSED, 404.",
+        "description": "Upstream: registration-service POST /events/{eventId}/reservations. Free ticket -> {reservation_id, registration_id, tickets[]}; paid -> {reservation_id, status: HELD, expires_at, total_amount, currency}. 400 thiếu Idempotency-Key hoặc X-User-Email, 409 SOLD_OUT / SALES_CLOSED, 404.",
         "parameters": [
           { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
           { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
@@ -239,7 +239,7 @@
       },
       "ReservationResult": {
         "type": "object",
-        "description": "Free: {registration_id, tickets[]}; paid: {reservation_id, status: HELD, expires_at, total_amount, currency}. Fields normative in catalog §5.",
+        "description": "Free: {reservation_id, registration_id, tickets[]}; paid: {reservation_id, status: HELD, expires_at, total_amount, currency}. reservation_id is the id to call GET/DELETE /reservations/{id} with. Fields normative in catalog §5.",
         "additionalProperties": true
       },
       "ReservationStatus": {

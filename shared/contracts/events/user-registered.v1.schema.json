@@ -37,7 +37,7 @@
       "format": "uuid"
     },
     "producer": {
-      "const": "identity-service"
+      "const": "identity"
     },
     "payload": {
       "type": "object",

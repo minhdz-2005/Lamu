@@ -39,7 +39,7 @@
       "description": "Equals payload.event_id."
     },
     "producer": {
-      "const": "event-service"
+      "const": "event"
     },
     "payload": {
       "type": "object",
