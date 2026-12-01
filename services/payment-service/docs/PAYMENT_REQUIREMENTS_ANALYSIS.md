@@ -1,8 +1,8 @@
 # Phân tích yêu cầu Payment và đối chiếu nguồn
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật 2026-11-30. Chỉ cập nhật tài liệu theo chấp thuận của người dùng; chưa triển khai code/schema/migration. DEC-01..DEC-11 là ACCEPTED theo ADR-0009; DEC-12..DEC-21 đã ACCEPTED theo ADR-0010. Người dùng đã phê duyệt rõ các quyết định này; implementation vẫn chưa được cho phép.
 
@@ -29,7 +29,7 @@ Excel gồm Tổng quan, Backlog, Epics, Sprint, Tests, Decisions, Dependencies,
 
 ## Nguồn và authority
 
-Accepted ADR0001/0007/0008/0009 cùng canonical BR, HTTP/event artifacts phải được reconcile rõ với input; không im lặng bỏ một nguồn khi conflict. ADR-0009:3 ghi Chấp nhận, ngày2026-11-27; dòng7..17 chốt DEC-01..11. Banner DRAFT chung của catalog/messaging không phủ nhận acceptance Payment cụ thể ở ADR-0009:18. Input baseline main/d538e33 cũ hơn HEAD033ec12; quyết định Open trong input không phản ánh trạng thái current. Service README là supporting docs, existing implementation là evidence hiện trạng; mock frontend không phải runtime proof. event-context.draft.openapi.json vẫn DRAFT, không dependency Payment theo DEC-06.
+Accepted ADR0001/0007/0008/0009 cùng canonical BR, HTTP/event artifacts phải được reconcile rõ với input; không im lặng bỏ một nguồn khi conflict. ADR-0009:3 ghi Chấp nhận, ngày 2026-11-27; dòng7..17 chốt DEC-01..11. Banner DRAFT chung của catalog/messaging không phủ nhận acceptance Payment cụ thể ở ADR-0009:18. Input baseline main/d538e33 cũ hơn HEAD033ec12; quyết định Open trong input không phản ánh trạng thái current. Service README là supporting docs, existing implementation là evidence hiện trạng; mock frontend không phải runtime proof. event-context.draft.openapi.json vẫn DRAFT, không dependency Payment theo DEC-06.
 
 ## Cross-document validation
 
@@ -120,7 +120,7 @@ Các dòng tài liệu đã được thay đổi trong đợt cập nhật này 
 | F-10 / MEDIUM | Word §6 khác technical schema trước sửa                                                                     | Idempotency, refund reference, reason và types chưa rõ                     | DEC-16 đã chốt column ledger; schema assertions trước migration          | 03           |
 | F-11 / MEDIUM | messaging.md:98..99; Outbox metadata design                                                                 | Causation sau restart và AMQP timestamp mapping chưa rõ                    | DEC-17 ACCEPTED; broker-property assertions                              | 04,07,10     |
 | F-12 / MEDIUM | EventCancelled reason tối đa300 ký tự; failure prefix + VARCHAR300                                          | Message hợp lệ có thể gây DB overflow                                      | DEC-19 ACCEPTED; stable failure code và test đủ300 ký tự                 | 09,15        |
-| F-13 / MEDIUM | Implementation plan trước sửa:17 hạn chế file root                                                          | Không thể wire test configs cần thiết                                      | Cho phép scope có lý do; không hạ80%                                     | 02,19        |
+| F-13 / MEDIUM | Implementation plan trước sửa:17 hạn chế file root                                                          | Không thể wire test configs cần thiết                                      | Cho phép scope có lý do; không hạ 80%                                    | 02,19        |
 | F-14 / MEDIUM | Payment README:28..32 khác canonical API/ADR-0008                                                           | Manual refund, probe và public boundary bị hiểu sai                        | Handoff task ghi docs drift; không sửa file ngoài10docs trong lần này    | 12,16,18,21  |
 | F-15 / MEDIUM | Test plan trước sửa:5..19 thiếu detailed records/evidence                                                   | Chưa execution-ready                                                       | Giữ32cases/aliases; bổ sung33..48 PROPOSED                               | 19,20,21     |
 
@@ -137,3 +137,9 @@ DEC-01..DEC-11 đã ACCEPTED và giải quyết các câu hỏi draft cũ. Chi t
 ## Lịch sử phê duyệt
 
 - 2026-11-30: Người dùng phê duyệt DEC-12..DEC-21 theo khuyến nghị, chọn A cho DEC-15 và chi tiết DEC-16/17; đồng bộ ADR-0010 và ACCEPTED. Không code/migration/contract change hoặc runtime verification.
+
+## Phạm vi nghiệm thu PAY-03 — 2026-12-01
+
+User authorization mở riêng schema/migrations và TDD PostgreSQL test biệt lập. PAY-03 schema/migrations VERIFIED và full mandatory gates PASS; PAY-02 evidence không tự nghiệm thu PAY-03. Scope TC-PAY-33 ở slice này là persisted money boundaries, không API wire parse/scale/exponent; TC-PAY-45 là empty deploy, redeploy/no drift và populated initial-schema hardening; TC-PAY-48 là rollback năm bảng/Prisma transaction, không business consumer protocol.
+
+Money/status/VND/idempotency equality, origin/snapshot immutability và local FK là DB constraints đã có working copy. Cross-row refund SUM, terminal transitions, locking, consumers và wire validation còn dependency PBI sau. Không đổi original PAY/TC IDs, estimates hoặc accepted DEC choices. Không PAY-04, commit/push hoặc full Stage 1 completion. [Test Plan](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).

@@ -1,8 +1,8 @@
 # Kế hoạch triển khai Payment Service
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật: 2026-11-30. Chỉ cập nhật tài liệu, chưa triển khai code. Giữ ID theo Excel/Word. ADR-0009 DEC-01..11 ACCEPTED; DEC-12..21 đã ACCEPTED theo ADR-0010. Approval quyết định đã được ghi nhận; PAY-02 đã được cho phép riêng; chưa mở phạm vi nghiệp vụ.
 
@@ -16,15 +16,15 @@ Chấp thuận thiết kế trước đây không cấp quyền implementation; 
 
 Nguồn: Excel Backlog A2:N26; Word §4. Giữ 25 ID gốc. 21 MUST = 105 SP, 4 STRETCH = 34 SP. SP nguồn chưa phải capacity hoặc giờ; không cam kết thời gian. Sprint nguồn 18/35/28/24 SP là baseline lịch sử.
 
-| Stage                | PBI đóng / SP       | Entry                                                            | Deliverables / Exit và quality gate                                                                         | Blocker                                                                   |
-| -------------------- | ------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| 0 Freeze             | 01 / 5              | Có inputs và snapshot                                            | Mapping đúng; owners review; quyết định cần thiết chốt                                                      | Đã có decision approval; chưa có implementation approval/runtime evidence |
-| 1 Foundation         | 02,03 / 8           | Freeze được duyệt                                                | Workspace/config/probes, DB; Payment nằm trong build/typecheck/discovery/coverage/format                    | Chưa có runtime/schema                                                    |
-| 2 Messaging          | 04,05,06,10,17 / 26 | Foundation và transaction protocol                               | Atomic create/dedupe/outbox/retry; DB/broker tests thật                                                     | Lock/relay/metadata decisions                                             |
-| 3 Core/HTTP          | 07,08,09,11,12 / 19 | Reliable messaging                                               | Durable mock/shared settle/HMAC/query; HTTP/restart/race proof                                              | Không nghiệm thu success trước PAY-14                                     |
-| 4 Refund/reliability | 13,14,15,16 / 23    | Refund/cancel protocol                                           | Remaining/late/cancel/RBAC; concurrent/security proof                                                       | Identity thật cho acceptance                                              |
-| 5 Integration        | 18,19 / 13          | Core invariants đạt; providers ready                             | Containers/internal-only ports; real DB/broker integration và fault/recovery suites; đóng PAY-18 rồi PAY-19 | Harness/runtime chưa có; chưa gọi actual saga E2E PASS                    |
-| 6 Release            | 20,21 / 11          | PAY-19 evidence hoàn tất; Event/Registration/Identity thật ready | Actual saga E2E, final regression, runbook/demo/review/rollback                                             | Không dùng mock thay evidence thật                                        |
+| Stage                | PBI đóng / SP       | Entry                                                            | Deliverables / Exit và quality gate                                                                         | Blocker                                                                           |
+| -------------------- | ------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 0 Freeze             | 01 / 5              | Có inputs và snapshot                                            | Mapping đúng; owners review; quyết định cần thiết chốt                                                      | Đã có decision approval; chưa có implementation approval/runtime evidence         |
+| 1 Foundation         | 02,03 / 8           | Freeze được duyệt                                                | Workspace/config/probes, DB; Payment nằm trong build/typecheck/discovery/coverage/format                    | RESOLVED: PAY-02 + PAY-03 technical foundation VERIFIED; required exit gates PASS |
+| 2 Messaging          | 04,05,06,10,17 / 26 | Foundation và transaction protocol                               | Atomic create/dedupe/outbox/retry; DB/broker tests thật                                                     | Lock/relay/metadata decisions                                                     |
+| 3 Core/HTTP          | 07,08,09,11,12 / 19 | Reliable messaging                                               | Durable mock/shared settle/HMAC/query; HTTP/restart/race proof                                              | Không nghiệm thu success trước PAY-14                                             |
+| 4 Refund/reliability | 13,14,15,16 / 23    | Refund/cancel protocol                                           | Remaining/late/cancel/RBAC; concurrent/security proof                                                       | Identity thật cho acceptance                                                      |
+| 5 Integration        | 18,19 / 13          | Core invariants đạt; providers ready                             | Containers/internal-only ports; real DB/broker integration và fault/recovery suites; đóng PAY-18 rồi PAY-19 | Harness/runtime chưa có; chưa gọi actual saga E2E PASS                            |
+| 6 Release            | 20,21 / 11          | PAY-19 evidence hoàn tất; Event/Registration/Identity thật ready | Actual saga E2E, final regression, runbook/demo/review/rollback                                             | Không dùng mock thay evidence thật                                                |
 
 Tổng 105 SP, không cộng trùng PBI xuyên stage. PAY-17 làm cùng PAY-05/10, PAY-18 logging/config từ foundation, PAY-19 tests xuyên suốt. PAY-13 primitive/PAY-14 late branch trước success acceptance. PAY-15 shared locking guard trước checkout an toàn. Không release Stage3 như sản phẩm an toàn trước Stage4.
 
@@ -111,6 +111,30 @@ PAY-18.3 hoàn tất trước PAY-19.3; PAY-19 (unit/integration/fault evidence)
 
 - 2026-11-30: Người dùng phê duyệt DEC-12..DEC-21 theo khuyến nghị, chọn A cho DEC-15 và chi tiết DEC-16/17; đồng bộ ADR-0010 và ACCEPTED. Không code/migration/contract change hoặc runtime verification.
 
-## Tiến độ PAY-02
+## Tiến độ PAY-02 — snapshot nghiệm thu 2026-11-30
 
 PAY-02.1 RED: config/HTTP/readiness imports chưa có, tests fail trước implementation. PAY-02.2 GREEN: workspace/config/probes/shared HTTP reuse/lockfile/gates. PAY-02.3: scoped Payment 46 tests PASS, coverage >=80%, built startup và bounded stalled TCP cleanup verified; typecheck/contracts/format PASS. Lần full npm test trước FAIL khi thiếu test database được giữ trong lịch sử. Real PostgreSQL/RabbitMQ healthy, outage/recovery, credential-negative và cleanup hiện PASS; full regression trên disposable Identity DB PASS 36 suites / 226 tests, 0 fail; mandatory CONSTRAINTS gates PASS, dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline. PAY-02 foundation VERIFIED; không đánh dấu toàn Stage 1 Done. Không tiếp tục PAY-03/business hoặc commit/push.
+
+## Lịch sử: tiến độ PAY-03 trước final gates — 2026-12-01
+
+Người dùng đã cho phép riêng PAY-03 schema/migrations theo TDD trên PostgreSQL biệt lập; chưa PAY-04, commit hoặc push. PAY-03.1 RED đã quan sát khi module/migration chưa tồn tại. PAY-03.2 working copy có Prisma 7.10.1 schema năm models, config, generated client theo convention và createPaymentDatabase factory, cùng migrations 202612010001_payment_core và 202612010002_payment_constraints. PAY-03.3 đang verification: prior DB run có 13/15 tests PASS, hai failures còn lại là schema-diff normalization; đã sửa raw predicate khớp PostgreSQL canonical casts và đang chạy lại. Tổng focused suite dự kiến 61 tests, chưa ghi 61 PASS khi chưa có kết quả.
+
+Không bỏ schema-diff gate hoặc giảm assertions. Metadata test đọc pg_index cho unique indexes thay vì coi CREATE UNIQUE INDEX là pg_constraint; origin immutability update kỳ vọng 23514 từ trigger, còn NOT NULL được kiểm riêng qua pg_attribute. Root test:m1 sẽ bao gồm hai specs DB mới trên các sub-databases riêng thuộc cùng test server, không ghi schema Identity. Các gate cuối và independent review vẫn phải có evidence.
+
+TC-PAY-33 chỉ persistence bounds; wire scale/exponent validation chưa làm. TC-PAY-45 kiểm empty deploy, redeploy, populated initial-schema hardening và actual migrate diff. TC-PAY-48 chỉ real SQL rollback trên cả năm bảng và Prisma transaction; chưa chứng minh consumer/domain atomicity. Cross-row successful refund SUM, terminal transitions, repository và consumers thuộc PAY-05+ theo dependency plan.
+
+### Lịch sử: verification PAY-03 trước rerun cuối — 2026-12-01
+
+Focused DB/foundation đã có run 62 PASS; first full root run có1 cleanup failure, không schema assertion failure. Helper đã đổi FORCE drop sang chờ actual backend disconnect rồi normal DROP, giới hạn owned DB tạo thành công; focused/full rerun PENDING. Contracts/typecheck/format và frontend checks hiện PASS. Stage 1 chỉ PAY-02/PAY-03 (8 SP): runtime/schema blocker đã resolved ở working copy nhưng exit gates chưa hoàn tất; PAY-04 thuộc Stage 2, không mở phạm vi từ slice này. [Evidence](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).
+
+Snapshot Stage 1 trước rerun cuối: PAY-03 schema focused PASS 62 tests sau cleanup fix, compiled CJS/real PostgreSQL smoke PASS; new Payment DB/upgrade/cleanup root suites PASS. Full root còn 1 browser recovery-flow failure ngoài Payment đang chẩn đoán, chưa closing mandatory exit gates. Không gọi toàn Stage 1 all-gates VERIFIED hoặc mở PAY-04. [Latest evidence](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).
+
+## Nghiệm thu Stage 1 technical foundation — 2026-12-01
+
+PAY-02 + PAY-03 (8 SP) đạt technical foundation exit gates: owned schema/migrations, workspace/config/probes, build/typecheck/discovery/coverage/format và final full root regression PASS. Final root:38 suites / 242 tests PASS,0 fail; existing optional provider skips1 suite / 3 tests giữ baseline. PAY-03 focused 62 và DB-only strict16 tests PASS, compiled CJS factory + real PostgreSQL smoke PASS, schema diff và readiness PASS. Stage 1 runtime/schema blocker RESOLVED.
+
+Đây là nghiệm thu technical foundation, không release Payment business flows. PAY-04 thuộc Stage 2 và NOT STARTED; settlement/refund/consumers/repository protocol chưa triển khai. Audit4 HIGH inherited vẫn unresolved và báo riêng. Không commit/push, HEAD 41e6d26. [Final evidence](PAYMENT_TEST_PLAN.md#nghiệm-thu-cuối-pay-03-và-stage-1-technical-foundation--2026-12-01).
+
+## Pre-push checkpoint sau security patch — 2026-12-01
+
+Commit/push PAY-03 đã được user cho phép. Security precheck phát hiện cross-spawn CRITICAL inherited trong7.0.6; lockfile-only semver update7.1.2 và benign Windows RED→GREEN probe đã hoàn tất. Current audit 3 HIGH/ 0 CRITICAL effect/Prisma, không force downgrade/override/suppress. Snapshot trước commit/push: actual pre-push hook phải PASS full tests/build trước remote update; operational outcome báo trong chat. Stage 1 PAY-03 scoped verification giữ nguyên, không được dùng để bypass hook. PAY-04 không mở phạm vi. [Security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01).

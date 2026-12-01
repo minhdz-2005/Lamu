@@ -1,10 +1,22 @@
 # Payment Service
 
-## PAY-02 foundation hiện tại
+## Stage 1 hiện tại — 2026-12-01
 
-**VERIFIED foundation; mandatory CONSTRAINTS gates PASS.** Full root regression: 36 suites / 226 tests PASS, 0 fail; baseline optional provider skips còn 1 suite / 3 tests. Real dependency readiness/outage/recovery PASS. Audit bổ sung vẫn FAIL 4 HIGH kế thừa effect/Prisma; [evidence và giới hạn](docs/PAYMENT_TEST_PLAN.md#kết-quả-nghiệm-thu-cuối-pay-02-foundation--2026-11-30). Không suy thành toàn Stage 1 Done hoặc cho phép PAY-03.
+**PAY-03 schema/migrations IMPLEMENTED / VERIFIED.** Stage 1 technical foundation có evidence gates PASS; user đã cho phép commit/push. Snapshot trước commit/push sau lockfile-only cross-spawn 7.1.2 security patch: actual pre-push hook chặn remote nếu full tests/build chưa PASS; kết quả vận hành cuối được báo trong chat. Current audit còn 3 HIGH / 0 CRITICAL effect/Prisma inherited; không security-clean claim. PAY-04 Stage 2 NOT STARTED. [Pre-commit security evidence](docs/PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01).
 
-Đã có NestJS HTTP bootstrap, validated config, `/healthz` liveness và `/readyz` kiểm PostgreSQL + RabbitMQ. Chưa có business endpoints, schema/migration, consumer/topology, mock settlement hoặc refund. Phần nghiệp vụ bên dưới mô tả target, chưa triển khai.
+```powershell
+npm run test:payment:db
+```
+
+Command tự tạo PostgreSQL 16 tmpfs riêng, credentials chỉ trong memory, validate/build, chạy DB/migration + foundation suites và cleanup; không đọc .env, không cần RabbitMQ hoặc migrate DB demo. Populated upgrade test harden chính initial schema đã có đủ columns, không giả định legacy backfill.
+
+Hardening từ chối invalid financial rows và rollback schema, nhưng Prisma failed migration history vẫn cần reviewed repair/resolve workflow trước deploy retry. Không tự sửa/reset/backfill dữ liệu hoặc mutate migration history.
+
+## PAY-02 — evidence foundation 2026-11-30
+
+**VERIFIED foundation; mandatory CONSTRAINTS gates PASS.** Full root regression: 36 suites / 226 tests PASS, 0 fail; baseline optional provider skips còn 1 suite / 3 tests. Real dependency readiness/outage/recovery PASS. Audit bổ sung vẫn FAIL 4 HIGH kế thừa effect/Prisma; [evidence và giới hạn](docs/PAYMENT_TEST_PLAN.md#kết-quả-nghiệm-thu-cuối-pay-02-foundation--2026-11-30). Đây là evidence PAY-02 trước khi mở riêng PAY-03; không suy thành toàn Stage 1 Done.
+
+Đã có NestJS HTTP bootstrap, validated config, `/healthz` liveness và `/readyz` kiểm PostgreSQL + RabbitMQ. PAY-03 schema/migrations hiện IMPLEMENTED và focused verified; business endpoints, consumer/topology, mock settlement hoặc refund chưa có. Phần nghiệp vụ bên dưới mô tả target, chưa triển khai.
 
 Từ repository root:
 
@@ -41,7 +53,7 @@ Trước start, cung cấp environment riêng cho Payment; không dùng nhầm I
 | PAYMENT_MOCK_DELAY_SECONDS           | Default5; positive integer, nhỏ hơn TTL                                       |
 | RESERVATION_HOLD_TTL_SECONDS         | Default120; positive integer                                                  |
 
-Readiness chỉ SELECT1 qua pg và handshake/close AMQP, không domain writes/assert queue/exchange. Shared runtime setup cung cấp request ID, Helmet, rate limiting, validation/error filter và shutdown hooks. Unit/HTTP/transport-failure/built-startup tests PASS; healthy real DB+broker integration và full regression vẫn cần test infrastructure. Xem [evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-02--2026-11-30).
+Readiness chỉ SELECT1 qua pg và handshake/close AMQP, không domain writes/assert queue/exchange. Shared runtime setup cung cấp request ID, Helmet, rate limiting, validation/error filter và shutdown hooks. Unit/HTTP/transport-failure/built-startup tests PASS; healthy real DB+broker và full regression PAY-02 đã có evidence; thay đổi PAY-03 vẫn cần các gate cuối riêng. Xem [evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-02--2026-11-30).
 
 Một câu: ghi nhận **một lượt giữ chỗ có phí đã trả hay chưa**, và hoàn tiền khi sự kiện bị hủy. Database: `payment_db`.
 

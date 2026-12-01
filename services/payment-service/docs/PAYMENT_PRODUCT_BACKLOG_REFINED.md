@@ -1,8 +1,8 @@
 # Product Backlog Payment — giữ định danh theo Excel/Word
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật 2026-11-30. Chỉ cập nhật tài liệu theo chấp thuận của người dùng; chưa triển khai code/schema/migration. DEC-01..DEC-11 là ACCEPTED theo ADR-0009; DEC-12..DEC-21 đã ACCEPTED theo ADR-0010. Người dùng đã phê duyệt rõ các quyết định này; implementation vẫn chưa được cho phép.
 
@@ -62,7 +62,7 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Related Files                  | package.json; tsconfig.json; src/main.ts; src/app.ts; src/config.ts; src/api/health.controller.ts; root workspace/test configs                                                                   |
 | Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                                              |
 | Test Cases                     | 45,46                                                                                                                                                                                            |
-| Current Status                 | VERIFIED foundation; mandatory CONSTRAINTS gates PASS; real DB/broker và full regression PASS; audit bổ sung FAIL 4 HIGH kế thừa                                                                 |
+| Current Status                 | VERIFIED foundation; mandatory CONSTRAINTS gates PASS; real DB/broker và full regression PASS; audit hiện3 HIGH/ 0 CRITICAL; pre-push recheck PENDING                                            |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                                      |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                                                 |
 
@@ -85,7 +85,7 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Related Files                  | prisma.config.ts; prisma/schema.prisma; prisma/migrations; src/infrastructure/database.ts; src/infrastructure/payment.repository.ts                                                                                  |
 | Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                                                                    |
 | Test Cases                     | 33,45,48                                                                                                                                                                                                             |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                                                                                                                                 |
+| Current Status                 | IMPLEMENTED / VERIFIED schema/migrations; required Stage 1 technical exit gates PASS; PAY-04 NOT STARTED                                                                                                             |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                                                          |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                                                                     |
 

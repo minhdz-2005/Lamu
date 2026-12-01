@@ -1,8 +1,8 @@
 # Payment Service — Phân tích repository
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Ngày khảo sát: 2026-11-30. Scope: analysis/documentation, chưa implementation.
 
@@ -40,7 +40,7 @@ Branch `feature/payment`, HEAD `033ec12b964ab3e92e84844e4cf0466eec362727`; input
 | Infrastructure                  | IMPLEMENTED CONFIGURATION               | Compose có 5 PostgreSQL/Rabbit/Identity/Gateway; process/bindings thật UNVERIFIED                            |
 | tests/scripts                   | IMPLEMENTED baseline                    | Chưa Payment business harness                                                                                |
 
-Stack: Node>=24.11<25; npm khai báo11.17.0; Nest11.2.10; TS5.9.3; Prisma7.10.1; Jest30.5.2; Ajv8.20.0; Postgres16; Rabbit Compose4.4.0. Giữ CommonJS/Node16/decorator metadata. Không copy Nest12 API hoặc đổi package manager từ skill.
+Stack: Node>=24.11<25; npm khai báo11.17.0; Nest11.2.10; TS5.9.3; Prisma 7.10.1; Jest30.5.2; Ajv8.20.0; Postgres16; Rabbit Compose4.4.0. Giữ CommonJS/Node16/decorator metadata. Không copy Nest12 API hoặc đổi package manager từ skill.
 
 Root package.json:6–10,16–25 chỉ workspace/build/format Gateway/Identity/Runtime. jest.config.cjs:2,14–22 chỉ root tests và coverage ba workspace; tsconfig.tests.json:7–12 chưa Payment. Root green không nghiệm thu Payment. Không thấy .github trong checkout; CI ngoài repo UNVERIFIED. payment-db chỉ backend:5432, không host port map. Không đọc .env hoặc truy cập DB.
 
@@ -83,3 +83,15 @@ Snapshot blockers trước PAY-02: runtime Payment/harness chưa có; Event/Regi
 ## Hiện trạng PAY-02
 
 Payment đã có manifest @lamu/payment, tsconfig, config/app/main, health controller và readiness adapter (pg SELECT1, AMQP handshake; không schema/topology). Root workspaces/build/types/coverage/format đã include Payment, test discovery giữ root tests. setupHttp shared chỉ thu hẹp type xuống rateLimit/authRateLimit, không đổi Identity/Gateway behavior. Lockfile cập nhật offline bằng packages đã có; không nâng version. Health/startup/schema độc lập: không tạo bảng/Prisma hoặc payment business endpoint. Real PostgreSQL/RabbitMQ readiness, outage/recovery và sanitized credential failures đã PASS qua harness biệt lập; full regression trên disposable Identity DB PASS 36 suites / 226 tests, 0 fail; mandatory CONSTRAINTS gates PASS, dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; xem Test Plan.
+
+## Hiện trạng PAY-03 — 2026-12-01
+
+PAY-03 schema/migrations đã IMPLEMENTED / VERIFIED; focused DB và final full-root quality gates PASS. Checkout có owned Prisma config/schema, hai migrations core/hardening, generated client build step và createPaymentDatabase factory. @prisma/client, @prisma/adapter-pg, prisma cùng pin 7.10.1 đã tồn tại trong repository; không nâng version. Thêm root test specs payment-database.spec.ts và payment-migrations.spec.ts, shared fixture helper và npm run test:payment:db. Runner sở hữu PostgreSQL tmpfs, synthetic credentials trong memory, loopback/test-db-name guards và cleanup; không đọc .env hoặc migrate database demo.
+
+DB helpers tạo UUID sub-databases trên test server sở hữu để root test:m1 chạy cùng các integration suites mà không ghi schema Identity. 61 focused tests đang cần kết quả cuối, prior 13/15 DB tests PASS và schema-diff representation đang rerun. PAY-04 topology/consumer/repository nghiệp vụ chưa triển khai. [Evidence](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).
+
+Snapshot verification trước rerun cuối: run 62 focused tests PASS trước helper cleanup update; first full root có1 cleanup race57P01, helper đã sửa bounded backend-disconnect wait + normal DROP, rerun PENDING. Root format đã include Payment prisma.config.ts. Payment nay có Prisma ownership; security risk hiện hành xem TestPlan, không dùng snapshot PAY-02 Prisma-free.
+
+PAY-03 final status: schema/migrations IMPLEMENTED / VERIFIED; Stage 1 technical foundation PAY-02 + PAY-03 exit gates PASS. Full root mới nhất38 suites / 242 tests PASS,0 fail;1 provider suite / 3 provider tests skip theo baseline. Generated-client compiled CJS smoke, actual DB/schema diff/upgrade/rollback, readiness, contracts/typecheck/format/frontend gates PASS. Temporary browser diagnostic instrumentation đã restore; frontend/Identity/Gateway/contracts và inputs Excel/Word không đổi trong PAY-03. Audit4 HIGH effect/Prisma vẫn inherited risk, không version change hoặc suppression; không PAY-04/commit/push.
+
+Pre-commit snapshot mới: cross-spawn resolution7.0.6 baseline/working copy đã được semver-compatible update riêng sang 7.1.2 sau fresh registry audit; chỉ một package resolution thay đổi, Prisma/argon2 pins không đổi. Current audit 3 HIGH/ 0 CRITICAL; previous4 HIGH và9-findings snapshots là lịch sử. User đã cho phép commit/push; snapshot này trước actual pre-push hook bắt buộc PASS, final hook/push outcome báo trong chat.
