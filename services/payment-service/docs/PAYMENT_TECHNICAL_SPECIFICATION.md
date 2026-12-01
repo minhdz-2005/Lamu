@@ -1,10 +1,10 @@
 # Đặc tả kỹ thuật Payment Service
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
-Cập nhật 2026-11-30. Trạng thái: SPECIFICATION ONLY, đã có PAY-02 HTTP foundation; chưa có business runtime/Prisma migration. Tài liệu này không sửa canonical contracts. DEC-01..DEC-11 là ACCEPTED; DEC-12..DEC-21 đã ACCEPTED theo phê duyệt trực tiếp của người dùng ngày 2026-11-30 tại [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md), xem [decision register](PAYMENT_DECISION_REGISTER.md). Implementation chỉ được cho phép cho PAY-02 foundation.
+Snapshot trước PAY-03 (lịch sử): Cập nhật 2026-11-30. Trạng thái: SPECIFICATION ONLY, đã có PAY-02 HTTP foundation; chưa có business runtime/Prisma migration. Tài liệu này không sửa canonical contracts. DEC-01..DEC-11 là ACCEPTED; DEC-12..DEC-21 đã ACCEPTED theo phê duyệt trực tiếp của người dùng ngày 2026-11-30 tại [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md), xem [decision register](PAYMENT_DECISION_REGISTER.md). Implementation chỉ được cho phép cho PAY-02 foundation.
 
 ## 1. Authority và invariants
 
@@ -30,7 +30,7 @@ Không thêm Payment EXPIRED/REFUNDED/CANCELLED. Refund không đổi payment SU
 
 ## 2. Database ownership và column ledger
 
-PostgreSQL16, Prisma7, payment_db riêng. Năm bảng logical: bốn bảng input + cancelled_events theo accepted DEC-03. Các kiểu/constraints chi tiết dưới đây là thiết kế để review trước migration, không phải schema đã áp. Ký hiệu B=baseline architecture/Word, A=accepted ADR extension, P=local implementation detail chưa được chốt nếu không được DEC-16/17 nêu rõ. A16/A17=chi tiết đã ACCEPTED tại ADR-0010. Không suy mọi cột P đã approved vì DEC-16/17 được chấp nhận.
+PostgreSQL 16, Prisma7, payment_db riêng. Năm bảng logical: bốn bảng input + cancelled_events theo accepted DEC-03. Ledger giữ nguồn thiết kế ban đầu; PAY-03 working-copy schema/migrations hiện đã có, verification scoped schema PASS theo implementation ledger và final evidence bên dưới. Ký hiệu B=baseline architecture/Word, A=accepted ADR extension, P=local implementation detail chưa được chốt nếu không được DEC-16/17 nêu rõ. A16/A17=chi tiết đã ACCEPTED tại ADR-0010. Không suy mọi cột P đã approved vì DEC-16/17 được chấp nhận.
 
 ### 2.1 payments
 
@@ -206,3 +206,29 @@ Không release success hoàn chỉnh trước PAY-14; không coi expiry guard t�
 - 2026-11-30: Đồng bộ ID gốc và accepted ADR; bổ sung column ledger, canonical6API/5events, transaction/recovery scenarios; đánh dấu toàn bộ quyết định mới PROPOSED, chưa thay contracts/schema/runtime.
 
 - 2026-11-30: Người dùng phê duyệt DEC-12..DEC-21 (ADR-0010), chọn A cho DEC-15; giữ explicit idempotency_key/refund provider reference, optional HTTP reason với server default, correlation TEXT, updated_at mỗi mutation; thêm durable origin_message_id và full immutable Outbox envelope theo DEC-17. Chưa tạo source/schema/migration hoặc đổi HTTP/event contracts.
+
+## PAY-03 implementation ledger — 2026-12-01
+
+Working copy đã hiện thực Prisma 7.10.1 và SQL; focused schema và full mandatory gates PASS; xem nghiệm thu cuối trong TestPlan. Column ledger phía trên giữ ký hiệu nguồn B/A/P để truy vết; các local details liệt kê dưới đây đã được review cho implementation này, không đổi DEC IDs hoặc biến thành ADR mới.
+
+| Phần                     | DDL hiện có / phạm vi                                                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owned models             | Payment, Refund, ProcessedMessage, OutboxEvent, CancelledEvent; không share Prisma schema/model với service khác                                                                                     |
+| Money                    | payments/refunds NUMERIC(12,2), CHECK amount >0 và <=9999999999.99; PostgreSQL NaN bị reject qua upper-bound CHECK; currency VND                                                                     |
+| Identity/status          | reservation_id UNIQUE, idempotency_key UNIQUE và CHECK bằng reservation_id; Payment PENDING/SUCCEEDED/FAILED, Refund SUCCEEDED/FAILED; external UUID references không local FK                       |
+| Local relation           | refunds.payment_id → payments.id, ON DELETE RESTRICT / ON UPDATE NO ACTION; không cross-service FK                                                                                                   |
+| Durable identity         | origin_message_id UUID NOT NULL, UPDATE bất biến bằng trigger; outbox BIGSERIAL id, unique event_id, JSONB object payload; snapshot fields bất biến, published_at được đổi                           |
+| Audit/defaults           | payments/refunds UUID default gen_random_uuid(); VND default; payments.updated_at ORM @updatedAt và raw SQL trigger clock_timestamp(); refund currency/actor UUID, tombstone org/created_at được giữ |
+| Reviewed lengths         | provider_reference128 nullable ở payment/refund; failure_reason 300; refund reason300; cancelled_reason300; event_type 64; aggregate_type 32; correlation_id TEXT                                    |
+| Omitted optional details | Không thêm provider, processed consumer_name hoặc outbox routing_key; topology/consumer metadata chưa triển khai                                                                                     |
+| Lookup/index             | payment event/status, refund payment/status; payments_pending_due_idx(settlement_due_at,id) chỉ PENDING; outbox_unpublished_idx(id) chỉ published_at IS NULL                                         |
+
+Prisma pin 7.10.1 bật partialIndexes preview để schema biểu diễn đúng hai SQL partial indexes. Due predicate dùng raw PostgreSQL-normalized form ((status)::text = 'PENDING'::text), unpublished predicate dùng nullable object form. Đây là sửa schema representation để actual migrate diff so sánh đúng, không bỏ gate. [Prisma ORM v7 indexes](https://www.prisma.io/docs/orm/v7/prisma-schema/data-model/indexes#configuring-partial-indexes-with-where) mô tả preview flag, raw predicates và normalized casts khi introspect.
+
+Migrations: 202612010001_payment_core tạo đủ final columns ngay từ đầu, gồm origin_message_id; 202612010002_payment_constraints cài CHECK/trigger. Populated fixture áp SQL core, resolve migration core đã applied, rồi chạy CLI deploy hardening và diff; không tuyên bố migrate từ một legacy schema thiếu origin, không backfill dữ liệu giả. Nếu fixture có amount 0, hardening fail và rollback, giữ dữ liệu để sửa minh bạch.
+
+Persistence DECIMAL không chứng minh wire validation scale/exponent: raw PostgreSQL NUMERIC có thể round scale. Cross-row SUM(refunds), payment/refund currency matching, terminal transitions và consumer transaction protocol vẫn cần application locking/validation ở các PBI sau. Không coi ordinary CHECK là cross-row consistency proof.
+
+### Hardening failure: schema rollback và migration history
+
+Test đã siết failed hardening phải có Prisma history finished_at NULL, giữ financial snapshots và không để lại CHECK cài trước failed statement. PostgreSQL transactional rollback không tự xóa Prisma failed-migration history. Hardening từ chối dữ liệu sai; vận hành cần reviewed data repair/resolve workflow trước retry, không tự reset/backfill hoặc mutate history. Baseline resolve trong upgrade fixture chỉ ghi nhận initial core schema test đã áp, không phải automatic recovery policy.

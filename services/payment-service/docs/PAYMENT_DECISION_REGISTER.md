@@ -1,8 +1,8 @@
 # Sổ quyết định Payment — các quyết định đã chấp nhận
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật 2026-11-30. Chỉ sửa tài liệu; chưa triển khai code, schema hoặc migration. DEC-01..DEC-11 là ACCEPTED theo ADR-0009; DEC-12..DEC-21 là ACCEPTED theo [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md), được người dùng phê duyệt ngày 2026-11-30; chưa triển khai code.
 
@@ -198,3 +198,9 @@ DEC-06 thay thế định hướng resolver Open trong input: Payment dùng orga
 ## Lịch sử phê duyệt
 
 - 2026-11-30: Ban đầu DEC-12..21 được ghi PROPOSED; sau khi trình bày từng phương án, người dùng phê duyệt recommendations, DEC-15 A và các lựa chọn DEC-16/17. Chuyển 10 decision sang ACCEPTED, ghi ADR-0010. Chưa code/migration/runtime verification.
+
+## PAY-03 execution mapping — 2026-12-01
+
+Người dùng đã cho phép riêng PAY-03 schema/migrations; scoped schema VERIFIED và final full mandatory gates PASS. Không đổi ACCEPTED DEC-12..21 hoặc thêm decision ID. DEC-16/17 được map vào origin NOT NULL/immutability, field ledger và durable Outbox snapshot; DEC-03 có cancelled_events. Chưa coi schema có sẵn là hoàn thành causation/restart/publisher/consumer runtime protocol.
+
+Local DDL choices đã review: UUID DB defaults, VND default, refund currency/actor UUID, tombstone org/created_at, provider_reference128/failure_reason 300/event_type 64/aggregate_type 32; bỏ optional provider/consumer_name/routing_key. Prisma 7.10.1 partialIndexes preview và normalized raw predicate là toolchain representation để giữ actual diff gate. Các facts này được append execution notes tại [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md); không tự nâng local detail thành accepted architectural decision mới. [Evidence](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).

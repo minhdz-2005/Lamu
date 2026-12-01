@@ -1,8 +1,8 @@
 # Payment Service — Engineering Standards
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Ngày: 2026-11-30. Chỉ cập nhật tài liệu. [AGENTS](../../../AGENTS.md), [CONSTRAINTS](../../../CONSTRAINTS.md) và accepted ADRs là baseline. Người dùng đã phê duyệt DEC-12..DEC-21; chỉ cập nhật tài liệu/ADR, chưa code.
 
@@ -124,3 +124,9 @@ Không tìm thấy improve-codebase-architecture, anti-slop, anti-slop-code, ai-
 ## Lịch sử phê duyệt
 
 - 2026-11-30: Người dùng phê duyệt DEC-12..DEC-21 theo khuyến nghị, chọn A cho DEC-15 và chi tiết DEC-16/17; đồng bộ ADR-0010 và ACCEPTED. Không code/migration/contract change hoặc runtime verification.
+
+## Áp dụng PAY-03 — 2026-12-01
+
+TDD RED khi module/migration chưa có đã được theo sau bằng focused GREEN 62 tests và final full-root regression PASS. Chạy npm run test:payment:db trên Docker PostgreSQL disposable; không dùng production/demo DATABASE_URL hoặc reset Identity schema. Root test:m1 cần discover cả hai specs DB mới; fixture tạo sub-databases UUID riêng và kiểm host/test name trước thao tác. Không thêm skip, suppression hoặc hạ 80% coverage/diff gate.
+
+Prisma 7.10.1 pin cùng repository, partialIndexes preview có nguồn [Prisma v7 docs](https://www.prisma.io/docs/orm/v7/prisma-schema/data-model/indexes#configuring-partial-indexes-with-where); PostgreSQL-normalized raw casts phải khớp actual diff. Validate CHECK/triggers bằng real SQL, không thay bằng Prisma-only metadata. Ordinary CHECK không kiểm cross-row SUM; raw NUMERIC typmod không thay wire validation. Migration hardening fail atomically với invalid financial fixtures; không âm thầm backfill/sửa dữ liệu. Audit hiện3 HIGH/ 0 CRITICAL effect/Prisma còn báo riêng sau cross-spawn security patch; không suppress hoặc force downgrade Prisma.

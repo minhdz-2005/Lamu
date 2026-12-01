@@ -1,8 +1,8 @@
 # Thiết kế kiến trúc Payment Service
 
-## Phạm vi triển khai PAY-02 — 2026-11-30
+## Phạm vi triển khai Stage 1 — 2026-12-01
 
-PAY-02: **VERIFIED foundation; mandatory CONSTRAINTS gates PASS**. Đã kiểm HTTP/config/startup, workspace/toolchain, real PostgreSQL/RabbitMQ readiness và outage/recovery; full root regression PASS 36 suites / 226 tests, 0 fail (1 suite / 3 optional provider tests skip theo baseline). Dependency audit bổ sung vẫn FAIL 4 HIGH kế thừa từ baseline; không coi repository vulnerability-free. Không triển khai PAY-03, schema/migration Payment, nghiệp vụ, consumer hoặc worker; không commit/push. Xem [evidence nghiệm thu hiện hành](PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30). Các snapshot trước được giữ làm lịch sử; không suy nghiệm thu foundation thành toàn Stage 1 Done.
+PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật: 2026-11-30. Phạm vi: tài liệu, chưa triển khai code. PAY-02 HTTP foundation đã IMPLEMENTED; business runtime chưa triển khai; mọi sơ đồ là target design, không phải bằng chứng runtime. DEC-01..DEC-11 giữ ACCEPTED theo ADR-0009. DEC-12..DEC-21 đã được người dùng phê duyệt ngày 2026-11-30, ACCEPTED tại [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md). Phê duyệt thiết kế không phải cho phép triển khai code; runtime vẫn chưa có.
 
@@ -304,3 +304,11 @@ Verification dự kiến: real PostgreSQL barrier tests cho absent-row race, two
 - 2026-11-30: Khôi phục PAY IDs theo Excel/Word; mở rộng architecture thành 12 target diagrams, giữ layers hiện hữu; phân biệt accepted baseline với proposed locking/scheduling/relay details. Chỉ cập nhật tài liệu.
 
 - 2026-11-30: Ghi nhận phê duyệt trực tiếp của người dùng cho DEC-12..DEC-21 theo ADR-0010; DEC-15 chọn A, DEC-16/17 giữ các lựa chọn cụ thể đã xác nhận. Chỉ sửa tài liệu, không code/migration.
+
+## PAY-03 working-copy persistence — 2026-12-01
+
+Đã có owned prisma/schema.prisma, prisma.config.ts, hai migration directories, generated Prisma client và src/infrastructure/database.ts factory. Năm models map đúng payments, refunds, processed_messages, outbox_events, cancelled_events. Chỉ refunds.payment_id có FK nội bộ tới payments.id (DELETE RESTRICT); event/org/user/reservation UUIDs là references, không FK/query/service database chéo. Chưa wire business repository hoặc use cases vào HTTP/worker.
+
+Core migration tạo đủ final columns, indexes và local FK. Hardening migration thêm CHECK/trigger trong transaction; invalid existing rows làm migration fail atomically, không sửa dữ liệu tài chính âm thầm. Raw SQL trigger đặt updated_at bằng clock_timestamp(); ORM cũng có @updatedAt. Trigger giữ origin_message_id và toàn snapshot Outbox bất biến; chỉ published_at được cập nhật. Đây là persistence enforcement, không phải triển khai terminal-state policy, refund SUM locking, event topology hoặc transaction protocol consumers.
+
+DDL local choices đã review trong PAY-03, không tạo ADR decision mới: UUID DB defaults; VND default; giữ refund currency/actor_user_id và tombstone organization_id/created_at; không thêm optional provider, consumer_name hoặc routing_key. Chi tiết lengths và partial indexes nằm ở technical ledger. Final required gates PASS; [Test Plan](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).
