@@ -328,3 +328,11 @@ Benign Windows batch-forwarder probe đã có actual RED ở 7.0.6: injectionObs
 | Commit/push approval           | AUTHORIZED                            | Chưa ghi commit IDs hoặc push success khi chưa có kết quả thực tế                                                                 |
 
 Audit --force đề nghị Prisma 6.12 downgrade đã bị từ chối, không chạy. Các audit 4 HIGH trước đó và9 findings trước patch là snapshots theo thời điểm registry; current root audit là3 HIGH/ 0 CRITICAL. Source schema/business không đổi từ security patch. Commit split đã chuẩn bị: security dependency fix, core schema, constraints, client/tests, DB gate, design docs, acceptance docs. Snapshot này không xác nhận remote push; actual commit IDs/hook/push outcome được báo trong chat.
+
+### Follow-up pre-push: media timeout observation
+
+Lượt pre-push đầu sau dependency patch bị hook chặn: 37 suites PASS, 1 FAIL, 1 provider suite skip; 241 tests PASS, 1 FAIL, 3 provider tests skip, 268.674s. Failure nằm ở `tests/media.spec.ts`: sau Gateway504, fixed sleep250ms quan sát intent còn PENDING thay vì COMMITTED. Không có remote update; owned PostgreSQL/Mailpit đã cleanup.
+
+Test được đổi sang poll chính intent đó đến COMMITTED trong `settings.timeoutMs=4000` hiện hữu, mỗi25ms. Giữ nguyên assertions Gateway504, durable COMMITTED trước replay và replay cùng intent200; không retry mutation trong polling, không catch DB errors, không đổi production code, global timeout hoặc skip tests. Review chấp nhận đây là condition barrier cho outcome sau response timeout, không phải latency SLA250ms.
+
+Focused regression trên disposable PostgreSQL/Mailpit PASS1 test (7 cases khác được name-filtered), 9.766s; migration/seed và cleanup PASS. Test types và Prettier PASS. Bản sửa test và evidence này được tách commit riêng. Snapshot trước lần push tiếp theo: hook đầy đủ vẫn phải PASS; kết quả cuối được báo trong chat. Chưa triển khai PAY-04.
