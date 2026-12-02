@@ -96,8 +96,8 @@ Envelope: 8 field đã chốt ở [shared/contracts/events/README.md](../../shar
 |---|---|---|
 | `message_id` | `event_id` | **Trùng khớp tuyệt đối.** Consumer chống trùng bằng cách ghi `message_id` vào bảng đã xử lý, không cần field riêng |
 | `correlation_id` | `X-Request-Id` của request gốc | Một lượt đặt vé phải lần ra được ở mọi service nó đi qua |
-| `causation_id` | `event_id` của message đã kích hoạt handler này | Dùng để đọc ngược đường saga khi demo hỏng; rỗng với message do người dùng tạo |
-| `timestamp` | `occurred_at` | RFC3339 UTC |
+| `causation_id` | `event_id` của message đã kích hoạt handler này | Dùng để đọc ngược đường saga khi demo hỏng; bỏ header nếu do người dùng tạo, không gửi chuỗi rỗng |
+| `timestamp` | `occurred_at` | Unix epoch seconds (AMQP numeric); thời gian trong JSON envelope vẫn RFC3339 UTC theo ADR-0010 DEC-17 |
 | `type` | `event_type` | Để người xem UI broker không phải mở payload |
 | `delivery_mode` | 2 (persistent) | Message nghiệp vụ không được mất khi broker khởi động lại |
 
