@@ -89,6 +89,9 @@ async function main() {
       "tests/payment-bootstrap.spec.ts",
       "tests/payment-readiness.spec.ts",
       "tests/payment-startup.spec.cjs",
+      "tests/payment-event-contracts.spec.ts",
+      "tests/payment-consumer.spec.ts",
+      "tests/payment-topology.spec.ts",
     );
   const args = ["test", "--", "--runTestsByPath", ...tests];
   if (!process.argv.includes("--red"))
