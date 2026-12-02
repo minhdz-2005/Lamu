@@ -1,8 +1,8 @@
 # Payment Service — Phân tích repository
 
-## Phạm vi triển khai Stage 1 — 2026-12-01
+## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
+PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Ngày khảo sát: 2026-11-30. Scope: analysis/documentation, chưa implementation.
 
@@ -95,3 +95,9 @@ Snapshot verification trước rerun cuối: run 62 focused tests PASS trước 
 PAY-03 final status: schema/migrations IMPLEMENTED / VERIFIED; Stage 1 technical foundation PAY-02 + PAY-03 exit gates PASS. Full root mới nhất38 suites / 242 tests PASS,0 fail;1 provider suite / 3 provider tests skip theo baseline. Generated-client compiled CJS smoke, actual DB/schema diff/upgrade/rollback, readiness, contracts/typecheck/format/frontend gates PASS. Temporary browser diagnostic instrumentation đã restore; frontend/Identity/Gateway/contracts và inputs Excel/Word không đổi trong PAY-03. Audit4 HIGH effect/Prisma vẫn inherited risk, không version change hoặc suppression; không PAY-04/commit/push.
 
 Pre-commit snapshot mới: cross-spawn resolution7.0.6 baseline/working copy đã được semver-compatible update riêng sang 7.1.2 sau fresh registry audit; chỉ một package resolution thay đổi, Prisma/argon2 pins không đổi. Current audit 3 HIGH/ 0 CRITICAL; previous4 HIGH và9-findings snapshots là lịch sử. User đã cho phép commit/push; snapshot này trước actual pre-push hook bắt buộc PASS, final hook/push outcome báo trong chat.
+
+## Hiện trạng PAY-04 — 2026-12-01
+
+**Technical messaging foundation VERIFIED.** Có catalog.ts, event-types.ts, contracts.ts, topology.ts, consumer.ts; canonical JSON schemas/catalog không đổi. Root specs gồm payment-event-contracts, payment-topology, payment-consumer và payment-broker. npm run test:payment:messaging build runtime/Payment rồi kiểm67 tests; DB runner thêm ba unit specs, không đổi coverage threshold/exclusion. Compiled CommonJS smoke xác nhận cả 5 fixtures với cwd ngoài repository.
+
+HTTP app/main chưa start topology/consumer/worker; không domain handlers, processed_messages writes/dedupe hoặc Outbox relay. Broker helper dùng owned pinned RabbitMQ4.4.0, loopback ports và memory credentials; focused/root infrastructure cleanup confirmed. [Final evidence](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01). Stage 2/PAY-05 chưa mở thêm, no commit/push, HEAD b2add83.

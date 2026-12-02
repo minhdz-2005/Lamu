@@ -1,8 +1,8 @@
 # Payment Service — Engineering Standards
 
-## Phạm vi triển khai Stage 1 — 2026-12-01
+## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
+PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Ngày: 2026-11-30. Chỉ cập nhật tài liệu. [AGENTS](../../../AGENTS.md), [CONSTRAINTS](../../../CONSTRAINTS.md) và accepted ADRs là baseline. Người dùng đã phê duyệt DEC-12..DEC-21; chỉ cập nhật tài liệu/ADR, chưa code.
 
@@ -130,3 +130,9 @@ Không tìm thấy improve-codebase-architecture, anti-slop, anti-slop-code, ai-
 TDD RED khi module/migration chưa có đã được theo sau bằng focused GREEN 62 tests và final full-root regression PASS. Chạy npm run test:payment:db trên Docker PostgreSQL disposable; không dùng production/demo DATABASE_URL hoặc reset Identity schema. Root test:m1 cần discover cả hai specs DB mới; fixture tạo sub-databases UUID riêng và kiểm host/test name trước thao tác. Không thêm skip, suppression hoặc hạ 80% coverage/diff gate.
 
 Prisma 7.10.1 pin cùng repository, partialIndexes preview có nguồn [Prisma v7 docs](https://www.prisma.io/docs/orm/v7/prisma-schema/data-model/indexes#configuring-partial-indexes-with-where); PostgreSQL-normalized raw casts phải khớp actual diff. Validate CHECK/triggers bằng real SQL, không thay bằng Prisma-only metadata. Ordinary CHECK không kiểm cross-row SUM; raw NUMERIC typmod không thay wire validation. Migration hardening fail atomically với invalid financial fixtures; không âm thầm backfill/sửa dữ liệu. Audit hiện3 HIGH/ 0 CRITICAL effect/Prisma còn báo riêng sau cross-spawn security patch; không suppress hoặc force downgrade Prisma.
+
+## Áp dụng PAY-04 — 2026-12-01
+
+**Technical foundation VERIFIED** qua strict canonical validation, units và actual broker tests. Mỗi queue dùng dedicated channel prefetch=1/manual ACK; malformed metadata/schema cũng theo retry 1s/5s/25s rồi NACK requeue=false. ACK transport failure không được chạy lại successful handler trong delivery này. CorrelationId wire <=255 UTF-8 bytes, giữ nguyên giá trị hợp lệ, reject oversize; DB correlation TEXT không bị thu hẹp.
+
+Disposable broker pin 4.4.0, unique owned container, loopback ports, synthetic memory credentials và cleanup; không .env hoặc broker demo. Full root và DB runner giữ coverage cho messaging source mới bằng discovery/unit inclusion, không exclusions/threshold changes. Actual TDD RED→GREEN và mutation proof được ghi tại [evidence table](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01). Không dùng injected handler proof thay domain transaction/dedupe/relay/startup integration.

@@ -1,8 +1,8 @@
 # Phân tích yêu cầu Payment và đối chiếu nguồn
 
-## Phạm vi triển khai Stage 1 — 2026-12-01
+## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
+PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật 2026-11-30. Chỉ cập nhật tài liệu theo chấp thuận của người dùng; chưa triển khai code/schema/migration. DEC-01..DEC-11 là ACCEPTED theo ADR-0009; DEC-12..DEC-21 đã ACCEPTED theo ADR-0010. Người dùng đã phê duyệt rõ các quyết định này; implementation vẫn chưa được cho phép.
 
@@ -143,3 +143,9 @@ DEC-01..DEC-11 đã ACCEPTED và giải quyết các câu hỏi draft cũ. Chi t
 User authorization mở riêng schema/migrations và TDD PostgreSQL test biệt lập. PAY-03 schema/migrations VERIFIED và full mandatory gates PASS; PAY-02 evidence không tự nghiệm thu PAY-03. Scope TC-PAY-33 ở slice này là persisted money boundaries, không API wire parse/scale/exponent; TC-PAY-45 là empty deploy, redeploy/no drift và populated initial-schema hardening; TC-PAY-48 là rollback năm bảng/Prisma transaction, không business consumer protocol.
 
 Money/status/VND/idempotency equality, origin/snapshot immutability và local FK là DB constraints đã có working copy. Cross-row refund SUM, terminal transitions, locking, consumers và wire validation còn dependency PBI sau. Không đổi original PAY/TC IDs, estimates hoặc accepted DEC choices. Không PAY-04, commit/push hoặc full Stage 1 completion. [Test Plan](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).
+
+## PAY-04 scope và test trace — 2026-12-01
+
+**Technical foundation VERIFIED**, giữ original PAY/TC IDs và accepted choices. TC-PAY-41 slice này kiểm five-schema validation, aggregate identity, metadata/route rejection; duplicate-reservation immutable payload comparison vẫn PAY-05/PAY-17. TC-PAY-21 kiểm transport retry/DLQ với injected handler, chưa domain transaction/dedupe. TC-PAY-42 chỉ publication properties; confirm/return/backpressure và Outbox lifecycle vẫn PAY-10.
+
+Actual broker tests chứng minh topology/transport persistence, không settlement restart hoặc exactly-once. Chưa runtime startup, domain create/refund/settlement, processed_messages/dedupe hoặc relay. Stage 2 chưa hoàn tất, không PAY-05/commit/push. [Evidence và limits](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01).

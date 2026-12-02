@@ -1,3 +1,9 @@
 # Messaging layer
 
-Tiêu `ReservationCreated` và `EventCancelled` từ broker; phát `PaymentSucceeded`, `PaymentFailed`, `RefundCompleted`. Consumer idempotent theo `message_id` và ghi vào `processed_messages`. Ở MUST, Payment không nhận lệnh thanh toán từ frontend.
+PAY-04 technical foundation **VERIFIED**: catalog-backed five-schema validation, transport metadata/properties, durable topology và dedicated-channel prefetch=1/manual-ACK consumer nhận injected handler. [Evidence](../../docs/PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01).
+
+Retry decode/handler failures 1s/5s/25s rồi NACK requeue=false sau bốn attempts; ACK send error không rerun resolved handler trong cùng delivery. CorrelationId wire <=255 UTF-8 bytes, DB TEXT giữ nguyên; reject oversize/no truncate, present inbound null causation reject.
+
+Chưa worker startup wiring/domain handlers, processed_messages/dedupe, settlement/refund hoặc Outbox relay. Handler resolve là future commit-before-ACK seam, chưa business transaction proof; broker redelivery vẫn cần DB dedupe. Stage 2/PAY-05 chưa hoàn tất/mở thêm. Người dùng đã cho phép commit/push PAY-04; snapshot trước push theo [checkpoint hiện hành](../../docs/PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02).
+
+Sau merge main@19d8530 vào base cb01f2b, EventCancelled producer là `event-service` theo canonical schema/fixture và catalog; aggregate_type vẫn `event`. Không nhận thêm producer alias hoặc nới strict schema.

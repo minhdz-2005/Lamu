@@ -1,8 +1,8 @@
 # Đặc tả kỹ thuật Payment Service
 
-## Phạm vi triển khai Stage 1 — 2026-12-01
+## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
+PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; scoped contract/topology/consumer, actual broker, DB/root regression và required gates PASS. Chưa runtime worker startup/domain handlers/DB dedupe/Outbox relay; Stage 2 chưa hoàn tất, không PAY-05/commit/push. Audit 22 findings (3 HIGH inherited, 18 MODERATE, 1 LOW, 0 CRITICAL) báo riêng. HEAD b2add83 giữ nguyên. [Canonical evidence và limits](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01); lịch sử PAY-02/PAY-03 phía dưới giữ nguyên.
 
 Snapshot trước PAY-03 (lịch sử): Cập nhật 2026-11-30. Trạng thái: SPECIFICATION ONLY, đã có PAY-02 HTTP foundation; chưa có business runtime/Prisma migration. Tài liệu này không sửa canonical contracts. DEC-01..DEC-11 là ACCEPTED; DEC-12..DEC-21 đã ACCEPTED theo phê duyệt trực tiếp của người dùng ngày 2026-11-30 tại [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md), xem [decision register](PAYMENT_DECISION_REGISTER.md). Implementation chỉ được cho phép cho PAY-02 foundation.
 
@@ -21,7 +21,7 @@ Nguồn: [Business Rules](../../../docs/business-rules.md), [ADR-0009](../../../
 | BR-PAY-07     | SUM successful refunds <= original amount; omitted amount = remaining                                     | 13,16          |
 | BR-PAY-08     | Frontend không gọi Payment; UI nhận payment_status qua Registration                                       | 12,18,20       |
 | BR-ASY-01/02  | Domain+outbox cùng TX; domain+dedupe cùng TX; ACK sau commit                                              | 05,10,13,15,17 |
-| BR-ASY-03/04  | In-process retry1/5/25; nack false; replay thủ công cùng ID                                               | 17             |
+| BR-ASY-03/04  | In-process retry 1s/5s/25s; nack false; replay thủ công cùng ID                                           | 17             |
 | BR-ASY-05/06  | Cancel queues độc lập; consumer không gọi ngược producer                                                  | 04,05,15       |
 | BR-RBAC-01/02 | Identity quyết quyền bằng seeded permission                                                               | 16             |
 | BR-FMT-11/18  | Decimal string/VND và UUID references                                                                     | 03,04,06,13    |
@@ -137,7 +137,7 @@ Refund: actor X-User-Id một UUID; thiếu/sai/duplicate401. Đọc payment con
 
 ## 4. Event contracts và topology
 
-Tất cả5 schemas Draft-07; envelope/payload additionalProperties:false. Envelope required event_id,event_type,version=1,occurred_at RFC3339 UTC Z,aggregate_type,aggregate_id,producer,payload. UUID formats. Envelope event_id là message identity, khác payload.event_id là business event. Validate schema và semantic messageId/envelopeID, aggregateID/payloadID, event/routing/type/version/producer; schema không enforce cross-field equality.
+Tất cả 5 schemas Draft-07; envelope/payload additionalProperties:false. Envelope required event_id,event_type,version=1,occurred_at RFC3339 UTC Z,aggregate_type,aggregate_id,producer,payload. UUID formats. Envelope event_id là message identity, khác payload.event_id là business event. Validate schema và semantic messageId/envelopeID, aggregateID/payloadID, event/routing/type/version/producer; schema không enforce cross-field equality.
 
 | Event              | Producer -> consumer                     | Exchange / routing / queue                                                                   | Required payload                                                                        |
 | ------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -147,7 +147,7 @@ Tất cả5 schemas Draft-07; envelope/payload additionalProperties:false. Envel
 | PaymentFailed      | payment -> registration                  | luma.payment / payment.failed.v1 / registration.saga                                         | payment_id,reservation_id,event_id,failure_reason1..300                                 |
 | RefundCompleted    | payment -> chưa có MUST consumer         | luma.payment / refund.completed.v1 / không queue MUST                                        | refund_id,payment_id,reservation_id,event_id,organization_id,amount,currency            |
 
-Business exchanges topic durable; DLX luma.dead direct durable. Hai Payment queues durable/prefetch1, x-dead-letter-exchange=luma.dead, x-dead-letter-routing-key=<queue>; <queue>.dlq bind direct đúng queue key. Không copy Identity M3 lamu.events/identity.m3.delivery.v1. Actual deployed bindings UNVERIFIED.
+Business exchanges topic durable; DLX luma.dead direct durable. Hai Payment queues durable/prefetch=1, x-dead-letter-exchange=luma.dead, x-dead-letter-routing-key=<queue>; <queue>.dlq bind direct đúng queue key. Không copy Identity M3 lamu.events/identity.m3.delivery.v1. Actual deployed bindings UNVERIFIED.
 
 AMQP persistent delivery; messageId=envelope.event_id; correlationId original request; causation theo DEC-17 ACCEPTED: handlers dùng incoming envelope.event_id; scheduled settlement dùng payments.origin_message_id; ops command không bịa event ID. Không thêm correlation JSON field trái strict schema. AMQP timestamp numeric, JSON occurred_at UTC string; causation_id nằm trong AMQP headers.causation_id; messageId từ envelope.event_id, correlationId từ metadata bền vững, timestamp là Unix epoch seconds numeric suy từ occurred_at. Không thêm field ngoài strict JSON Schema. [amqplib publish](https://amqp-node.github.io/amqplib/channel_api.html#channel_publish).
 
@@ -232,3 +232,13 @@ Persistence DECIMAL không chứng minh wire validation scale/exponent: raw Post
 ### Hardening failure: schema rollback và migration history
 
 Test đã siết failed hardening phải có Prisma history finished_at NULL, giữ financial snapshots và không để lại CHECK cài trước failed statement. PostgreSQL transactional rollback không tự xóa Prisma failed-migration history. Hardening từ chối dữ liệu sai; vận hành cần reviewed data repair/resolve workflow trước retry, không tự reset/backfill hoặc mutate history. Baseline resolve trong upgrade fixture chỉ ghi nhận initial core schema test đã áp, không phải automatic recovery policy.
+
+## PAY-04 wire và transport implementation — 2026-12-01
+
+**Technical foundation VERIFIED.** Strict Ajv dùng năm canonical schemas, không coerce; reject malformed UTF-8/JSON, unknown/invalid envelope/payload và aggregate_id không khớp payload identity. Queue/exchange/routing phải khớp catalog. Wire-valid zero money/old timestamps không bị chuyển thành domain policy trong adapter.
+
+Delivery yêu cầu messageId=event_id, type=event_type, deliveryMode=2 và numeric timestamp=floor(occurred_at epoch milliseconds/1000). correlationId optional string tối đa 255 UTF-8 bytes (AMQP shortstr); DB correlation_id vẫn TEXT, giữ nguyên >128 khi vừa wire limit, reject oversize/no truncate. Inbound causation_id nếu present phải UUID, null reject; absent optional. Metadata không thêm vào JSON envelope.
+
+Pure publication helper chỉ nhận Payment-produced events, tạo catalog route, persistent JSON properties, stable ID/type/timestamp/context và mandatory=true cho PaymentSucceeded/PaymentFailed, false cho RefundCompleted. Chưa publish/confirm/Outbox marking. Topology là ba topic exchanges + direct dead, hai durable queues/DLQs. Dedicated channel prefetch=1/manual ACK; retry decode/handler 1s/5s/25s, bốn attempts rồi NACK false; ACK send failure không rerun resolved handler.
+
+Reports chỉ queue/kind/attempt count. Runtime worker startup, domain handlers, transaction dedupe/commit-before-ACK và Outbox relay vẫn chưa hiện thực; Stage 2 chưa hoàn tất. [Single evidence table](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01) gồm TDD wire-limit/mutation proof và actual broker boundaries.

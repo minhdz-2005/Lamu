@@ -1,8 +1,8 @@
 # Sổ quyết định Payment — các quyết định đã chấp nhận
 
-## Phạm vi triển khai Stage 1 — 2026-12-01
+## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
+PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật 2026-11-30. Chỉ sửa tài liệu; chưa triển khai code, schema hoặc migration. DEC-01..DEC-11 là ACCEPTED theo ADR-0009; DEC-12..DEC-21 là ACCEPTED theo [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md), được người dùng phê duyệt ngày 2026-11-30; chưa triển khai code.
 
@@ -204,3 +204,9 @@ DEC-06 thay thế định hướng resolver Open trong input: Payment dùng orga
 Người dùng đã cho phép riêng PAY-03 schema/migrations; scoped schema VERIFIED và final full mandatory gates PASS. Không đổi ACCEPTED DEC-12..21 hoặc thêm decision ID. DEC-16/17 được map vào origin NOT NULL/immutability, field ledger và durable Outbox snapshot; DEC-03 có cancelled_events. Chưa coi schema có sẵn là hoàn thành causation/restart/publisher/consumer runtime protocol.
 
 Local DDL choices đã review: UUID DB defaults, VND default, refund currency/actor UUID, tombstone org/created_at, provider_reference128/failure_reason 300/event_type 64/aggregate_type 32; bỏ optional provider/consumer_name/routing_key. Prisma 7.10.1 partialIndexes preview và normalized raw predicate là toolchain representation để giữ actual diff gate. Các facts này được append execution notes tại [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md); không tự nâng local detail thành accepted architectural decision mới. [Evidence](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).
+
+## PAY-04 execution mapping — 2026-12-01
+
+**Technical foundation VERIFIED**, không đổi ACCEPTED DEC IDs/status. DEC-17 có transport mapping: stable message_id, correlation TEXT context, causation UUID custom header và numeric AMQP timestamp; transport correlationId bị giới hạn255 UTF-8 bytes theo AMQP shortstr, DB TEXT không đổi. Oversize reject/no truncate, inbound present null causation bị reject. DEC-18 có technical retry bốn attempts với1/5/25s rồi NACK false; ACK send failure không rerun resolved handler.
+
+Đây chưa là durable origin/causation persistence, DB dedupe hoặc domain commit-before-ACK proof. DEC-14 relay ownership chưa hiện thực, pure publication helper không phải relay. [PAY-04 evidence](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01) tách rõ technical acceptance với các PBI sau; Stage 2 chưa hoàn tất, không PAY-05/commit/push.

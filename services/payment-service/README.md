@@ -1,6 +1,16 @@
 # Payment Service
 
-## Stage 1 hiện tại — 2026-12-01
+## Stage 2 PAY-04 hiện tại — 2026-12-02
+
+**PAY-04 technical messaging foundation IMPLEMENTED / VERIFIED.** Catalog/schema validation, metadata/properties, durable topology và manual-ACK injected-handler consumer đã qua scoped gates. Base cb01f2b đã merge main@19d8530 (PR #12); EventCancelled giữ canonical producer event-service, schema vẫn strict. Người dùng đã cho phép commit/push PAY-04, chưa triển khai PAY-05. Snapshot trước push: final pre-push/push outcome PENDING; actual hook và remote outcome báo trong chat; [checkpoint hiện hành](docs/PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) và [evidence lịch sử](docs/PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01) tách rõ phạm vi. Audit 25 findings (4 HIGH inherited, 19 MODERATE, 2 LOW, 0 CRITICAL), không vulnerability-free claim.
+
+```powershell
+npm run test:payment:messaging
+```
+
+Runner build rồi chạy units và 8 actual disposable RabbitMQ cases; gồm actual 31s malformed DLQ, restart persistence và 255 ASCII wire boundary. Correlation wire <=255 UTF-8 bytes, DB TEXT không đổi; multibyte boundaries là unit-only. Command test không start production worker hoặc tạo payment/refund. Canonical JSON/schema artifacts cần được giữ tại module-relative runtime path khi packaging sau này.
+
+## Stage 1 — snapshot trước PAY-04
 
 **PAY-03 schema/migrations IMPLEMENTED / VERIFIED.** Stage 1 technical foundation có evidence gates PASS; user đã cho phép commit/push. Snapshot trước commit/push sau lockfile-only cross-spawn 7.1.2 security patch: actual pre-push hook chặn remote nếu full tests/build chưa PASS; kết quả vận hành cuối được báo trong chat. Current audit còn 3 HIGH / 0 CRITICAL effect/Prisma inherited; không security-clean claim. PAY-04 Stage 2 NOT STARTED. [Pre-commit security evidence](docs/PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01).
 

@@ -1,8 +1,8 @@
 # Thiết kế kiến trúc Payment Service
 
-## Phạm vi triển khai Stage 1 — 2026-12-01
+## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-PAY-03 **IMPLEMENTED / VERIFIED trong phạm vi schema/migrations**; Stage 1 technical foundation có evidence gates PASS trước security patch. User đã cho phép commit/push. Snapshot trước push: lockfile-only cross-spawn 7.0.6→7.1.2 patch có Windows RED→GREEN proof; actual pre-push hook chặn remote nếu full tests/build chưa PASS, kết quả vận hành cuối được báo trong chat. Audit mới nhất còn 3 HIGH / 0 CRITICAL (effect/Prisma inherited), không vulnerability-free claim. PAY-04 Stage 2 NOT STARTED; chưa topology/consumer/business flows. Xem [pre-commit security evidence](PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01). Các kết quả PASS/FAIL/PENDING và audit 4 HIGH trước đó được giữ làm snapshots lịch sử, không thay approval hiện hành.
+PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật: 2026-11-30. Phạm vi: tài liệu, chưa triển khai code. PAY-02 HTTP foundation đã IMPLEMENTED; business runtime chưa triển khai; mọi sơ đồ là target design, không phải bằng chứng runtime. DEC-01..DEC-11 giữ ACCEPTED theo ADR-0009. DEC-12..DEC-21 đã được người dùng phê duyệt ngày 2026-11-30, ACCEPTED tại [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md). Phê duyệt thiết kế không phải cho phép triển khai code; runtime vẫn chưa có.
 
@@ -312,3 +312,11 @@ Verification dự kiến: real PostgreSQL barrier tests cho absent-row race, two
 Core migration tạo đủ final columns, indexes và local FK. Hardening migration thêm CHECK/trigger trong transaction; invalid existing rows làm migration fail atomically, không sửa dữ liệu tài chính âm thầm. Raw SQL trigger đặt updated_at bằng clock_timestamp(); ORM cũng có @updatedAt. Trigger giữ origin_message_id và toàn snapshot Outbox bất biến; chỉ published_at được cập nhật. Đây là persistence enforcement, không phải triển khai terminal-state policy, refund SUM locking, event topology hoặc transaction protocol consumers.
 
 DDL local choices đã review trong PAY-03, không tạo ADR decision mới: UUID DB defaults; VND default; giữ refund currency/actor_user_id và tombstone organization_id/created_at; không thêm optional provider, consumer_name hoặc routing_key. Chi tiết lengths và partial indexes nằm ở technical ledger. Final required gates PASS; [Test Plan](PAYMENT_TEST_PLAN.md#evidence-pay-03--2026-12-01).
+
+## PAY-04 technical messaging foundation — 2026-12-01
+
+**VERIFIED trong phạm vi adapters/transport.** Catalog/schema loader dùng module-relative path, strict validators kiểm năm canonical events và aggregate/payload identity, route và AMQP metadata. Topology helper assert ba topic exchanges luma.registration/luma.event/luma.payment, direct luma.dead, hai Payment queues và DLQs durable theo exact catalog. Dedicated channel cho mỗi queue giữ prefetch=1/manual ACK.
+
+Consumer nhận injected handler, retry decode/handler failures sau 1s/5s/25s (bốn attempts tổng), rồi NACK requeue=false. ACK chỉ sau handler resolve; ACK transport error không rerun successful handler trong cùng delivery. stop cancel/drain active work, caller vẫn sở hữu channel. Broker redelivery cần future DB dedupe; không exactly-once hoặc DB commit-before-ACK claim từ seam này.
+
+Chưa runtime worker startup/domain handlers, processed_messages/dedupe hoặc Outbox relay. Publication helper chỉ tạo route/properties, không publish/confirm/mark Outbox. Stage 2 chưa hoàn tất, PAY-05 chưa bắt đầu. [Single evidence table và limits](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01).
