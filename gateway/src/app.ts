@@ -18,6 +18,10 @@ import {
   PublicEventsController,
 } from "./routes/events.controller";
 import {
+  PublicTicketCatalogController,
+  RegistrationsController,
+} from "./routes/registrations.controller";
+import {
   EventDetailsController,
   REGISTRATION_URL,
 } from "./composition/event-details.controller";
@@ -58,6 +62,8 @@ export async function createGatewayApp(
       EventsController,
       EventDetailsController,
       PublicEventsController,
+      RegistrationsController,
+      PublicTicketCatalogController,
     ],
     providers: [
       ProxyService,

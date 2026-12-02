@@ -22,7 +22,7 @@ Topic exchange, `durable = true`, `auto_delete = false`.
 
 | Exchange | Producer | Event phát qua nó |
 |---|---|---|
-| `luma.identity` | Identity & Organization | `UserRegistered`, `OrganizationCreated`, `MembershipChanged` |
+| `lamu.events` | Identity & Organization | `UserRegistered`, `OrganizationCreated`, `MembershipChanged` |
 | `luma.event` | Event | `EventPublished`, `EventUpdated`, `EventCancelled` |
 | `luma.registration` | Registration & Ticketing | `ReservationCreated`, `ReservationReleased`, `RegistrationConfirmed`, `TicketIssued`, `BookingCancelled` |
 | `luma.payment` | Payment | `PaymentSucceeded`, `PaymentFailed`, `RefundCompleted` |
@@ -34,9 +34,9 @@ Không dùng exchange chung cho mọi service: tên domain nằm ở exchange n�
 
 | `event_type` | Exchange | Routing key | `aggregate_type` | Consumer ở MUST |
 |---|---|---|---|---|
-| `UserRegistered` | `luma.identity` | `user.registered.v1` | `user` | chưa có |
-| `OrganizationCreated` | `luma.identity` | `organization.created.v1` | `organization` | chưa có |
-| `MembershipChanged` | `luma.identity` | `membership.changed.v1` | `membership` | chưa có |
+| `UserRegistered` | `lamu.events` | `identity.user.registered.v1` | `user` | chưa có |
+| `OrganizationCreated` | `lamu.events` | `identity.organization.created.v1` | `organization` | chưa có |
+| `MembershipChanged` | `lamu.events` | `identity.membership.changed.v1` | `membership` | chưa có |
 | `EventPublished` | `luma.event` | `event.published.v1` | `event` | `registration.event-snapshot` |
 | `EventUpdated` | `luma.event` | `event.updated.v1` | `event` | `registration.event-snapshot` |
 | `EventCancelled` | `luma.event` | `event.cancelled.v1` | `event` | `registration.event-snapshot`, `payment.event-cancelled` |
@@ -70,7 +70,8 @@ Hai service cùng nghe một tin: `EventCancelled` tới cả `registration.even
 ## 4. Sơ đồ
 
 ```text
-luma.identity   ──(3 event, chưa có queue ở MUST: broker bỏ qua)
+lamu.events     ──(3 event, chưa có queue nghiệp vụ ở MUST: broker bỏ qua;
+                   chỉ queue tự tiêu thụ identity.m3.delivery.v1 để nghiệm thu delivery)
 
 luma.event ─┬─ event.published.v1 ─┐
             ├─ event.updated.v1  ─┴─> registration.event-snapshot ─> registration.event-snapshot.dlq

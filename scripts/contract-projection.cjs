@@ -35,31 +35,42 @@ function mergeEvent(gateway, event) {
     event.info.version +
     ".";
 }
-// Composition endpoints are Gateway's own (already /api paths); they reuse
-// Event schemas, so they are merged after Event with the same collision rule.
-function mergeComposition(gateway, composition) {
-  for (const [path, item] of Object.entries(composition.paths)) {
+// Gateway-owned route documents (composition, registration proxy) already use
+// /api paths and reuse upstream schemas; merged last with the collision rule.
+function mergeGatewayOwned(gateway, doc, label, fileName) {
+  for (const [path, item] of Object.entries(doc.paths)) {
     if (gateway.paths[path]) throw new Error("Gateway path collision: " + path);
     gateway.paths[path] = JSON.parse(JSON.stringify(item));
   }
-  for (const [name, schema] of Object.entries(composition.components.schemas)) {
+  for (const [name, schema] of Object.entries(doc.components.schemas)) {
     if (gateway.components.schemas[name])
       throw new Error("Gateway schema collision: " + name);
     gateway.components.schemas[name] = JSON.parse(JSON.stringify(schema));
   }
   gateway.info.description +=
-    " Composition routes from gateway-composition.openapi.json " +
-    composition.info.version +
-    ".";
+    " " + label + " from " + fileName + " " + doc.info.version + ".";
 }
-function project(identity, event, composition) {
+function project(identity, event, composition, registration) {
   const gateway = JSON.parse(JSON.stringify(identity));
   gateway.info.title = identity.info.title.replace(/^Identity/, "Gateway");
   gateway.servers = [{ url: "http://localhost:8080" }];
   gateway.paths = Object.fromEntries(gatewayPaths(gateway));
   gateway.paths["/readyz"].get.responses["200"].description = "Identity ready";
   if (event) mergeEvent(gateway, event);
-  if (event && composition) mergeComposition(gateway, composition);
+  if (event && composition)
+    mergeGatewayOwned(
+      gateway,
+      composition,
+      "Composition routes",
+      "gateway-composition.openapi.json",
+    );
+  if (registration)
+    mergeGatewayOwned(
+      gateway,
+      registration,
+      "Registration routes",
+      "gateway-registration.openapi.json",
+    );
   return gateway;
 }
 module.exports = { project };
@@ -73,12 +84,13 @@ if (require.main === module) {
         read("identity.openapi.json"),
         read("event.openapi.json"),
         read("gateway-composition.openapi.json"),
+        read("gateway-registration.openapi.json"),
       ),
       null,
       2,
     ) + "\n",
   );
   console.log(
-    "Generated Gateway projection from Identity, Event and composition contracts",
+    "Generated Gateway projection from Identity, Event, composition and registration contracts",
   );
 }

@@ -1,0 +1,308 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Gateway Registration Routes",
+    "version": "0.1.0-draft",
+    "description": "Registration & Ticketing routes the Gateway proxies to registration-service (catalog §5); merged into gateway.openapi.json by scripts/contract-projection.cjs. Gateway sets X-User-Id/X-Session-Id/X-User-Email from verified JWT claims; clients cannot supply them. POST /events/{eventId}/reservations also requires a forwarded Idempotency-Key. Field-level response shapes are normative in docs/api/catalog.md §5 and services/registration-service/openapi.json; response schemas here are open objects pending group contract freeze. NOT frozen."
+  },
+  "paths": {
+    "/api/events/{eventId}/reservations": {
+      "post": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "createReservation",
+        "tags": ["Registration"],
+        "summary": "Giữ chỗ (khóa inventory, tăng reserved); vé miễn phí confirm + phát vé ngay",
+        "description": "Upstream: registration-service POST /events/{eventId}/reservations. Free ticket -> {registration_id, tickets[]}; paid -> {reservation_id, status: HELD, expires_at, total_amount, currency}. 400 thiếu Idempotency-Key hoặc X-User-Email, 409 SOLD_OUT / SALES_CLOSED, 404.",
+        "parameters": [
+          { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateReservationRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Reservation result (free: tickets; paid: HELD)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReservationResult" } } }
+          },
+          "400": { "description": "VALIDATION_FAILED / IDEMPOTENCY_KEY_REQUIRED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "409": { "description": "SOLD_OUT / SALES_CLOSED / idempotency conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    },
+    "/api/reservations/{reservationId}": {
+      "get": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "getReservation",
+        "tags": ["Registration"],
+        "summary": "Trạng thái reservation để frontend polling chờ kết quả thanh toán",
+        "description": "Upstream: registration-service GET /reservations/{reservationId}. -> {status, expires_at, items[], total_amount, currency, payment_status}. 403 không phải chủ, 404.",
+        "parameters": [
+          { "name": "reservationId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Reservation view", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReservationStatus" } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "403": { "description": "FORBIDDEN", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      },
+      "delete": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "releaseReservation",
+        "tags": ["Registration"],
+        "summary": "Hủy chủ động, hoàn lại reserved",
+        "description": "Upstream: registration-service DELETE /reservations/{reservationId}. -> {status: RELEASED}; phát ReservationReleased. 409 đã confirm.",
+        "parameters": [
+          { "name": "reservationId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "{status: RELEASED}", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "409": { "description": "CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    },
+    "/api/users/me/tickets": {
+      "get": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "listMyTickets",
+        "tags": ["Registration"],
+        "summary": "Vé của tôi + trạng thái check-in (event info lấy từ event_snapshot)",
+        "parameters": [],
+        "responses": {
+          "200": { "description": "Mảng thô theo catalog §25", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/MyTicket" } } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    },
+    "/api/events/{eventId}/tickets": {
+      "get": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "listEventTickets",
+        "tags": ["Registration"],
+        "summary": "Bảng vé của event cho bàn check-in (không kèm tên người mua)",
+        "description": "Requires event.read on the event (checked by registration-service via Identity).",
+        "parameters": [
+          { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "status", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
+          { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "{items[], total}", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TicketPage" } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "403": { "description": "FORBIDDEN", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    },
+    "/api/tickets/check-in": {
+      "post": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "checkInTicket",
+        "tags": ["Registration"],
+        "summary": "Chuyển vé sang USED theo mã in trên ticket (kh hoa thuong, trim)",
+        "description": "Requires ticket.checkin on the owning event. 409 ALREADY_CHECKED_IN / TICKET_VOIDED.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CheckInRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "Checked-in ticket", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CheckedInTicket" } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "403": { "description": "FORBIDDEN", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "409": { "description": "ALREADY_CHECKED_IN / TICKET_VOIDED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    },
+    "/api/events/{eventId}/ticket-types": {
+      "post": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "createTicketType",
+        "tags": ["Registration"],
+        "summary": "Tạo loại vé + quota ban đầu; event phải PUBLISHED",
+        "description": "Requires event.update on the event.",
+        "parameters": [
+          { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateTicketTypeRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "{ticket_type_id}", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "description": "VALIDATION_FAILED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "403": { "description": "FORBIDDEN", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "409": { "description": "CONFLICT event chưa PUBLISHED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      },
+      "get": {
+        "security": [],
+        "operationId": "listTicketTypes",
+        "tags": ["Registration"],
+        "summary": "Danh sách loại vé cho trang bán (công khai khi event PUBLISHED)",
+        "parameters": [
+          { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Mảng loại vé", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/TicketTypeItem" } } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    },
+    "/api/ticket-types/{ticketTypeId}": {
+      "patch": {
+        "security": [{ "bearerAuth": [] }],
+        "operationId": "updateTicketType",
+        "tags": ["Registration"],
+        "summary": "Đổi giá/trạng thái/thời hạn bán; capacity chỉ được tăng",
+        "description": "Requires event.update. 409 khi capacity thấp hơn sold+reserved.",
+        "parameters": [
+          { "name": "ticketTypeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateTicketTypeRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "{status: OK}", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "403": { "description": "FORBIDDEN", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "409": { "description": "CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    },
+    "/api/events/{eventId}/availability": {
+      "get": {
+        "security": [],
+        "operationId": "getEventAvailability",
+        "tags": ["Registration"],
+        "summary": "Chỗ còn từng loại vé (công khai khi event PUBLISHED)",
+        "description": "capacity - sold - reserved kèm cửa bán theo snapshot; upstream không cache quá 5 giây.",
+        "parameters": [
+          { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Mảng availability", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/AvailabilityItem" } } } } },
+          "404": { "description": "NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
+          "409": { "description": "CONFLICT event không PUBLISHED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    },
+    "schemas": {
+      "RegistrationError": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "request_id": { "type": "string", "format": "uuid" }
+            }
+          }
+        }
+      },
+      "CreateReservationRequest": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["ticket_type_id", "quantity"],
+              "properties": {
+                "ticket_type_id": { "type": "string", "format": "uuid" },
+                "quantity": { "type": "integer", "minimum": 1, "maximum": 10 }
+              }
+            }
+          }
+        }
+      },
+      "ReservationResult": {
+        "type": "object",
+        "description": "Free: {registration_id, tickets[]}; paid: {reservation_id, status: HELD, expires_at, total_amount, currency}. Fields normative in catalog §5.",
+        "additionalProperties": true
+      },
+      "ReservationStatus": {
+        "type": "object",
+        "description": "{status, expires_at, items[], total_amount, currency, payment_status}; payment_status is projected from payment events by registration-service, no REST to Payment.",
+        "additionalProperties": true
+      },
+      "MyTicket": {
+        "type": "object",
+        "description": "{ticket_id, code, event_id, event_title, event_slug, event_starts_at, event_status, ticket_type_name, status, checked_in_at} from event_snapshot.",
+        "additionalProperties": true
+      },
+      "TicketPage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+          "total": { "type": "integer" }
+        }
+      },
+      "CheckInRequest": {
+        "type": "object",
+        "required": ["code"],
+        "properties": { "code": { "type": "string", "minLength": 1, "maxLength": 64 } }
+      },
+      "CheckedInTicket": {
+        "type": "object",
+        "description": "{ticket_id, status: USED, checked_in_at, event_id, event_title, ticket_type_name}.",
+        "additionalProperties": true
+      },
+      "CreateTicketTypeRequest": {
+        "type": "object",
+        "required": ["name", "price", "currency", "capacity", "sales_start", "sales_end"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "price": { "type": "string", "pattern": "^\\d{1,10}(\\.\\d{1,2})?$", "description": "VND, toi da 2 chu so thap phan" },
+          "currency": { "type": "string", "pattern": "^VND$" },
+          "capacity": { "type": "integer", "minimum": 1, "maximum": 100000 },
+          "sales_start": { "type": "string", "format": "date-time" },
+          "sales_end": { "type": "string", "format": "date-time" }
+        }
+      },
+      "UpdateTicketTypeRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "price": { "type": "string", "pattern": "^\\d{1,10}(\\.\\d{1,2})?$" },
+          "status": { "type": "string", "enum": ["ACTIVE", "CLOSED"] },
+          "sales_start": { "type": "string", "format": "date-time" },
+          "sales_end": { "type": "string", "format": "date-time" },
+          "capacity": { "type": "integer", "minimum": 1, "maximum": 100000, "description": "Chi duoc tang" }
+        }
+      },
+      "TicketTypeItem": {
+        "type": "object",
+        "description": "{id, name, price, currency, status, sales_start, sales_end}.",
+        "additionalProperties": true
+      },
+      "AvailabilityItem": {
+        "type": "object",
+        "description": "{ticket_type_id, name, price, currency, capacity, sold, reserved, available, sales_open, sales_start, sales_end, status}.",
+        "additionalProperties": true
+      }
+    }
+  }
+}
