@@ -7,19 +7,22 @@
     "gateway",
     "services/identity-service",
     "shared/libraries/runtime",
-    "services/payment-service"
+    "services/payment-service",
+    "services/event-service"
   ],
   "engines": {
     "node": ">=24.11 <25"
   },
   "scripts": {
     "check:media-recovery-env": "node scripts/check-media-recovery-env.cjs",
-    "build": "npm run build -w @lamu/runtime && npm run build -w @lamu/identity && npm run build -w @lamu/gateway && npm run build -w @lamu/payment",
+    "build": "npm run build -w @lamu/runtime && npm run build -w @lamu/identity && npm run build -w @lamu/gateway && npm run build -w @lamu/payment && npm run build -w @lamu/event",
     "typecheck": "npm run build && tsc --noEmit -p tsconfig.tests.json",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage",
-    "generate:contracts": "openapi-typescript shared/contracts/http/identity.openapi.json -o shared/contracts/http/generated/identity.d.ts && openapi-typescript shared/contracts/http/payment.openapi.json -o shared/contracts/http/generated/payment.d.ts",
+    "generate:contracts": "openapi-typescript shared/contracts/http/identity.openapi.json -o shared/contracts/http/generated/identity.d.ts && openapi-typescript shared/contracts/http/payment.openapi.json -o shared/contracts/http/generated/payment.d.ts && openapi-typescript shared/contracts/http/event.openapi.json -o shared/contracts/http/generated/event.d.ts",
     "contracts:check": "node scripts/check-contracts.cjs",
+    "contracts:events": "node scripts/check-event-messages.cjs",
+    "test:event": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/event-",
     "test:m1": "node scripts/test-db.cjs --migrate --seed --schema-check --security --coverage",
     "test:compose": "node scripts/compose-smoke.cjs",
     "test:m3": "node scripts/test-m3.cjs",

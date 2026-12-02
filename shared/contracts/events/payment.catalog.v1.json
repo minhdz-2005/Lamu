@@ -22,7 +22,7 @@
       "exchange": "luma.event",
       "routingKey": "event.cancelled.v1",
       "aggregateType": "event",
-      "producer": "event",
+      "producer": "event-service",
       "consumers": ["registration.event-snapshot", "payment.event-cancelled"],
       "schema": "event-cancelled.v1.schema.json",
       "fixture": "fixtures/event-cancelled.v1.json"

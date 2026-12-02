@@ -28,19 +28,36 @@ function assertLocalRefsOnly(value) {
 
 (async () => {
   const identity = readJson(path.join(httpBase, "identity.openapi.json"));
+  const event = readJson(path.join(httpBase, "event.openapi.json"));
   const gateway = readJson(path.join(httpBase, "gateway.openapi.json"));
   const payment = readJson(path.join(httpBase, "payment.openapi.json"));
+  // References Event schemas, so it is only valid inside the projection.
+  const composition = readJson(
+    path.join(httpBase, "gateway-composition.openapi.json"),
+  );
+  const registration = readJson(
+    path.join(httpBase, "gateway-registration.openapi.json"),
+  );
 
-  assertLocalRefsOnly(identity);
-  assertLocalRefsOnly(gateway);
-  assertLocalRefsOnly(payment);
-
-  await Parser.validate(identity);
-  await Parser.validate(gateway);
-  await Parser.validate(payment);
-
+  for (const doc of [
+    identity,
+    event,
+    composition,
+    registration,
+    gateway,
+    payment,
+  ])
+    assertLocalRefsOnly(doc);
+  // Parser.validate may dereference in place, so it gets copies.
+  for (const doc of [identity, event, gateway, payment])
+    await Parser.validate(JSON.parse(JSON.stringify(doc)));
   assert.deepEqual(
-    require("./contract-projection.cjs").project(identity),
+    require("./contract-projection.cjs").project(
+      identity,
+      event,
+      composition,
+      registration,
+    ),
     gateway,
   );
 
@@ -57,6 +74,11 @@ function assertLocalRefsOnly(value) {
   for (const entry of paymentCatalog.events) {
     const schema = readJson(path.join(eventsBase, entry.schema));
     const fixture = readJson(path.join(eventsBase, entry.fixture));
+    assert.equal(
+      fixture.producer,
+      entry.producer,
+      `Producer mismatch between ${entry.fixture} and Payment catalog`,
+    );
     const validate = ajv.compile(schema);
     const valid = validate(fixture);
     assert.ok(
@@ -66,7 +88,7 @@ function assertLocalRefsOnly(value) {
   }
 
   console.log(
-    "PASS: HTTP OpenAPI (identity, gateway, payment), Gateway projection, and 5 Payment event schemas/fixtures",
+    "PASS: HTTP OpenAPI (identity, event, gateway, payment), Gateway projection with composition/registration, and 5 Payment event schemas/fixtures",
   );
 })().catch((e) => {
   console.error(e.message);

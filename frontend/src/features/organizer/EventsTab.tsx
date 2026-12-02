@@ -9,10 +9,13 @@ import { request } from "@/lib/apiClient";
 import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
+import { ticketingAvailable } from "./ticketing";
+import { useRetryAfter } from "./useRetryAfter";
 import type { AvailabilityItem, OrganizerEvent } from "@/lib/types";
 import type { Right } from "./rights";
 
-const MUST_TIMEZONE = "Asia/Ho_Chi_Minh";
+// 00 §6 / BR-FMT-08: fixed at MUST, no field to choose it.
+const TIMEZONE = "Asia/Ho_Chi_Minh";
 
 interface Props {
   orgId: string;
@@ -240,6 +243,7 @@ function CreateEventModal({
   const [errors, setErrors] = useState<Partial<Record<keyof DraftForm, string>>>({});
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
 
   const set = (key: keyof DraftForm) => (value: string) => {
     setForm((prev) => {
@@ -274,28 +278,31 @@ function CreateEventModal({
       focusField(Object.keys(found)[0]);
       return;
     }
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
+      const body = {
+        organization_id: orgId,
+        title: form.title.trim(),
+        slug: form.slug,
+        description: form.description.trim(),
+        starts_at: toRfc3339(form.starts_at),
+        ends_at: toRfc3339(form.ends_at),
+        timezone: TIMEZONE,
+        venue:
+          form.venue_name.trim() || form.venue_address.trim()
+            ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
+            : {},
+      };
       const created = await request<{ event_id: string; version: number }>("/events", {
         method: "POST",
-        body: {
-          organization_id: orgId,
-          title: form.title.trim(),
-          slug: form.slug,
-          description: form.description.trim(),
-          starts_at: toRfc3339(form.starts_at),
-          ends_at: toRfc3339(form.ends_at),
-          timezone: MUST_TIMEZONE,
-          venue:
-            form.venue_name.trim() || form.venue_address.trim()
-              ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
-              : {},
-        },
+        body,
       });
       toast.push("Đã tạo bản nháp.", "success");
       onCreated(created.event_id);
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
       if (err instanceof ApiException && err.code === "SLUG_TAKEN") focusField("slug");
     } finally {
@@ -310,8 +317,8 @@ function CreateEventModal({
       footer={
         <>
           <Button onClick={onClose}>Hủy</Button>
-          <Button variant="primary" loading={busy} onClick={() => void submit()}>
-            {busy ? "Đang lưu..." : "Tạo bản nháp"}
+          <Button variant="primary" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+            {busy ? "Đang lưu..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Tạo bản nháp"}
           </Button>
         </>
       }
@@ -381,6 +388,7 @@ function CreateEventModal({
           error={errors.ends_at}
         />
       </div>
+      <p className="muted small" style={{ margin: 0 }}>Giờ theo Asia/Ho_Chi_Minh (UTC+07:00).</p>
       <div className="row">
         <Field name="venue_name" label="Địa điểm (tên)" value={form.venue_name} onChange={set("venue_name")} />
         <Field name="venue_address" label="Địa chỉ" value={form.venue_address} onChange={set("venue_address")} />
@@ -404,17 +412,22 @@ function PublishDialog({
 }) {
   const [noTicketType, setNoTicketType] = useState(false);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [published, setPublished] = useState(false);
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
+    // Real mode has no Registration yet: no ticket type can exist, so warn
+    // without calling the mock (which would answer 404 for a real event).
+    if (!ticketingAvailable) return setNoTicketType(true);
     request<AvailabilityItem[]>(`/events/${event.id}/availability`)
       .then((items) => setNoTicketType(items.length === 0))
       .catch(() => setNoTicketType(true));
   }, [event.id]);
 
   const submit = async () => {
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -423,6 +436,7 @@ function PublishDialog({
       onRefresh();
       toast.push("Đã publish sự kiện.", "success");
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
       if (err instanceof ApiException && err.code === "CONFLICT") onDone();
     } finally {
@@ -453,8 +467,8 @@ function PublishDialog({
         ) : (
           <>
             <Button onClick={onClose}>Không</Button>
-            <Button variant="primary" loading={busy} onClick={() => void submit()}>
-              {busy ? "Đang publish..." : "Publish"}
+            <Button variant="primary" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+              {busy ? "Đang publish..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Publish"}
             </Button>
           </>
         )
@@ -500,6 +514,7 @@ function CancelDialog({
   const [error, setError] = useState<string | undefined>();
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const retry = useRetryAfter();
 
   const submit = async () => {
     if (!reason.trim()) {
@@ -507,17 +522,24 @@ function CancelDialog({
       focusField("reason");
       return;
     }
+    if (retry.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
       const result = await request<{ status: string; released?: number; voided?: number; refunded?: number }>(
         `/events/${event.id}/cancel`,
-        { method: "POST", body: { reason: reason.trim() } },
+        {
+          method: "POST",
+          body: { reason: reason.trim() },
+        },
       );
       toast.push(`Đã hủy event (${result.status}).`, "success");
       onDone();
     } catch (err) {
+      retry.hold(err);
       setFailure(describeError(err));
+      // 409: event đã bị hủy (vd. bấm lại sau khi mất phản hồi). Tải lại danh sách.
+      if (err instanceof ApiException && err.code === "CONFLICT") onDone();
     } finally {
       setBusy(false);
     }
@@ -530,8 +552,8 @@ function CancelDialog({
       footer={
         <>
           <Button onClick={onClose}>Quay lại</Button>
-          <Button variant="danger" loading={busy} onClick={() => void submit()}>
-            {busy ? "Đang hủy..." : "Hủy event"}
+          <Button variant="danger" loading={busy} disabled={retry.waiting} onClick={() => void submit()}>
+            {busy ? "Đang hủy..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Hủy event"}
           </Button>
         </>
       }

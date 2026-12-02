@@ -1,0 +1,43 @@
+{
+  "name": "notification-service",
+  "version": "1.0.0",
+  "description": "Một câu: **liên lạc với người dùng** sau khi nghiệp vụ đã xong, và giữ phép lịch sự chung để sáu phần của hệ thống nói chuyện cùng một kiểu. Database: `notification_db`.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate deploy"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@nestjs/common": "^11.2.12",
+    "@nestjs/core": "^11.2.12",
+    "@nestjs/platform-express": "^11.2.12",
+    "@prisma/client": "^6.19.3",
+    "amqplib": "^2.4.2",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "dotenv": "^18.0.10",
+    "nodemailer": "^10.6.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^2.2.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "prisma": "^6.19.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

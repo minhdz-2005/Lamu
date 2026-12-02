@@ -16,6 +16,7 @@ import { CheckInTab } from "./CheckInTab";
 import { EventsTab } from "./EventsTab";
 import { SellTab } from "./SellTab";
 import { rightsOf, type Right } from "./rights";
+import { TICKETING_PENDING, ticketingAvailable } from "./ticketing";
 
 /** Lựa chọn tổ chức chỉ sống trong tab này (05 §1). */
 const ORG_KEY = "luma.org";
@@ -32,6 +33,8 @@ export function OrganizerPage() {
   const [events, setEvents] = useState<OrganizerEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [eventsError, setEventsError] = useState<{ message: string } | null>(null);
+  // 05 §7: Identity says no event.read on this organization (e.g. SPEAKER only).
+  const [forbidden, setForbidden] = useState(false);
   const [creatingOrg, setCreatingOrg] = useState(false);
 
   const requestedTab = searchParams.get("tab");
@@ -73,13 +76,17 @@ export function OrganizerPage() {
     if (!orgId) return;
     setLoadingEvents(true);
     setEventsError(null);
+    setForbidden(false);
     try {
       // 05 §3.1: API có nhận ?status= nhưng UI lọc client-side để tab Bán vé/Check-in
       // nhìn thấy cả event DRAFT từ cùng một nguồn dữ liệu.
-      const data = await request<Paged<OrganizerEvent>>(`/organizations/${orgId}/events`);
+      const data = await request<Paged<OrganizerEvent>>(
+        `/organizations/${orgId}/events?limit=100`,
+      );
       setEvents(data.items);
     } catch (err) {
-      setEventsError(describeError(err));
+      if (err instanceof ApiException && err.status === 403) setForbidden(true);
+      else setEventsError(describeError(err));
       setEvents([]);
     } finally {
       setLoadingEvents(false);
@@ -177,6 +184,13 @@ export function OrganizerPage() {
         </div>
       </div>
 
+      {forbidden ? (
+        <div className="card">
+          <Banner kind="warn">Bạn không có quyền xem lịch sự kiện của tổ chức.</Banner>
+          <Button onClick={() => router.push("/me/tickets")}>Xem vé của tôi</Button>
+        </div>
+      ) : (
+        <>
       {!rights.has("event.update") && (
         <Banner kind="warn">
           Bạn chỉ có quyền xem ở {membership.name} — các nút ghi bị ẩn. Vai trò: {membership.roles.join(", ") || "—"}
@@ -195,13 +209,23 @@ export function OrganizerPage() {
           rights={rights}
           status={status}
           onStatusChange={(next) => write({ status: next })}
-          onCreated={(eventId) => write({ tab: "sell", event: eventId })}
+          onCreated={(eventId) =>
+            // 05 §3.2 jumps to ticket types; in real mode there is no Registration yet.
+            write(ticketingAvailable ? { tab: "sell", event: eventId } : { event: eventId })
+          }
           onOpenSell={(eventId) => write({ tab: "sell", event: eventId })}
           onChanged={() => void loadEvents()}
         />
       )}
 
-      {activeTab === "sell" && (
+      {activeTab !== "events" && !ticketingAvailable && (
+        <div className="card">
+          <Banner kind="warn">{TICKETING_PENDING}</Banner>
+          <Button onClick={() => write({ tab: "events" })}>Về tab Sự kiện của tôi</Button>
+        </div>
+      )}
+
+      {activeTab === "sell" && ticketingAvailable && (
         <SellTab
           events={events}
           eventId={activeEventId}
@@ -211,13 +235,15 @@ export function OrganizerPage() {
         />
       )}
 
-      {activeTab === "checkin" && canCheckIn && (
+      {activeTab === "checkin" && canCheckIn && ticketingAvailable && (
         <CheckInTab events={events} eventId={activeEventId} onEventChange={(eventId) => write({ event: eventId })} />
       )}
 
       {loadingEvents && events.length === 0 && <Skeleton height={200} />}
-      {!loadingEvents && events.length === 0 && activeTab !== "events" && eventsError === null && (
+      {ticketingAvailable && !loadingEvents && events.length === 0 && activeTab !== "events" && eventsError === null && (
         <Banner kind="warn">Tổ chức chưa có event nào. Tạo event ở tab Sự kiện trước.</Banner>
+      )}
+        </>
       )}
 
       {creatingOrg && (

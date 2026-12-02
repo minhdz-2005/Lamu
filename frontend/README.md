@@ -32,7 +32,7 @@ cp .env.example .env.local
 # IDENTITY_GATEWAY_URL=http://127.0.0.1:8080
 ```
 
-`NEXT_PUBLIC_AUTH_MODE` là build-time: restart dev hoặc rebuild/start production và reload mọi tab sau khi đổi. Các endpoint auth, Profile và các endpoint tổ chức/lời mời được allowlist đi qua `/api/identity/...` → Gateway `/api/...` → Identity. Upstream là origin server-only cố định, không có `/api` ở cuối. Event, vé và thanh toán vẫn dùng `/api` mock. JWT thật chỉ gắn vào API Identity. `NEXT_PUBLIC_API_BASE_URL` cũ không còn dùng.
+`NEXT_PUBLIC_AUTH_MODE` là build-time: restart dev hoặc rebuild/start production và reload mọi tab sau khi đổi. Các endpoint auth, Profile và các endpoint tổ chức/lời mời được allowlist đi qua `/api/identity/...` → Gateway `/api/...` → Identity. Upstream là origin server-only cố định, không có `/api` ở cuối. API Event cũng đi đường này: trang `/organizer` (tạo, xem, publish, hủy, danh sách) gửi JWT; `/events` và `/events/<slug>` (composition `/api/public/events/{slug}/details`) không gửi token. Vé, giữ chỗ, check-in và thanh toán vẫn dùng `/api` mock. JWT thật chỉ gắn vào API Identity và Event. `NEXT_PUBLIC_API_BASE_URL` cũ không còn dùng.
 
 Canonical HTTP [Identity v1.5.0](../shared/contracts/http/identity.openapi.json) sinh consumer types và Gateway projection. Web Locks bắt buộc cho writer phiên real (browser mới, HTTPS hoặc localhost); chờ lock tối đa 15s. Một record localStorage `lamu.session.v2.real|mock` chứa generation, cặp token và cache. Không nhập token legacy `luma.access/refresh/profile`; không copy giữa mode. localStorage vẫn có rủi ro XSS theo quyết định được chấp nhận; reset token chỉ ở memory.
 

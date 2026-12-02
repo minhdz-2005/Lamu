@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Badge, Banner, Button, ErrorState, Skeleton, EventStatusBadge } from "@/components/ui";
 import { request } from "@/lib/apiClient";
+import { authMode } from "@/lib/authMode";
 import { copyText } from "@/lib/clipboard";
 import { redirectToAuth, isAuthenticated } from "@/lib/auth";
 import { ApiException, describeError } from "@/lib/errors";
@@ -77,7 +78,8 @@ export function EventDetailPage({ slug, degradedParam }: { slug: string; degrade
       if (!quiet) setLoading(true);
       try {
         const composition = await request<EventDetailsComposition>(
-          `/public/events/${slug}/details${degradedParam ? `?degraded=${degradedParam}` : ""}`,
+          // ?degraded= is a mock-only switch; the real proxy forwards no query here.
+          `/public/events/${slug}/details${degradedParam && authMode === "mock" ? `?degraded=${degradedParam}` : ""}`,
         );
         setData(composition);
         if (composition.event) eventIdRef.current = composition.event.id;

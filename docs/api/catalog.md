@@ -112,6 +112,24 @@ P8/D09/F05: [Event resolver OpenAPI 0.1.0-draft](../../shared/contracts/http/eve
 
 Payload `EventPublished` và `EventCancelled` gồm `event_id`, `organization_id`, `slug`, `title`, `status`, `starts_at`, `ends_at`, `cancelled_reason` — đủ để Registration và Payment phản ứng mà không gọi lại Event. `EventUpdated` gồm `event_id`, `slug`, `title`, `status`, `starts_at`, `ends_at` để Registration ghi đè `event_snapshot`.
 
+### Hiện thực local 0.3.0-draft (chờ owner/consumer review, chưa freeze)
+
+Contract máy kiểm được: [Event OpenAPI 0.3.0-draft](../../shared/contracts/http/event.openapi.json); Gateway projection thêm `/api` cho mọi route trên (trừ health) trong [gateway.openapi.json](../../shared/contracts/http/gateway.openapi.json), sinh bằng `scripts/contract-projection.cjs`. Message: [EventPublished](../../shared/contracts/events/event-published.v1.schema.json), [EventUpdated](../../shared/contracts/events/event-updated.v1.schema.json), [EventCancelled](../../shared/contracts/events/event-cancelled.v1.schema.json) v1, kiểm bằng `npm run contracts:events`. Bảng trên giữ nguyên làm danh mục; các điểm dưới là quyết định hiện thực cần duyệt:
+
+- Kiểm quyền qua Identity `POST /internal/authorization/check`, `organization_id` lấy từ `event_db` (với ORG thì bằng `orgId`): `allowed:false` → 403; Identity lỗi/trả sai → 502 `UPSTREAM_UNAVAILABLE`, quá giờ → 504 `UPSTREAM_TIMEOUT`, không retry, không cache. `EVENT_AUTHORIZER=local` chỉ dùng cho smoke (503 ngoài `APP_ENV=local`).
+- Lỗi 409 trạng thái dùng mã chung `CONFLICT`; ngoài catalog có thêm 401 (thiếu/sai `X-User-Id`), 429, 502/504 (Identity). Id/org không phải UUID trả 404.
+- D09 provider `GET /internal/events/{eventId}/authorization-context` → `{event_id, organization_id}`, mọi trạng thái; 400 id sai định dạng, 404 không có. Không qua Gateway. Đúng [draft 0.1.0](../../shared/contracts/http/event-context.draft.openapi.json); adapter phía Identity chưa làm.
+- Composition `GET /api/public/events/{slug}/details` ([gateway-composition.openapi.json](../../shared/contracts/http/gateway-composition.openapi.json) 0.1.0-draft): `organization` luôn `null` + degraded (Identity chưa có tra theo id), `availability` từ Registration khi có `REGISTRATION_URL`. Slug không thấy → 404; không đọc được event → 502 (hai nguồn còn lại cần `event.id`).
+- Outbox lưu `correlation_id` = `X-Request-Id`; worker publish theo [messaging.md](messaging.md): `luma.event`, `event.<action>.v1`, khai báo sẵn `registration.event-snapshot` và `payment.event-cancelled`.
+- Danh sách tổ chức trả `{items:[{id,title,slug,status,starts_at,ends_at}],total,limit,offset}`; `from`/`to` lọc `starts_at` trong `[from, to)`; chỉ nhận `status/from/to/limit/offset`.
+- `PATCH` bắt buộc `If-Match` (`3` hoặc `"3"`), body ít nhất một field trong `title/slug/description/starts_at/ends_at/venue`. Không đổi gì → 200 giữ version, không phát message. `CANCELLED` chỉ đọc. Sau PUBLISHED: đổi slug → 409 `CONFLICT`; đổi giờ → 409 `TIME_LOCKED` **luôn luôn** (fail closed) vì chưa có `sold + reserved` từ Registration.
+- `EventUpdated`/`EventCancelled` chỉ phát khi event đã từng PUBLISHED; sửa hoặc hủy DRAFT không phát.
+- `GET /public/events` chỉ trả PUBLISHED, `q` khớp chuỗi con không phân biệt hoa thường trên title/slug (`%`, `_` khớp đúng ký tự), item mang `organization_id` thay cho `organization_slug` vì Event không sở hữu slug tổ chức — cần chốt nơi bổ sung (composition Gateway hay Identity).
+- `GET /public/events/{slug}` trả thêm `id`, `slug`; thấy được PUBLISHED và CANCELLED đã từng publish. Slug chỉ unique trong một tổ chức: nhiều event trùng thì ưu tiên PUBLISHED rồi `published_at` sớm nhất — cần chốt.
+- Theo §0, `POST /events`, `/publish`, `/cancel` **không** nhận `Idempotency-Key`. Gửi trùng bị chặn bằng ràng buộc tự nhiên: tạo lặp cùng slug trong tổ chức → 409 `SLUG_TAKEN` (unique `(organization_id, slug)`); publish/hủy lặp → 409 `CONFLICT` (update có điều kiện theo trạng thái, không ghi outbox lần hai). `PATCH` dùng `If-Match` (version).
+- `event-worker` (profile `event`) đẩy outbox lên exchange `luma.event` với publisher confirm + mandatory, routing key `event.published.v1`/`event.updated.v1`/`event.cancelled.v1` theo [messaging.md](messaging.md) (bản nháp chờ duyệt). Envelope sai schema hoặc quá 20 lần thử thì `PARKED`.
+- Đối chiếu nguyên lý học phần (SOLID, Microservices, SOA): [báo cáo](../../services/event-service/report/REPORT_EVENT_DESIGN_PRINCIPLES_01.md).
+
 ## 3. Registration & Ticketing Service (`registration_db`)
 
 | API | Làm gì | Vào → Ra | Lỗi | Quyền | Event / bảng ghi |

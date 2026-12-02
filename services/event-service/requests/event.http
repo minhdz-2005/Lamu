@@ -1,0 +1,134 @@
+### Event Service — manual requests (VS Code REST Client / JetBrains HTTP Client)
+# Direct to the service on the local test port (docker-compose.override.yml).
+# Through the Gateway: @base = http://localhost:8080/api and a Bearer token
+# instead of X-User-Id (the Gateway sets that header from the verified JWT).
+# No Idempotency-Key (catalog §0): a repeated create hits SLUG_TAKEN, a repeated publish/cancel hits 409.
+@base = http://localhost:8091
+@user = 22222222-2222-4222-8222-222222222222
+@org = 11111111-1111-4111-8111-111111111111
+
+### Liveness
+GET {{base}}/healthz
+
+### Readiness (event_db reachable)
+GET {{base}}/readyz
+
+### Create a DRAFT event -> 201 {event_id, version}
+# @name create
+POST {{base}}/events
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "organization_id": "{{org}}",
+  "title": "Hội thảo SOA 2026",
+  "slug": "hoi-thao-soa-2026",
+  "description": "Giới thiệu kiến trúc microservices",
+  "starts_at": "2026-12-20T09:00:00+07:00",
+  "ends_at": "2026-12-20T17:00:00+07:00",
+  "venue": { "name": "Hội trường A", "address": "227 Nguyễn Văn Cừ, Q5" }
+}
+
+### Read it back -> 200, times in UTC (09:00+07:00 == 02:00Z)
+# @name read
+GET {{base}}/events/{{create.response.body.event_id}}
+X-User-Id: {{user}}
+
+### Edit the DRAFT: If-Match = the version just read -> 200 {event_id, version+1}
+# Send "Read it back" again before re-running, or you get 409 CONFLICT.
+PATCH {{base}}/events/{{create.response.body.event_id}}
+Content-Type: application/json
+X-User-Id: {{user}}
+If-Match: {{read.response.body.version}}
+
+{
+  "title": "Hội thảo SOA 2026 (cập nhật)",
+  "venue": { "name": "Hội trường B", "address": "227 Nguyễn Văn Cừ, Q5" }
+}
+
+### Stale version -> 409 CONFLICT
+PATCH {{base}}/events/{{create.response.body.event_id}}
+Content-Type: application/json
+X-User-Id: {{user}}
+If-Match: 999
+
+{ "title": "Ghi đè" }
+
+### Same slug in the same organization -> 409 SLUG_TAKEN
+POST {{base}}/events
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "organization_id": "{{org}}",
+  "title": "Bản trùng",
+  "slug": "hoi-thao-soa-2026",
+  "description": "Trùng slug",
+  "starts_at": "2026-12-21T09:00:00+07:00",
+  "ends_at": "2026-12-21T17:00:00+07:00",
+  "venue": {}
+}
+
+### Missing X-User-Id -> 401 UNAUTHENTICATED
+GET {{base}}/events/{{create.response.body.event_id}}
+
+### Unknown id -> 404 NOT_FOUND
+GET {{base}}/events/44444444-4444-4444-8444-444444444444
+X-User-Id: {{user}}
+
+### Organizer calendar: events of one organization -> 200 {items, total, limit, offset}
+# Optional: status=DRAFT|PUBLISHED|CANCELLED, from/to (ISO with offset, %2B = "+"), limit 1-100, offset
+GET {{base}}/organizations/{{org}}/events?limit=10
+X-User-Id: {{user}}
+
+### Filter: published events starting from 20/12 (Vietnam time)
+GET {{base}}/organizations/{{org}}/events?status=PUBLISHED&from=2026-12-20T00:00:00%2B07:00
+X-User-Id: {{user}}
+
+### Publish the event created above: DRAFT -> PUBLISHED, writes EventPublished to outbox
+POST {{base}}/events/{{create.response.body.event_id}}/publish
+X-User-Id: {{user}}
+
+### Publish again -> 409 CONFLICT (only DRAFT can be published)
+POST {{base}}/events/{{create.response.body.event_id}}/publish
+X-User-Id: {{user}}
+
+### Cancel with a reason -> 200; writes EventCancelled because it was PUBLISHED
+POST {{base}}/events/{{create.response.body.event_id}}/cancel
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "reason": "Diễn giả không thể tham dự"
+}
+
+### Cancel without reason -> 400 VALIDATION_FAILED
+POST {{base}}/events/{{create.response.body.event_id}}/cancel
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{}
+
+### PUBLIC: search published events (no X-User-Id). q matches title or slug.
+GET {{base}}/public/events?q=hoi-thao&limit=10
+
+### PUBLIC: detail by slug -> 200 while PUBLISHED or CANCELLED after publish; DRAFT -> 404
+GET {{base}}/public/events/hoi-thao-soa-2026
+
+### Double submit: send this twice -> 201, then 409 SLUG_TAKEN; still one row in DB.
+POST {{base}}/events
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "organization_id": "{{org}}",
+  "title": "Gửi hai lần vẫn một event",
+  "slug": "double-submit-demo",
+  "description": "Gửi trùng bị chặn bởi slug unique",
+  "starts_at": "2026-12-22T09:00:00+07:00",
+  "ends_at": "2026-12-22T11:00:00+07:00",
+  "venue": {}
+}
+
+### D09 (nội bộ, Identity gọi): tổ chức sở hữu event, kể cả DRAFT. Không cần X-User-Id
+GET {{base}}/internal/events/{{create.response.body.event_id}}/authorization-context

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   allowsIdentityRequest,
+  identityQueryKeys,
   isIdentityUuid,
-  paginatedIdentityPath,
+  publicEventPath,
 } from "./authMode";
 
 const maxBodyBytes = 64 * 1024;
@@ -58,16 +59,21 @@ export async function proxyIdentity(
     return fail(404, "NOT_FOUND");
   const query = incoming.searchParams;
   const seen = new Set<string>();
+  const allowed = request.method === "GET" ? identityQueryKeys(pathname) : [];
   for (const [key, value] of query) {
     const number = Number(value);
+    const numeric = key === "limit" || key === "offset";
     if (
-      request.method !== "GET" ||
-      !paginatedIdentityPath(pathname) ||
-      !["limit", "offset"].includes(key) ||
+      !allowed.includes(key) ||
       seen.has(key) ||
-      !/^\d+$/.test(value) ||
-      number > (key === "limit" ? 100 : 2147483647) ||
-      (key === "limit" && number < 1)
+      (numeric &&
+        (!/^\d+$/.test(value) ||
+          number > (key === "limit" ? 100 : 2147483647) ||
+          (key === "limit" && number < 1))) ||
+      (key === "q" && value.length > 200) ||
+      // RFC3339 with offset, as Event requires; Event re-validates.
+      (key === "from" &&
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value))
     )
       return fail(400, "VALIDATION_FAILED");
     seen.add(key);
@@ -92,7 +98,7 @@ export async function proxyIdentity(
       "X-Request-Id": requestId,
     });
     const bearer = request.headers.get("authorization");
-    if (bearer) headers.set("Authorization", bearer);
+    if (bearer && !publicEventPath(pathname)) headers.set("Authorization", bearer);
     const idempotencyKey = request.headers.get("idempotency-key");
     if (idempotencyKey && request.method !== "GET")
       headers.set("Idempotency-Key", idempotencyKey);

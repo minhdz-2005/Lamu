@@ -116,6 +116,12 @@ services:
       dockerfile: gateway/Dockerfile
     environment:
       IDENTITY_URL: http://identity-service:8080
+      # Event routes answer 502 until the event profile is also up.
+      EVENT_URL: ${EVENT_URL:-http://event-service:8080}
+      # Composition /api/public/events/{slug}/details reads availability here;
+      # registration-service is always in the stack, so default to it. Unset
+      # explicitly ("REGISTRATION_URL=") to report availability as degraded.
+      REGISTRATION_URL: ${REGISTRATION_URL-http://registration-service:8080}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
@@ -132,6 +138,67 @@ services:
       interval: 5s
       timeout: 4s
       retries: 15
+    networks: [backend]
+  # Event Service: docker compose --profile event up --build -d --wait event-service
+  event-migrate:
+    profiles: [event]
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+      target: tools
+    command: ["npm", "run", "db:deploy", "-w", "@lamu/event"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
+    depends_on:
+      event-db:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+  event-service:
+    profiles: [event]
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
+      IDENTITY_URL: http://identity-service:8080
+      # identity: every write/read asks POST /internal/authorization/check
+      # (needs the m1 profile up). local: allow all, only with APP_ENV=local,
+      # for the smoke test without Identity.
+      EVENT_AUTHORIZER: ${EVENT_AUTHORIZER:-identity}
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-3000}
+      APP_ENV: ${APP_ENV:-local}
+      HTTP_LOG: "1"
+      # Per-IP limit; behind the Gateway all users share one IP, and the
+      # Gateway already limits each client.
+      RATE_LIMIT_MAX: ${EVENT_RATE_LIMIT_MAX:-300}
+    depends_on:
+      event-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    networks: [backend]
+  # Publishes event_db outbox rows to RabbitMQ (luma.event). Same image as
+  # event-service; runs with: docker compose --profile event up -d event-worker
+  event-worker:
+    profiles: [event]
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+    command: ["node", "services/event-service/dist/messaging/main.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@event-db:5432/event_db
+      RABBITMQ_USER: ${RABBITMQ_USER:-luma}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-local_dev_only}
+    depends_on:
+      event-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    stop_grace_period: 20s
     networks: [backend]
   identity-db:
     image: postgres:16-alpine
@@ -230,7 +297,66 @@ services:
     depends_on:
       identity-migrate:
         condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     stop_grace_period: 20s
+    networks: [backend]
+
+  registration-service:
+    build:
+      context: ./services/registration-service
+    environment:
+      DB_HOST: registration-db
+      DB_PORT: 5432
+      DB_NAME: registration_db
+      POSTGRES_USER: ${POSTGRES_USER:-lumasoa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_only}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-luma}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-local_dev_only}
+    depends_on:
+      registration-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [backend]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    restart: unless-stopped
+    networks: [backend]
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@notification-db:5432/notification_db?schema=public
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-luma}:${RABBITMQ_PASSWORD:-local_dev_only}@rabbitmq:5672
+      NOTIFICATION_SMTP_HOST: ${NOTIFICATION_SMTP_HOST:-mailpit}
+      NOTIFICATION_SMTP_PORT: ${NOTIFICATION_SMTP_PORT:-1025}
+      NOTIFICATION_SMTP_SECURE: ${NOTIFICATION_SMTP_SECURE:-false}
+      NOTIFICATION_SMTP_USER: ${NOTIFICATION_SMTP_USER:-}
+      NOTIFICATION_SMTP_PASSWORD: ${NOTIFICATION_SMTP_PASSWORD:-}
+      NOTIFICATION_MAIL_FROM: ${NOTIFICATION_MAIL_FROM:-Lamu Notifications <no-reply@luma.local>}
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
     networks: [backend]
 
 # M1: docker compose --profile m1 up --build gateway

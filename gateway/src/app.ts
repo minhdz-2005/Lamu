@@ -12,6 +12,19 @@ import {
   PublicOrganizationsController,
 } from "./routes/organizations.controller";
 import { JwtGuard } from "./auth/jwt.guard";
+import {
+  EVENT_URL,
+  EventsController,
+  PublicEventsController,
+} from "./routes/events.controller";
+import {
+  PublicTicketCatalogController,
+  RegistrationsController,
+} from "./routes/registrations.controller";
+import {
+  EventDetailsController,
+  REGISTRATION_URL,
+} from "./composition/event-details.controller";
 import { SwaggerModule, type OpenAPIObject } from "@nestjs/swagger";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -32,7 +45,11 @@ class HealthController {
     fail(503, "SERVICE_UNAVAILABLE", "Identity not ready");
   }
 }
-export async function createGatewayApp(config: Config) {
+export async function createGatewayApp(
+  config: Config,
+  eventUrl?: string,
+  registrationUrl?: string,
+) {
   @Module({
     controllers: [
       HealthController,
@@ -42,11 +59,18 @@ export async function createGatewayApp(config: Config) {
       InvitationsController,
       OrganizationsController,
       PublicOrganizationsController,
+      EventsController,
+      EventDetailsController,
+      PublicEventsController,
+      RegistrationsController,
+      PublicTicketCatalogController,
     ],
     providers: [
       ProxyService,
       JwtGuard,
       { provide: GATEWAY_CONFIG, useValue: config },
+      { provide: EVENT_URL, useValue: eventUrl },
+      { provide: REGISTRATION_URL, useValue: registrationUrl },
     ],
   })
   class GatewayModule {}
