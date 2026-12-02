@@ -7,7 +7,7 @@ import { Badge, Banner, Button, Field, Select, Skeleton, focusField } from "@/co
 import { request } from "@/lib/apiClient";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, formatMoney, toDecimal, toInputValue, toRfc3339 } from "@/lib/format";
-import type { AvailabilityItem, OrganizerEvent, Paged } from "@/lib/types";
+import type { AvailabilityItem, OrganizerEvent } from "@/lib/types";
 import type { Right } from "./rights";
 
 interface Props {
@@ -47,8 +47,8 @@ export function SellTab({ events, eventId, onEventChange, rights, onGoToEvents }
     setError(null);
     setNotPublished(false);
     try {
-      const data = await request<Paged<AvailabilityItem>>(`/events/${eventId}/availability`);
-      setRows(data.items);
+      const rows = await request<AvailabilityItem[]>(`/events/${eventId}/availability`);
+      setRows(rows);
     } catch (err) {
       setRows(null);
       if (err instanceof ApiException && err.code === "CONFLICT") setNotPublished(true);

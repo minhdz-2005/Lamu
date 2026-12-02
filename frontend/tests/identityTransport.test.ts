@@ -200,10 +200,37 @@ test("organizer event API goes through the Gateway only at the Event Service pat
       assert.equal(allowsIdentityRequest(candidate, path), candidate === method);
   }
   assert.ok(identityPath(`/organizations/${org}/events?limit=100`));
-  // Registration-owned paths stay on the mock API.
-  assert.ok(!identityPath(`/events/${event}/availability`));
-  assert.ok(!identityPath(`/events/${event}/ticket-types`));
+  // Registration-owned catalog reads are public on the Gateway, not on the mock.
+  assert.ok(identityPath(`/events/${event}/availability`));
+  assert.ok(identityPath(`/events/${event}/ticket-types`));
   assert.ok(!identityPath("/events/not-an-id/publish"));
+});
+
+test("registration flows go through the Gateway with exact method gates", () => {
+  const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const reservation = "d3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const ticketType = "e3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const routes: Array<[string, string[]]> = [
+    [`/events/${event}/reservations`, ["POST"]],
+    [`/reservations/${reservation}`, ["GET", "DELETE"]],
+    ["/users/me/tickets", ["GET"]],
+    [`/events/${event}/tickets`, ["GET"]],
+    ["/tickets/check-in", ["POST"]],
+    [`/events/${event}/ticket-types`, ["GET", "POST"]],
+    [`/events/${event}/availability`, ["GET"]],
+    [`/ticket-types/${ticketType}`, ["PATCH"]],
+  ];
+  for (const [path, methods] of routes) {
+    assert.ok(identityPath(path), path);
+    for (const candidate of ["GET", "POST", "PUT", "PATCH", "DELETE"])
+      assert.equal(
+        allowsIdentityRequest(candidate, path),
+        methods.includes(candidate),
+        `${candidate} ${path}`,
+      );
+  }
+  assert.ok(!identityPath("/reservations/not-an-id"));
+  assert.ok(!allowsIdentityRequest("DELETE", `/events/${event}/reservations`));
 });
 
 test("idKey returns a UUID for the reservation Idempotency-Key", () => {
