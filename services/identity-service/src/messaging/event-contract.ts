@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Envelope } from "./outbox.repository";
 
-export const EXCHANGE = "lamu.events";
+// luma.<domain> like the other producers (luma.event, luma.registration,
+// luma.payment); a broker policy or dashboard filtered on "luma." must not miss
+// Identity. The old lamu.events exchange is orphaned by this rename: delete it
+// once no consumer is bound.
+export const EXCHANGE = "luma.identity";
 export const QUEUE = "identity.m3.delivery.v1";
 export const ROUTES: Readonly<Record<string, string>> = Object.freeze({
   UserRegistered: "identity.user.registered.v1",

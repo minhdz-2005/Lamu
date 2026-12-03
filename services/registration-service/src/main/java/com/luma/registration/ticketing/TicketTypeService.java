@@ -41,8 +41,16 @@ public class TicketTypeService {
                 "SELECT organization_id, status FROM event_snapshot WHERE event_id = ?",
                 (rs, rowNum) -> new SnapshotRow(rs.getString("organization_id"), rs.getString("status")),
                 eventId);
-        if (rows.isEmpty() || !"PUBLISHED".equals(rows.getFirst().status())) {
-            throw new ApiException(HttpStatus.CONFLICT, "CONFLICT",
+        if (rows.isEmpty()) {
+            // Registration only ever sees an event through EventPublished, so no row
+            // means either the snapshot is still in flight (measured lag < 1s) or the
+            // event was never published. Retry-After makes the first case actionable
+            // without pretending to know which one it is.
+            throw new ApiException(HttpStatus.CONFLICT, "EVENT_NOT_READY",
+                    "Registration chưa có dữ liệu event (event chưa publish hoặc snapshot đang trên đường về); thử lại sau vài giây.", 2L);
+        }
+        if (!"PUBLISHED".equals(rows.getFirst().status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "EVENT_NOT_PUBLISHED",
                     "Event chưa publish, chưa tạo được loại vé.");
         }
         // Quyền hỏi Identity TRƯỚC khi mở transaction (BR-INV-03: không giữ connection khi gọi network).

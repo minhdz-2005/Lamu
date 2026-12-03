@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { type Config, fail, headerValues } from "@lamu/runtime";
+import { requiresIdempotencyKey } from "./idempotency";
 export const GATEWAY_CONFIG = Symbol("GATEWAY_CONFIG");
 @Injectable()
 export class ProxyService {
@@ -24,18 +25,7 @@ export class ProxyService {
       // Express trust proxy defaults to false. Client forwarding headers are ignored.
       "x-client-ip": req.ip ?? req.socket.remoteAddress ?? "unknown",
     };
-    if (
-      (req.method === "POST" && path === "/organizations") ||
-      (req.method === "POST" &&
-        (/^\/organizations\/[^/]+\/members\/invitations(?:\/[^/]+\/revoke)?$/.test(
-          path,
-        ) ||
-          /^\/users\/me\/invitations\/[^/]+\/(accept|decline)$/.test(path))) ||
-      (req.method === "PUT" &&
-        /^\/organizations\/[^/]+\/members\/[^/]+\/roles$/.test(path)) ||
-      // Catalog §Idempotency: the only Registration write that takes a key.
-      (req.method === "POST" && /^\/events\/[^/]+\/reservations$/.test(path))
-    ) {
+    if (requiresIdempotencyKey(req.method, path)) {
       const keys = headerValues(req, "idempotency-key");
       if (!keys.length)
         fail(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key required");
