@@ -4957,7 +4957,7 @@
           "Gateway composition"
         ],
         "summary": "Event detail page in one request: event + organization + availability",
-        "description": "Sources: Event GET /public/events/{slug}; organization: none yet (Identity has no id -> {name, slug} read, so organization is always degraded for now); Registration GET /events/{eventId}/availability when REGISTRATION_URL is configured. 404 when Event answers 404 (unknown slug or DRAFT). 502 when the event itself cannot be read, since the other two sources need its id. Cache-Control: no-store (availability must not be cached more than 5 seconds).",
+        "description": "Sources: Event GET /public/events/{slug}; Identity GET /internal/organizations/{orgId}/summary (id from the Event payload, so the organization source is resolved rather than always degraded); Registration GET /events/{eventId}/availability when REGISTRATION_URL is configured. A source that fails becomes null and is named in degraded_sources; 404 when Event answers 404 (unknown slug or DRAFT); 502 only when the event itself cannot be read, since the other two sources need its id. Cache-Control: no-store, because availability counts must not be served stale.",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -6173,6 +6173,27 @@
           },
           "cover": {
             "$ref": "#/components/schemas/MediaDisplay"
+          }
+        }
+      },
+      "OrganizationSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
           }
         }
       },

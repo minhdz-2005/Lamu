@@ -131,7 +131,14 @@ services:
       HTTP_LOG: "1"
     ports: ["${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:8080"]
     depends_on:
+      # Started, not healthy: Identity only backs /api/auth and the composition's
+      # organization source, so an Identity outage must degrade those routes rather
+      # than keep the Gateway from starting and taking public pages down with it.
       identity-service:
+        condition: service_started
+      # Image HEALTHCHECK (Dockerfile) defines this status; profile-less service,
+      # always in the stack, so the wait is safe for m1/m3 commands.
+      registration-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

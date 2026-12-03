@@ -147,4 +147,9 @@ export class OrganizationQueriesController {
   ) {
     return this.organizations.publicUser(uuid(user));
   }
+  @Get("internal/organizations/:orgId/summary") summary(
+    @Param("orgId") org: string,
+  ) {
+    return this.organizations.organizationSummary(uuid(org));
+  }
 }

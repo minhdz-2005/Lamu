@@ -17,7 +17,6 @@ import type {
   EventDetailsComposition,
   IssuedTicket,
   MyTicket,
-  Paged,
   ReservationCreateResult,
   ReservationState,
 } from "@/lib/types";
@@ -121,8 +120,8 @@ export function EventDetailPage({ slug, degradedParam }: { slug: string; degrade
   }, [loadComposition]);
 
   const collectTickets = useCallback(async (eventId: string): Promise<IssuedTicket[]> => {
-    const mine = await request<Paged<MyTicket>>("/users/me/tickets");
-    return mine.items
+    const mine = await request<MyTicket[]>("/users/me/tickets");
+    return mine
       .filter((ticket) => ticket.event_id === eventId)
       .map<IssuedTicket>((ticket) => ({
         ticket_id: ticket.ticket_id,
