@@ -33,7 +33,7 @@ Quy tắc: `message_id` trên broker chính là `event_id` envelope, nên consum
 
 Nguồn schema JSON là thư mục này; tên queue và routing key ghi trong `docs/api/messaging.md` khi freeze hợp đồng.
 
-Event Service đã có bản nháp `event-published`, `event-updated`, `event-cancelled` v1 (`*.v1.schema.json` + `fixtures/`), khớp payload bảng trên, envelope `aggregate_type=event`, `producer=event-service`, `aggregate_id = payload.event_id`. `EventUpdated` chỉ phát khi event đang PUBLISHED; DRAFT không phát message nào. Kiểm bằng `npm run contracts:events`; smoke test của service đối chiếu các dòng outbox thật với schema, và `event-worker` kiểm lại schema trước khi publish. Delivery theo [messaging.md](../../../docs/api/messaging.md) (bản nháp chờ duyệt): exchange `luma.event`, routing key `event.published.v1`/`event.updated.v1`/`event.cancelled.v1`, queue `registration.event-snapshot` và `payment.event-cancelled`. `producer` giữ `event-service` (cùng quy ước Identity `identity-service`), khác giá trị `event` ở messaging §5: cần nhóm chốt một cách.
+Event Service đã có bản nháp `event-published`, `event-updated`, `event-cancelled` v1 (`*.v1.schema.json` + `fixtures/`), khớp payload bảng trên, envelope `aggregate_type=event`, `producer=event`, `aggregate_id = payload.event_id`. `EventUpdated` chỉ phát khi event đang PUBLISHED; DRAFT không phát message nào. Kiểm bằng `npm run contracts:events`; smoke test của service đối chiếu các dòng outbox thật với schema, và `event-worker` kiểm lại schema trước khi publish. Delivery theo [messaging.md](../../../docs/api/messaging.md) (bản nháp chờ duyệt): exchange `luma.event`, routing key `event.published.v1`/`event.updated.v1`/`event.cancelled.v1`, queue `registration.event-snapshot` và `payment.event-cancelled`. `producer` dùng giá trị ngắn `event`/`identity`, khớp messaging §5 (nhóm chốt Option A, 2026-12-02).
 
 M3 A–E đã được người dùng xác nhận riêng ngày 14/11/2026: [messaging v1](../../../docs/api/messaging.md), [ADR 0005](../../../docs/adr/0005-m3-outbox-delivery.md). `lamu.events` topic/durable, queue local `identity.m3.delivery.v1` durable/classic; ba routing key theo messaging authority. Worker giữ envelope/payload/revision outbox gốc, messageId=event_id, persistent/mandatory/confirm; return+ACK không SENT. SENT chỉ xác nhận route tới ít nhất một queue, delivery queue đích cần evidence riêng. Schema/trigger v1 giữ nguyên; không consumer MUST mới. [Evidence P7](../../../services/identity-service/report/REPORT_M3_P7_OUTBOX_DELIVERY_01.md) ghi từng gate, không dùng producer tests làm proof delivery.
 
@@ -61,7 +61,7 @@ MembershipChanged là **snapshot đầy đủ của một membership sau mutatio
 | `occurred_at` | RFC3339 UTC, thời điểm mutation được ghi nhận; retry giữ giá trị gốc, không dùng làm khóa ordering |
 | `aggregate_type` | `membership` |
 | `aggregate_id` | UUID bằng payload.membership_id |
-| `producer` | `identity-service` |
+| `producer` | `identity` |
 | `payload` | Snapshot theo bảng dưới; không chứa password/hash password, session, access/refresh token |
 
 ### Payload và mapping scope
@@ -90,7 +90,7 @@ Nếu persistence Identity lưu resource_id NULL cho assignment ORG theo F07, pr
   "occurred_at": "2026-11-13T02:00:00Z",
   "aggregate_type": "membership",
   "aggregate_id": "20000000-0000-4000-8000-000000000001",
-  "producer": "identity-service",
+  "producer": "identity",
   "payload": {
     "membership_id": "20000000-0000-4000-8000-000000000001",
     "organization_id": "30000000-0000-4000-8000-000000000001",

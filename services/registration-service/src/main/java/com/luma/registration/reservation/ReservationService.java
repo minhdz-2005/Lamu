@@ -55,7 +55,7 @@ public class ReservationService {
     public record IssuedTicket(String ticketId, String code, String ticketTypeName, String status) {
     }
 
-    public record FreeResponse(String registrationId, List<IssuedTicket> tickets) {
+    public record FreeResponse(String reservationId, String registrationId, List<IssuedTicket> tickets) {
     }
 
     private record ExistingReservation(UUID id, UUID eventId, String userId, String status, Instant expiresAt) {
@@ -234,7 +234,7 @@ public class ReservationService {
                     "event_title", snapshot.title(),
                     "event_starts_at", rfc3339(snapshot.startsAt())));
         }
-        return new FreeResponse(registrationId.toString(), tickets);
+        return new FreeResponse(reservationId.toString(), registrationId.toString(), tickets);
     }
 
     /**
@@ -345,7 +345,7 @@ public class ReservationService {
                     .map(row -> new IssuedTicket(row.get("id").toString(), (String) row.get("code"),
                             (String) row.get("name"), (String) row.get("status")))
                     .toList();
-            return new FreeResponse(registrationId.toString(), tickets);
+            return new FreeResponse(existing.id().toString(), registrationId.toString(), tickets);
         }
         return new HeldResponse(existing.id().toString(), existing.status(),
                 existing.expiresAt() == null ? null : OffsetDateTime.ofInstant(existing.expiresAt(), ZoneOffset.UTC),

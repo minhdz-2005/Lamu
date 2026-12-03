@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 // the same transaction as the state change (transactional outbox); the worker
 // publishes the stored envelope unchanged.
 
-export const PRODUCER = "event-service";
+export const PRODUCER = "event";
 // Topology from docs/api/messaging.md §1–§3 (draft pending team approval):
 // one topic exchange per producer, routing key <aggregate>.<action>.v<major>.
 export const EXCHANGE = "luma.event";

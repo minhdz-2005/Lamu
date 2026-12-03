@@ -185,6 +185,9 @@
           "registrationId": {
             "type": "string"
           },
+          "reservationId": {
+            "type": "string"
+          },
           "tickets": {
             "items": {
               "$ref": "#/components/schemas/IssuedTicket"
@@ -890,7 +893,7 @@
   "servers": [
     {
       "description": "Generated server url",
-      "url": "http://localhost:8080"
+      "url": "http://127.0.0.1:8085"
     }
   ]
 }

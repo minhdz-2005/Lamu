@@ -80,6 +80,7 @@ class ReservationFreeTest {
         String body = reserve(eventId, "free-1", 2)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.registration_id").isString())
+                .andExpect(jsonPath("$.reservation_id").isString())
                 .andExpect(jsonPath("$.tickets", org.hamcrest.Matchers.hasSize(2)))
                 .andExpect(jsonPath("$.tickets[0].code",
                         org.hamcrest.Matchers.matchesPattern("^LUMA-[0-9A-F]{4}-[0-9A-F]{4}$")))
@@ -88,6 +89,10 @@ class ReservationFreeTest {
                 .andReturn().getResponse().getContentAsString();
 
         String registrationId = com.jayway.jsonpath.JsonPath.read(body, "$.registration_id");
+        // reservation_id phải là id thật để client gọi lại được GET/DELETE /reservations/{id}.
+        String reservationId = com.jayway.jsonpath.JsonPath.read(body, "$.reservation_id");
+        assertThat(jdbc.queryForObject("SELECT id FROM reservations WHERE event_id = ?", UUID.class, eventId))
+                .isEqualTo(UUID.fromString(reservationId));
         assertThat(jdbc.queryForObject("SELECT status FROM reservations WHERE event_id = ?", String.class, eventId))
                 .isEqualTo("CONFIRMED");
         assertThat(jdbc.queryForObject("SELECT sold FROM inventory WHERE ticket_type_id = ?",
