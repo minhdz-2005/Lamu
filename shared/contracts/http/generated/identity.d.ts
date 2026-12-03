@@ -215,6 +215,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/organizations/{orgId}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organization name and slug by id (Gateway composition source)
+         * @description Read-only projection of one organization for the Gateway event-detail composition, which only knows Event.organization_id. No media, no description, no membership: an id lookup is offered so the composition source is real instead of permanently degraded. Reachable from the Docker network only; the Gateway never exposes /internal paths.
+         */
+        get: operations["internalOrganizationSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/authorization/check": {
         parameters: {
             query?: never;
@@ -557,6 +577,12 @@ export interface components {
             name: string;
             slug: string;
             cover: components["schemas"]["MediaDisplay"];
+        };
+        OrganizationSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
         };
         PublicUser: {
             /** Format: uuid */
@@ -2034,6 +2060,76 @@ export interface operations {
             };
             /** @description RATE_LIMITED */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INTERNAL_ERROR */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UPSTREAM_UNAVAILABLE */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UPSTREAM_TIMEOUT */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    internalOrganizationSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Single UUID; otherwise a new UUID is generated. Not an identity claim. */
+                "X-Request-Id"?: string;
+            };
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSummary"];
+                };
+            };
+            /** @description VALIDATION_FAILED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description NOT_FOUND (unknown organization) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

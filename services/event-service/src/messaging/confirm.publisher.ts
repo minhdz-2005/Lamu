@@ -56,6 +56,40 @@ export class ConfirmPublisher {
       if (this.connecting === operation) this.connecting = undefined;
     }
   }
+  // A queue an older release created rejects changed arguments with a channel
+  // error, so every attempt gets its own channel: the confirm channel the outbox
+  // publishes on must never be the one that dies. Retries keep the arguments the
+  // queue really has (dead-letter config) and give up only on the newer one (TTL).
+  private async declareQueue(
+    connection: ChannelModel,
+    name: string,
+    args: Record<string, unknown>,
+  ) {
+    const { "x-message-ttl": _ttl, ...withoutTtl } = args;
+    for (const [index, arguments_] of [args, withoutTtl, {}].entries()) {
+      const channel = await connection.createChannel();
+      // Without a channel error listener amqplib re-routes a 406 onto the
+      // connection, which would close the confirm channel with it.
+      channel.on("error", () => {});
+      try {
+        await channel.assertQueue(name, {
+          durable: true,
+          arguments: arguments_,
+        });
+        if (index)
+          process.stderr.write(
+            `WARN ${name} keeps the arguments it was created with; ` +
+              `delete it to apply ${JSON.stringify(args)}\n`,
+          );
+        await channel.close();
+        return;
+      } catch (error) {
+        await channel.close().catch(() => {});
+        if (!index) continue;
+        throw error;
+      }
+    }
+  }
   private async open() {
     // setup timeout closes this generation; late RPC completion cannot resurrect it.
     let connection: ChannelModel | undefined;
@@ -89,18 +123,33 @@ export class ConfirmPublisher {
         autoDelete: false,
       });
       for (const queue of CONSUMER_QUEUES) {
-        const dlq = queue.name + ".dlq";
-        await channel.assertQueue(queue.name, {
-          durable: true,
-          arguments: {
-            "x-dead-letter-exchange": DEAD_LETTER_EXCHANGE,
-            "x-dead-letter-routing-key": queue.name,
-          },
+        await this.declareQueue(connection, queue.name, {
+          "x-dead-letter-exchange": DEAD_LETTER_EXCHANGE,
+          "x-dead-letter-routing-key": queue.name,
+          ...("ttlMs" in queue ? { "x-message-ttl": queue.ttlMs } : {}),
         });
-        await channel.assertQueue(dlq, { durable: true });
-        await channel.bindQueue(dlq, DEAD_LETTER_EXCHANGE, queue.name);
-        for (const route of queue.routes)
-          await channel.bindQueue(queue.name, EXCHANGE, route);
+        await this.declareQueue(connection, queue.name + ".dlq", {});
+      }
+      const binder = await connection.createChannel();
+      try {
+        for (const queue of CONSUMER_QUEUES) {
+          await binder.bindQueue(
+            queue.name + ".dlq",
+            DEAD_LETTER_EXCHANGE,
+            queue.name,
+          );
+          for (const route of queue.routes)
+            await binder.bindQueue(queue.name, EXCHANGE, route);
+          const { consumerCount } = await binder.checkQueue(queue.name);
+          if (!consumerCount)
+            process.stderr.write(
+              `WARN ${queue.name} has no consumer; messages wait` +
+                ("ttlMs" in queue ? " until their TTL expires" : "") +
+                "\n",
+            );
+        }
+      } finally {
+        await binder.close().catch(() => {});
       }
       if (expired || this.closed || this.channel !== channel)
         throw new DeliveryError("SETUP_FAILED");

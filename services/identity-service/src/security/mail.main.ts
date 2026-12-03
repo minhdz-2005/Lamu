@@ -35,7 +35,11 @@ async function main() {
     await db.$disconnect();
   }
 }
-main().catch(() => {
-  process.stderr.write("Mail worker startup failed; check configuration\n");
+main().catch((error: unknown) => {
+  process.stderr.write(
+    "Mail worker startup failed: " +
+      (error instanceof Error ? error.message : String(error)) +
+      "\n",
+  );
   process.exitCode = 1;
 });
