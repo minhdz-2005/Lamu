@@ -537,17 +537,20 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const event = store.events.find((e) => e.id === path[1]);
     if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
     if (event.status !== "PUBLISHED") throw new HttpError(409, "CONFLICT", "Event chưa publish.");
-    const items = store.ticketTypes
-      .filter((t) => t.event_id === event.id)
-      .map((t) => ({ id: t.id, name: t.name, price: t.price, currency: t.currency, status: t.status, sales_start: t.sales_start, sales_end: t.sales_end }));
-    return json({ items, total: items.length }, 200, requestId);
+    return json(
+      store.ticketTypes
+        .filter((t) => t.event_id === event.id)
+        .map((t) => ({ id: t.id, name: t.name, price: t.price, currency: t.currency, status: t.status, sales_start: t.sales_start, sales_end: t.sales_end })),
+      200,
+      requestId,
+    );
   }
 
   if (method === "GET" && path[0] === "events" && path[2] === "availability") {
     const event = store.events.find((e) => e.id === path[1]);
     if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
     if (event.status !== "PUBLISHED") throw new HttpError(409, "CONFLICT", "Event chưa publish.");
-    return json({ items: availabilityFor(event.id), total: availabilityFor(event.id).length }, 200, requestId);
+    return json(availabilityFor(event.id), 200, requestId);
   }
 
   if (method === "GET" && path[0] === "events" && path[2] === "tickets") {
@@ -654,7 +657,7 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
         };
       })
       .sort((a, b) => new Date(a.event_starts_at ?? 0).getTime() - new Date(b.event_starts_at ?? 0).getTime());
-    return json({ items, total: items.length }, 200, requestId);
+    return json(items, 200, requestId);
   }
 
   if (method === "POST" && joined === "tickets/check-in") {
@@ -695,6 +698,8 @@ function viewOfCreateResult(reservation: Reservation) {
   const store = db();
   if (reservation.status === "CONFIRMED" && reservation.registration_id) {
     return {
+      // Khớp FreeResponse của registration-service: cả hai id đều có mặt.
+      reservation_id: reservation.id,
       registration_id: reservation.registration_id,
       tickets: store.tickets
         .filter((t) => t.registration_id === reservation.registration_id)

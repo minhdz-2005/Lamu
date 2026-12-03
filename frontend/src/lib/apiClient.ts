@@ -15,8 +15,9 @@ export interface RequestOptions {
   generation?: string;
   validate?: (value: unknown) => boolean;
 }
-// Identity and Event APIs go through /api/identity in real mode (see authMode.ts);
-// Registration and Payment stay mock. Never use a global external base.
+// Identity, Event and Registration flows go through /api/identity in real mode
+// (see authMode.ts); the payment simulation stays mock until Payment is wired.
+// Never use a global external base.
 export const apiBase = "/api";
 export function apiUrl(path: string) {
   return (
