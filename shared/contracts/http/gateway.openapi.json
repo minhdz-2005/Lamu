@@ -5544,7 +5544,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT event chưa PUBLISHED",
+            "description": "EVENT_NOT_READY (Registration chưa có snapshot — async lag, kèm Retry-After: 2) hoặc EVENT_NOT_PUBLISHED (snapshot ở trạng thái khác PUBLISHED)",
             "content": {
               "application/json": {
                 "schema": {
