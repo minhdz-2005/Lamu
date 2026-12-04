@@ -3,19 +3,23 @@
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d registration-db rabbitmq
 # Host-run đủ 4 service thì up thêm: identity-db event-db notification-db mailpit
 # Khi chạy trong Docker network (compose gốc), service trỏ registration-db:5432 / rabbitmq:5672.
+# Mọi port đều bind 127.0.0.1: máy dev không thành đường vào public cho DB và broker.
 services:
+  identity-db:
+    ports:
+      - "127.0.0.1:5433:5432"
   registration-db:
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
   event-db:
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
   notification-db:
     ports:
-      - "5435:5432"
+      - "127.0.0.1:5435:5432"
   mailpit:
     ports:
       - "127.0.0.1:1025:1025"
   rabbitmq:
     ports:
-      - "5672:5672"
+      - "127.0.0.1:5672:5672"

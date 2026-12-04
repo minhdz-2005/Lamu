@@ -141,7 +141,7 @@
           "400": { "description": "VALIDATION_FAILED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
           "401": { "description": "UNAUTHENTICATED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
           "403": { "description": "FORBIDDEN", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } },
-          "409": { "description": "CONFLICT event chưa PUBLISHED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
+          "409": { "description": "EVENT_NOT_READY (Registration chưa có snapshot — async lag, kèm Retry-After: 2) hoặc EVENT_NOT_PUBLISHED (snapshot ở trạng thái khác PUBLISHED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationError" } } } }
         }
       },
       "get": {

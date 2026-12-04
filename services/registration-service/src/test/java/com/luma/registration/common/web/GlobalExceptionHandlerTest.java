@@ -40,4 +40,24 @@ class GlobalExceptionHandlerTest {
         assertThat(res.getBody().error().code()).isEqualTo("INTERNAL_ERROR");
         assertThat(res.getBody().error().request_id()).isEqualTo("rid-2");
     }
+
+    @Test
+    void chiTinhRetryAfterKhiApiExceptionKeGiaTri() {
+        ResponseEntity<ErrorEnvelope> coHint = handler.handleApi(
+                new ApiException(HttpStatus.CONFLICT, "EVENT_NOT_READY", "Chưa sẵn sàng.", 2L));
+        ResponseEntity<ErrorEnvelope> khongHint = handler.handleApi(
+                new ApiException(HttpStatus.CONFLICT, "SOLD_OUT", "Hết chỗ."));
+
+        assertThat(coHint.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+        assertThat(khongHint.getHeaders().containsKey("Retry-After")).isFalse();
+    }
+
+    @Test
+    void duongDanValidationTheoTenFieldCuaWire() {
+        assertThat(GlobalExceptionHandler.wireField("items[0].ticketTypeId"))
+                .isEqualTo("items[0].ticket_type_id");
+        assertThat(GlobalExceptionHandler.wireField("salesEnd")).isEqualTo("sales_end");
+        assertThat(GlobalExceptionHandler.wireField("name")).isEqualTo("name");
+        assertThat(GlobalExceptionHandler.wireField("currencyCode[2]")).isEqualTo("currency_code[2]");
+    }
 }
