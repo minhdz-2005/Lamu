@@ -306,3 +306,64 @@ test("public event routes go through the proxy anonymously with their own query 
     globalThis.fetch = original;
   }
 });
+
+test("notification inbox and public organization routes keep their own gates", async () => {
+  const inbox = "/users/me/notifications";
+  const read = "/users/me/notifications/read";
+  const orgPage = "/public/organizations/hoi-der";
+  assert.ok(identityPath(inbox + "?status=SENT&unread=1&limit=10&offset=0"));
+  assert.ok(!identityPath(inbox + "/extra"));
+  assert.ok(!allowsIdentityRequest("GET", read));
+  assert.ok(allowsIdentityRequest("POST", read));
+  assert.ok(!allowsIdentityRequest("DELETE", inbox));
+  assert.ok(allowsIdentityRequest("GET", orgPage));
+  assert.ok(!allowsIdentityRequest("POST", orgPage));
+  assert.ok(identityPath("/public/events?organization=6a2f1c3d-4b5e-4a6f-8a9b-0c1d2e3f4a5b"));
+
+  const original = globalThis.fetch;
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return Response.json({ items: [], total: 0, unread: 0 });
+  };
+  try {
+    const base = "http://localhost/api/identity";
+    await proxyIdentity(
+      new Request(base + inbox + "?status=SENT&unread=1&limit=10&offset=20", {
+        headers: { authorization: "Bearer example" },
+      }),
+      ["users", "me", "notifications"],
+    );
+    assert.match(
+      calls[0].url,
+      /\/api\/users\/me\/notifications\?status=SENT&unread=1&limit=10&offset=20$/,
+    );
+    // The inbox belongs to the session, so the bearer must reach the Gateway.
+    assert.equal(new Headers(calls[0].init?.headers).get("authorization"), "Bearer example");
+    await proxyIdentity(new Request(base + "/public/events?organization=6a2f1c3d-4b5e-4a6f-8a9b-0c1d2e3f4a5b&limit=12"), [
+      "public",
+      "events",
+    ]);
+    assert.match(calls[1].url, /organization=6a2f1c3d-4b5e-4a6f-8a9b-0c1d2e3f4a5b&limit=12$/);
+    assert.equal(new Headers(calls[1].init?.headers).get("authorization"), null);
+    await proxyIdentity(new Request(base + orgPage), ["public", "organizations", "hoi-der"]);
+    assert.match(calls[2].url, /\/api\/public\/organizations\/hoi-der$/);
+    assert.equal(new Headers(calls[2].init?.headers).get("authorization"), null);
+    // Unlisted query keys never reach the Gateway; the value rules belong to
+    // Event (tests/event-public-query.spec.ts) and Identity.
+    for (const query of ["?page=1", "?order=asc"])
+      assert.equal(
+        (await proxyIdentity(new Request(base + inbox + query), ["users", "me", "notifications"])).status,
+        400,
+      );
+    assert.equal(
+      (await proxyIdentity(new Request(base + "/public/events?organization=acme"), ["public", "events"])).status,
+      200,
+    );
+    // The proxy owns the key list only; Event is what rejects a non-UUID value.
+    assert.match(calls[3].url, /\/api\/public\/events\?organization=acme$/);
+    assert.equal((await proxyIdentity(new Request(base + orgPage + "?limit=1"), ["public", "organizations", "hoi-der"])).status, 400);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

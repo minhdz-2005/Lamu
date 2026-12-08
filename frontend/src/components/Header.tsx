@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AuthHeader } from "@/features/auth/AuthHeader";
 import { AccountHeader } from "@/features/account/AccountHeader";
+import { NotificationBell } from "@/features/notifications/NotificationBell";
 import { useSignOut } from "@/features/account/useSignOut";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -109,6 +110,7 @@ function SiteHeader() {
         </nav>
 
         <div className="nav-actions">
+          {authed && <NotificationBell />}
           <button
             type="button"
             className="theme-toggle"

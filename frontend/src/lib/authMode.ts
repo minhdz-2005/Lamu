@@ -28,14 +28,19 @@ const availability = `${et}/availability`;
 const ticketType = `/ticket-types/${uuidPattern}`;
 const myTickets = "/users/me/tickets";
 const checkIn = "/tickets/check-in";
+// Hộp thư thông báo của người dùng đang đăng nhập (Gateway -> Notification).
+const myNotifications = "/users/me/notifications";
+const markNotificationsRead = "/users/me/notifications/read";
+// Trang công khai của tổ chức: Identity chiếu theo slug, không cần phiên.
+const publicOrg = `/public/organizations/${slug}`;
 const get = new RegExp(
-  `^(?:/users/me|${inbox}|${org}|${members}|${sent}|${orgEvents}|${event}|${publicEvents}|${publicDetails}|${myTickets}|${reservation}|${ticketsBoard}|${ticketTypes}|${availability})$`,
+  `^(?:/users/me|${inbox}|${org}|${members}|${sent}|${orgEvents}|${event}|${publicEvents}|${publicDetails}|${publicOrg}|${myTickets}|${myNotifications}|${reservation}|${ticketsBoard}|${ticketTypes}|${availability})$`,
 );
 const publicRoute = new RegExp(
-  `^(?:${publicEvents}|${publicDetails}|${availability}|${ticketTypes})$`,
+  `^(?:${publicEvents}|${publicDetails}|${publicOrg}|${availability}|${ticketTypes})$`,
 );
 const post = new RegExp(
-  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel)|${reservations}|${checkIn}|${ticketTypes})$`,
+  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password|notifications/read)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel)|${reservations}|${checkIn}|${ticketTypes})$`,
 );
 const put = new RegExp(`^(?:/users/me/avatar|${org}/cover|${members}/${uuidPattern}/roles)$`);
 const patch = new RegExp(`^(?:${org}|${event}|${ticketType})$`);
@@ -64,8 +69,10 @@ export const publicEventPath = (pathname: string) =>
 /** Query keys the same-origin proxy forwards for a GET path. */
 export const identityQueryKeys = (pathname: string): readonly string[] =>
   pathname === publicEvents
-    ? ["q", "from", "limit", "offset"]
-    : matches(boardRoute, pathname)
+    ? ["q", "from", "limit", "offset", "organization"]
+    : pathname === myNotifications
+      ? ["status", "unread", "limit", "offset"]
+      : matches(boardRoute, pathname)
       ? ["limit", "offset", "status"]
       : paginatedIdentityPath(pathname)
         ? ["limit", "offset"]

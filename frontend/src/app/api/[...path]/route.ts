@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
   HttpError,
@@ -349,7 +349,11 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
   if (method === "GET" && path[0] === "public" && path[1] === "organizations") {
     const org = store.organizations.find((o) => o.slug === path[2]);
     if (!org) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy tổ chức.");
-    return json({ name: org.name, slug: org.slug, cover: org.cover ?? emptyCover }, 200, requestId);
+    return json(
+      { id: org.id, name: org.name, slug: org.slug, description: org.description ?? null, cover: org.cover ?? emptyCover },
+      200,
+      requestId,
+    );
   }
 
   if (method === "GET" && path[0] === "organizations" && path[2] === "members") {
@@ -535,9 +539,14 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const { limit, offset } = pageOf(url);
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
     const from = url.searchParams.get("from");
+    // Event v0.5.0: ?organization=<uuid> là cách trang công khai của tổ chức lọc sự kiện.
+    const organization = url.searchParams.get("organization");
+    if (organization && !isIdentityUuid(organization))
+      throw new HttpError(400, "VALIDATION_FAILED", "organization phải là một UUID.");
     // Giống Event publicList: danh sách công khai chỉ có PUBLISHED. Event đã
     // publish rồi bị hủy vẫn xem qua slug (publiclyVisible), không xuất hiện ở đây.
     let items = store.events.filter((e) => e.status === "PUBLISHED");
+    if (organization) items = items.filter((e) => e.organization_id === organization.toLowerCase());
     if (q) items = items.filter((e) => e.title.toLowerCase().includes(q) || e.slug.includes(q));
     if (from) items = items.filter((e) => new Date(e.starts_at).getTime() >= new Date(from).getTime());
     const sorted = [...items].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
@@ -773,6 +782,30 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     return json(items, 200, requestId);
   }
 
+  if (method === "GET" && joined === "users/me/notifications") {
+    const user = requireUser(req);
+    const status = url.searchParams.get("status");
+    if (status && !["PENDING", "SENT", "FAILED"].includes(status))
+      throw new HttpError(400, "VALIDATION_FAILED", "Trạng thái không hợp lệ.");
+    const unreadOnly = ["1", "true"].includes(url.searchParams.get("unread") ?? "");
+    const { limit, offset } = pageOf(url);
+    const all = mockInbox(user.id);
+    const rows = all.filter((n) => (!status || n.status === status) && (!unreadOnly || !n.read_at));
+    return json(
+      { items: rows.slice(offset, offset + limit), total: rows.length, unread: all.filter((n) => !n.read_at).length },
+      200,
+      requestId,
+    );
+  }
+
+  if (method === "POST" && joined === "users/me/notifications/read") {
+    const user = requireUser(req);
+    const unread = mockInbox(user.id).filter((n) => !n.read_at);
+    const at = iso(new Date());
+    for (const item of unread) store.notificationRead[item.id] = at;
+    return json({ marked_read: unread.length, unread: 0 }, 200, requestId);
+  }
+
   if (method === "POST" && joined === "tickets/check-in") {
     const user = requireUser(req);
     const body = await readBody(req);
@@ -859,3 +892,82 @@ async function dispatch(req: NextRequest, params: { path: string[] }) {
 }
 
 export const dynamic = "force-dynamic";
+
+/** UUID ổn định theo ngữ cảnh, để mỗi mục hộp thư có một id cố định. */
+function uuidOf(seed: string): string {
+  const h = createHash("sha256").update(seed).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * Hộp thư giả lập: dẫn từ dữ liệu đăng ký/vé đang có, dùng đúng các trường
+ * payload mà Notification Service nhận từ outbox (event_title, code, reason…).
+ */
+function mockInbox(userId: string) {
+  const store = db();
+  const registeredAt = (registrationId: string) =>
+    store.registrations.find((r) => r.id === registrationId)?.registered_at ?? new Date(0).toISOString();
+  const rows = [
+    ...store.registrations
+      .filter((r) => r.user_id === userId)
+      .map((r) => {
+        const event = eventSnapshot(r.event_id);
+        const reservation = store.reservations.find((x) => x.id === r.reservation_id);
+        return {
+          id: uuidOf(`registration:${r.id}`), event_type: "RegistrationConfirmed",
+          template_key: "registration-confirmed", created_at: r.registered_at,
+          payload: {
+            registration_id: r.id, event_id: r.event_id, recipient_user_id: userId,
+            event_title: event?.title ?? "", event_starts_at: event?.starts_at ?? "",
+            total_amount: reservation?.total_amount ?? "0.00",
+          },
+        };
+      }),
+    ...store.tickets
+      .filter((t) => t.user_id === userId && t.status !== "VOIDED")
+      .map((t) => {
+        const event = eventSnapshot(t.event_id);
+        const type = store.ticketTypes.find((x) => x.id === t.ticket_type_id);
+        return {
+          id: uuidOf(`ticket:${t.id}`), event_type: "TicketIssued", template_key: "ticket-issued",
+          created_at: registeredAt(t.registration_id),
+          payload: {
+            ticket_id: t.id, code: t.code, event_id: t.event_id, recipient_user_id: userId,
+            event_title: event?.title ?? "", event_starts_at: event?.starts_at ?? "",
+            ticket_type_name: type?.name ?? "",
+          },
+        };
+      }),
+    ...store.tickets
+      .filter((t) => t.user_id === userId && t.status === "VOIDED")
+      .map((t) => {
+        const event = eventSnapshot(t.event_id);
+        return {
+          id: uuidOf(`cancelled:${t.id}`), event_type: "BookingCancelled", template_key: "booking-cancelled",
+          created_at: registeredAt(t.registration_id),
+          payload: {
+            ticket_id: t.id, event_id: t.event_id, recipient_user_id: userId,
+            event_title: event?.title ?? "", event_starts_at: event?.starts_at ?? "",
+            cancelled_reason: event?.cancelled_reason ?? "",
+          },
+        };
+      }),
+    ...store.reservations
+      .filter((r) => r.user_id === userId && r.status === "RELEASED")
+      .map((r) => {
+        const event = eventSnapshot(r.event_id);
+        return {
+          id: uuidOf(`released:${r.id}`), event_type: "ReservationReleased",
+          template_key: "reservation-released", created_at: r.expires_at,
+          payload: {
+            reservation_id: r.id, event_id: r.event_id, recipient_user_id: userId,
+            event_title: event?.title ?? "", event_starts_at: event?.starts_at ?? "",
+            reason: r.release_reason ?? "",
+          },
+        };
+      }),
+  ];
+  return rows
+    .map((row) => ({ ...row, status: "SENT", read_at: store.notificationRead[row.id] ?? null }))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+}

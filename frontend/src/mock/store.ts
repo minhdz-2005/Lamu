@@ -158,6 +158,8 @@ interface Store {
   avatarIntents: Map<string, AvatarIntent>;
   passwordAttempts: Map<string, { window: number; count: number }>;
   idempotency: Record<string, string>;
+  /** Trạng thái đã đọc của hộp thư giả lập: notification id -> ISO time. */
+  notificationRead: Record<string, string>;
 }
 
 export const PERMISSIONS = [
@@ -294,6 +296,7 @@ function seed(): Store {
     avatarIntents: new Map(),
     passwordAttempts: new Map(),
     idempotency: {},
+    notificationRead: {},
   };
 
   // Một vé đã bán sẵn để trang "Vé của tôi" và bàn check-in có dữ liệu ngay.

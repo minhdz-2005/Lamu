@@ -453,12 +453,14 @@ function EditEventModal({
   const [errors, setErrors] = useState<Partial<Record<keyof DraftForm, string>>>({});
   const [failure, setFailure] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const retry = useRetryAfter();
   const published = detail?.status === "PUBLISHED";
   const locks: Locks = { slug: published, time: published };
 
   useEffect(() => {
     let alive = true;
+    setFailure(null);
     request<ManageableEventDetail>(`/events/${event.id}`)
       .then((data) => {
         if (!alive) return;
@@ -479,7 +481,7 @@ function EditEventModal({
     return () => {
       alive = false;
     };
-  }, [event.id]);
+  }, [event.id, attempt]);
 
   const set = (key: keyof DraftForm) => (value: string) => {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -564,7 +566,14 @@ function EditEventModal({
       }
     >
       {!detail && !failure && <p className="muted">Đang tải dữ liệu event…</p>}
-      {failure && <ErrorBanner message={failure.message} onRetry={() => void submit()} />}
+      {failure && (
+        <ErrorBanner
+          message={failure.message}
+          // Lỗi tải detail khác lỗi ghi: khi form chưa có dữ liệu thì submit()
+          // return sớm, nên "Thử lại" phải nạp lại detail chứ không gửi PATCH.
+          onRetry={() => (detail ? void submit() : void setAttempt((n) => n + 1))}
+        />
+      )}
       {detail && form && (
         <div className="stack">
           {published && (

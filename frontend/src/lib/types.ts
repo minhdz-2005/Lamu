@@ -184,3 +184,35 @@ export interface Paged<T> {
   items: T[];
   total: number;
 }
+
+// Trang công khai của tổ chức: Identity v1.6.0 thêm `id` để lọc sự kiện và
+// `description` để giới thiệu đơn vị.
+type IdentityPublicOrganization = IdentitySchemas["PublicOrganization"];
+export type PublicOrganization = IdentityPublicOrganization;
+
+// Hộp thư thông báo của người dùng đang đăng nhập:
+// shared/contracts/http/gateway-notification.openapi.json.
+export type NotificationStatus = "PENDING" | "SENT" | "FAILED";
+export type NotificationKind =
+  | "RegistrationConfirmed"
+  | "TicketIssued"
+  | "ReservationReleased"
+  | "BookingCancelled";
+export interface NotificationItem {
+  id: string;
+  event_type: NotificationKind;
+  template_key: string;
+  status: NotificationStatus;
+  read_at: string | null;
+  created_at: string;
+  payload: Record<string, unknown>;
+}
+export interface MyNotifications {
+  items: NotificationItem[];
+  total: number;
+  unread: number;
+}
+export interface NotificationsReadResult {
+  marked_read: number;
+  unread: number;
+}
