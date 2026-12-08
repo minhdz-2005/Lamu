@@ -4,6 +4,13 @@ import type { components } from "../../../shared/contracts/http/generated/identi
 
 type Schemas = components["schemas"];
 
+/**
+ * Identity chỉ đăng ký endpoint upload khi CLOUDINARY_CLOUD_NAME / API_KEY /
+ * API_SECRET có đủ (mediaConfigOptional), nên ở bản deploy local chưa cấu hình,
+ * nút tải ảnh bị ẩn thay vì bấm rồi nhận 404. Bật lại khi đặt đủ CLOUDINARY_*.
+ */
+export const mediaUploadEnabled = authMode === "mock";
+
 function validIntent(
   value: unknown,
   mockPath: string,

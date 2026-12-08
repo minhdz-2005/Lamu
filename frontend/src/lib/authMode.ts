@@ -38,7 +38,7 @@ const post = new RegExp(
   `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel)|${reservations}|${checkIn}|${ticketTypes})$`,
 );
 const put = new RegExp(`^(?:/users/me/avatar|${org}/cover|${members}/${uuidPattern}/roles)$`);
-const patch = new RegExp(`^(?:${org}|${ticketType})$`);
+const patch = new RegExp(`^(?:${org}|${event}|${ticketType})$`);
 const del = new RegExp(`^(?:${reservation})$`);
 const boardRoute = new RegExp(`^${ticketsBoard}$`);
 const paginated = new RegExp(

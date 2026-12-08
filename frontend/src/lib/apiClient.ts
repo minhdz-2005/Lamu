@@ -104,7 +104,10 @@ export async function rawRequest<T>(
     } catch {
       body = null;
     }
-    if (!response.ok)
+    if (!response.ok) {
+      // 429 without a header still means "back off"; 409 EVENT_NOT_READY carries
+      // a short Retry-After and must not be read as a 60-second cooldown.
+      const hint = response.headers.get("retry-after");
       throw new ApiException(
         typeof body?.error?.code === "string"
           ? body.error.code
@@ -112,10 +115,13 @@ export async function rawRequest<T>(
         "",
         response.status,
         requestId,
-        response.status === 429
-          ? retrySeconds(response.headers.get("retry-after"))
-          : 0,
+        hint !== null
+          ? retrySeconds(hint)
+          : response.status === 429
+            ? 60
+            : 0,
       );
+    }
     let valid = body !== null;
     if (["/auth/login", "/auth/refresh"].includes(path))
       valid = validTokens(body);
@@ -239,9 +245,14 @@ export async function request<T>(
 ): Promise<T> {
   const initial = readSession();
   const identity = identityPath(path);
+  // "Public" is anonymous *read*. A write on the same path (POST
+  // /events/{id}/ticket-types, PATCH /ticket-types/{id}) is JWT-guarded on the
+  // Gateway, so dropping the token there answers 401 for a signed-in organizer.
   const anonymous =
     options.anonymous ||
-    (authMode === "real" && publicEventPath(path.split("?")[0]));
+    (authMode === "real" &&
+      (options.method ?? "GET") === "GET" &&
+      publicEventPath(path.split("?")[0]));
   const attach = !(authMode === "real" && !identity) && !anonymous;
   const protectedIdentity = identity && attach && !path.startsWith("/auth/");
   const expected = options.generation ?? initial.generation;

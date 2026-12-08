@@ -25,11 +25,13 @@ import {
   verifyMockPassword,
   type EventRecord,
   type Reservation,
+  type TicketType,
   type User,
 } from "@/mock/store";
 import type { NextRequest } from "next/server";
 import { avatarFormats, maxAvatarBytes } from "@/lib/avatar";
 import { isIdentityUuid } from "@/lib/authMode";
+import { isValidSlug } from "@/lib/format";
 import { emptyCover, maxCoverBytes, validOrganizationDescription } from "@/lib/organizationProfile";
 import { validPassword } from "@/features/auth/validation";
 
@@ -436,6 +438,76 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     return json({ ...event }, 200, requestId);
   }
 
+  // Cùng quy tắc với Event Service (domain/event.ts planUpdate + If-Match):
+  // CANCELLED chỉ đọc, PUBLISHED khoá slug và giờ, version lệch thì 409.
+  if (method === "PATCH" && path[0] === "events" && path.length === 2) {
+    const user = requireUser(req);
+    const event = store.events.find((e) => e.id === path[1]);
+    if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
+    if (!canManageEvent(user, event, "event.update")) throw new HttpError(403, "FORBIDDEN", "Không có quyền sửa event này.");
+    const raw = req.headers.get("if-match") ?? "";
+    const match = /^"?([1-9]\d{0,14})"?$/.exec(raw.trim());
+    if (!match) throw new HttpError(400, "VALIDATION_FAILED", "Thiếu hoặc sai header If-Match.");
+    if (Number(match[1]) !== event.version)
+      throw new HttpError(409, "CONFLICT", "Bản ghi đã thay đổi ở nơi khác, tải lại rồi thử lại.");
+    const body = await readBody(req);
+    const allowed = ["title", "slug", "description", "starts_at", "ends_at", "venue"];
+    if (!Object.keys(body).some((field) => allowed.includes(field)))
+      throw new HttpError(400, "VALIDATION_FAILED", "Cần ít nhất một field để sửa.");
+    const published = event.status === "PUBLISHED";
+    const changes: Partial<EventRecord> = {};
+    if (body.title !== undefined) {
+      const title = asString(body.title).trim();
+      if (!title || Array.from(title).length > 120)
+        throw new HttpError(400, "VALIDATION_FAILED", "title phải dài 1–120 ký tự.");
+      if (title !== event.title) changes.title = title;
+    }
+    if (body.slug !== undefined) {
+      const slug = asString(body.slug).trim().toLowerCase();
+      if (!isValidSlug(slug))
+        throw new HttpError(400, "VALIDATION_FAILED", "Slug chỉ dùng a-z, 0-9, dấu `-`, dài 3–60 ký tự.");
+      if (slug !== event.slug) {
+        if (published) throw new HttpError(409, "CONFLICT", "Không đổi được slug sau publish.");
+        if (store.events.some((e) => e.organization_id === event.organization_id && e.slug === slug && e.id !== event.id))
+          throw new HttpError(409, "SLUG_TAKEN", "Đường dẫn (slug) này đã tồn tại trong tổ chức.");
+        changes.slug = slug;
+      }
+    }
+    if (body.description !== undefined) {
+      const description = asString(body.description).trim();
+      if (!description || description.length > 2000)
+        throw new HttpError(400, "VALIDATION_FAILED", "description phải dài 1–2000 ký tự.");
+      if (description !== event.description) changes.description = description;
+    }
+    for (const field of ["starts_at", "ends_at"] as const) {
+      if (body[field] === undefined) continue;
+      const value = asString(body[field]);
+      if (Number.isNaN(new Date(value).getTime()))
+        throw new HttpError(400, "VALIDATION_FAILED", `${field} không phải thời gian hợp lệ.`);
+      if (new Date(value).getTime() !== new Date(event[field]).getTime()) {
+        if (published) throw new HttpError(409, "TIME_LOCKED", "Event đã publish nên không đổi được giờ.");
+        changes[field] = value;
+      }
+    }
+    if (changes.starts_at || changes.ends_at) {
+      const start = new Date(changes.starts_at ?? event.starts_at).getTime();
+      const end = new Date(changes.ends_at ?? event.ends_at).getTime();
+      if (end <= start) throw new HttpError(400, "VALIDATION_FAILED", "ends_at phải sau starts_at.");
+    }
+    if (body.venue !== undefined) {
+      const venue = (body.venue ?? {}) as { name?: unknown; address?: unknown };
+      if (typeof venue !== "object" || Array.isArray(venue))
+        throw new HttpError(400, "VALIDATION_FAILED", "venue phải là object {name, address}.");
+      const next = { name: asString(venue.name).slice(0, 200), address: asString(venue.address).slice(0, 500) };
+      if (next.name !== event.venue.name || next.address !== event.venue.address) changes.venue = next;
+    }
+    if (Object.keys(changes).length === 0)
+      return json({ event_id: event.id, version: event.version }, 200, requestId);
+    Object.assign(event, changes);
+    event.version += 1;
+    return json({ event_id: event.id, version: event.version }, 200, requestId);
+  }
+
   if (method === "POST" && path[0] === "events" && path[2] === "publish") {
     const user = requireUser(req);
     const event = store.events.find((e) => e.id === path[1]);
@@ -463,7 +535,9 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     const { limit, offset } = pageOf(url);
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
     const from = url.searchParams.get("from");
-    let items = store.events.filter((e) => e.status === "PUBLISHED" || e.status === "CANCELLED");
+    // Giống Event publicList: danh sách công khai chỉ có PUBLISHED. Event đã
+    // publish rồi bị hủy vẫn xem qua slug (publiclyVisible), không xuất hiện ở đây.
+    let items = store.events.filter((e) => e.status === "PUBLISHED");
     if (q) items = items.filter((e) => e.title.toLowerCase().includes(q) || e.slug.includes(q));
     if (from) items = items.filter((e) => new Date(e.starts_at).getTime() >= new Date(from).getTime());
     const sorted = [...items].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
@@ -546,8 +620,47 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     );
   }
 
-  if (method === "GET" && path[0] === "events" && path[2] === "availability") {
-    const event = store.events.find((e) => e.id === path[1]);
+  // Cùng quy tắc với Registration (TicketTypeService.patch): sales_end phải sau
+  // sales_start sau khi ghép field, capacity chỉ được tăng.
+  if (method === "PATCH" && path[0] === "ticket-types" && path.length === 2) {
+    const user = requireUser(req);
+    const type = store.ticketTypes.find((t) => t.id === path[1]);
+    if (!type) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy loại vé.");
+    const event = store.events.find((e) => e.id === type.event_id);
+    if (!event || !canManageEvent(user, event, "event.update"))
+      throw new HttpError(403, "FORBIDDEN", "Không có quyền sửa loại vé này.");
+    const body = await readBody(req);
+    const allowed = ["price", "status", "sales_start", "sales_end", "capacity"];
+    if (!Object.keys(body).some((field) => allowed.includes(field)))
+      throw new HttpError(400, "VALIDATION_FAILED", "Cần ít nhất một field để sửa.");
+    if (body.price !== undefined && !/^\d{1,10}(\.\d{1,2})?$/.test(asString(body.price)))
+      throw new HttpError(400, "VALIDATION_FAILED", "price không hợp lệ.");
+    if (body.status !== undefined && !["ACTIVE", "CLOSED"].includes(asString(body.status)))
+      throw new HttpError(400, "VALIDATION_FAILED", "status chỉ nhận ACTIVE hoặc CLOSED.");
+    const salesStart = body.sales_start === undefined ? type.sales_start : asString(body.sales_start);
+    const salesEnd = body.sales_end === undefined ? type.sales_end : asString(body.sales_end);
+    if (Number.isNaN(new Date(salesStart).getTime()) || Number.isNaN(new Date(salesEnd).getTime()))
+      throw new HttpError(400, "VALIDATION_FAILED", "sales_start/sales_end không phải thời gian hợp lệ.");
+    if (new Date(salesEnd).getTime() <= new Date(salesStart).getTime())
+      throw new HttpError(400, "VALIDATION_FAILED", "sales_end phải sau sales_start.");
+    const inv = inventoryOf(type.id);
+    if (body.capacity !== undefined) {
+      const capacity = asNumber(body.capacity);
+      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 100000)
+        throw new HttpError(400, "VALIDATION_FAILED", "capacity là số nguyên 1–100000.");
+      if (capacity < inv.capacity)
+        throw new HttpError(409, "CONFLICT", `Capacity chỉ được tăng (hiện tại ${inv.capacity}).`);
+      inv.capacity = capacity;
+      type.capacity = capacity;
+    }
+    if (body.price !== undefined) type.price = asString(body.price);
+    if (body.status !== undefined) type.status = asString(body.status) as TicketType["status"];
+    if (body.sales_start !== undefined) type.sales_start = salesStart;
+    if (body.sales_end !== undefined) type.sales_end = salesEnd;
+    return json({ status: "OK" }, 200, requestId);
+  }
+
+  if (method === "GET" && path[0] === "events" && path[2] === "availability") {    const event = store.events.find((e) => e.id === path[1]);
     if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
     if (event.status !== "PUBLISHED") throw new HttpError(409, "CONFLICT", "Event chưa publish.");
     return json(availabilityFor(event.id), 200, requestId);

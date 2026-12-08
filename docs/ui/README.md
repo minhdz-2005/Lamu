@@ -4,7 +4,7 @@ Bộ đặc tả giao diện: mỗi feature một file có layout, component, tr
 
 Phạm vi toàn hệ thống lấy từ MUST/STRETCH §3.0 của [kiến trúc](../architecture.md). Riêng yêu cầu chuẩn bị M4 **Gateway/Identity**, dùng01 và06–09; không tự nâng STRETCH toàn dự án thành MUST. Identity payload/status/error authority là [OpenAPI v1.2.0](../../shared/contracts/http/identity.openapi.json), [Gateway projection](../../shared/contracts/http/gateway.openapi.json) và types derive; [catalog](../api/catalog.md) là danh mục. UI docs không định nghĩa API mới.
 
-**Trạng thái:**01 đã có frontend mock cần chuyển đổi;06–09 mới là thiết kế, chưa triển khai/chưa nghiệm thu browser thật.02–05 vẫn là thiết kế/implementation mock cho các service tương lai, không đưa vào gate tích hợp chỉ Gateway/Identity. [Reports](reports/README.md) giữ evidence theo lượt/provider; kết quả mock cũ không chứng minh API thật hoặc UI M4 PASS.
+**Trạng thái:**01 và06–09 đã triển khai và có lượt nghiệm thu browser ở real mode ngày 08/12/2026.02–05 đi cùng transport đó (`/api/identity/...` → Next proxy → Gateway) và cũng đã có lượt real mode cùng ngày. Phần vẫn chưa thật: `payment-service` không có trong repo nên giữ chỗ có phí chỉ tới hạn rồi tự giải phóng, và nút upload avatar/cover ẩn khi `authMode === "real"` vì compose chưa cấu hình `CLOUDINARY_*` (code path giữ nguyên). [Reports](reports/README.md) giữ evidence theo lượt/provider; kết quả mock cũ không chứng minh API thật hoặc UI M4 PASS.
 
 | File | Feature | Route frontend | Cần đăng nhập |
 |---|---|---|---|
@@ -41,15 +41,15 @@ Lộ trình01 →02 →03 →04 →05 là kế hoạch UI toàn hệ thống tr�
 |---|---|
 | `/` | Không call API nào — trang tĩnh, chỉ link tới các route bên dưới |
 | `/auth` | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /users/me` |
-| `/me` | `GET /users/me`; refresh/logout qua coordinator chung |
+| `/me` | `GET /users/me`; refresh/logout qua coordinator chung; `POST /users/me/password`; `PUT /users/me/avatar` chỉ hiện khi cấu hình đủ `CLOUDINARY_*` |
 | `/organizations` | `GET /users/me`, `POST /organizations` |
-| `/organizations/[orgId]` | `GET /organizations/{orgId}`, `GET /organizations/{orgId}/members`, `PUT /organizations/{orgId}/members/{userId}/roles`, `POST /organizations/{orgId}/members/invitations`, `POST /organizations/{orgId}/members/invitations/{id}/revoke`; refetch `GET /users/me` khi cần |
+| `/organizations/[orgId]` | `GET /organizations/{orgId}`, `PATCH /organizations/{orgId}`, `GET /organizations/{orgId}/members`, `PUT /organizations/{orgId}/members/{userId}/roles`, `POST /organizations/{orgId}/members/invitations`, `POST /organizations/{orgId}/members/invitations/{id}/revoke`; cover `POST /organizations/{orgId}/cover/upload-intents` + `PUT /organizations/{orgId}/cover` chỉ hiện khi cấu hình đủ `CLOUDINARY_*`; refetch `GET /users/me` khi cần |
 | `/me/invitations` | `GET /users/me/invitations`, `POST /users/me/invitations/{id}/accept`, `POST /users/me/invitations/{id}/decline`; refetch `GET /users/me` sau accept |
 | `/events` | `GET /public/events` |
 | `/events/[slug]` | `GET /public/events/{slug}/details` (composition), `POST /events/{eventId}/reservations`, `GET /reservations/{reservationId}`, `DELETE /reservations/{reservationId}`, và **một** `GET /users/me/tickets` ngay khi poll thấy `CONFIRMED` để lấy `code` (03 §5) |
 | `/me/tickets` | `GET /users/me`, `GET /users/me/tickets` |
-| `/organizer` | `GET /users/me`, `POST /organizations`, `POST /events`, `GET /organizations/{orgId}/events`, `POST /events/{id}/publish`, `POST /events/{id}/cancel`, `POST /events/{id}/ticket-types`, `GET /events/{id}/availability`, `GET /events/{id}/tickets`, `POST /tickets/check-in` |
+| `/organizer` | `GET /users/me`, `POST /organizations`, `POST /events`, `GET /organizations/{orgId}/events`, `GET /events/{id}`, `PATCH /events/{id}`, `POST /events/{id}/publish`, `POST /events/{id}/cancel`, `POST /events/{id}/ticket-types`, `PATCH /ticket-types/{id}`, `GET /events/{id}/availability`, `GET /events/{id}/tickets`, `POST /tickets/check-in` |
 
 Không có màn hình nào gọi Payment: ở MUST, Payment chỉ tiêu `ReservationCreated` từ broker và frontend biết kết quả qua `GET /reservations/{id}`.
 
-Các dòng `/events`, `/events/[slug]`, `/me/tickets`, `/organizer` trong bản đồ trên là luồng business tương lai/mock, chưa được Gateway thật route trong rollout Identity. Public organization endpoint đã có nhưng chưa cần màn public riêng. Runtime/commands xem [Identity README](../../services/identity-service/README.md); trạng thái bàn giao/owner/dependency xem [handoff](../integration/identity-handoff.md), không duy trì bảng acceptance thứ hai ở UI docs.
+Toàn bộ đường đi của bảng trên đều qua Gateway thật: `gateway/src/routes` đã route auth, users, organizations, invitations, media, events (`GET /events/{id}` + `PATCH /events/{id}` kèm `If-Match`), registrations (giữ chỗ, vé, check-in, loại vé, `PATCH /ticket-types/{id}`, availability) và composition `GET /public/events/{slug}/details`. Frontend real mode chỉ cho đi qua proxy những path nằm trong allowlist `src/lib/authMode.ts`; `tests/contractDrift.test.ts` kiểm mọi call site trong `src` đều được allowlist nhận và mọi mã lỗi trong catalog/00 §3 đều có câu tiếng Việt. Public organization endpoint đã có nhưng chưa cần màn public riêng. Runtime/commands xem [Identity README](../../services/identity-service/README.md); trạng thái bàn giao/owner/dependency xem [handoff](../integration/identity-handoff.md), không duy trì bảng acceptance thứ hai ở UI docs.

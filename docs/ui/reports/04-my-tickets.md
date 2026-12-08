@@ -17,3 +17,19 @@ Test trên `npm run dev` + mock gateway, ngày 02/11/2026.
 Lệch wireframe 04: bản vẽ có dòng địa điểm trong card, nhưng `GET /api/users/me/tickets` không trả field venue nào (catalog §Registration). Thà thiếu dòng đó còn hơn suy diễn — card hiện `event_title`, `event_starts_at`, `ticket_type_name`, `code`, `checked_in_at`, `event_status`, `event_slug` là đủ các field contract. Sắp xếp: sự kiện đã qua xuống cuối, vé mới nhất trước (client-side, vì API không guarantee thứ tự).
 
 Redesign 02/11 (design system §13): nền sáng/nền tối qua `luma.theme`, thẻ vé có dải gradient trên đỉnh và ô mã hover được; bản in vẫn ép về nền sáng nên đổi theme không làm vé in ra đen.
+
+## Lượt 08/12/2026 — real mode, Registration + Gateway thật
+
+Cùng bối cảnh với [01-auth](01-auth.md). Vé đo được là vé thật của tài khoản probe vừa giữ chỗ ở [03](03-event-detail-and-booking.md) rồi check-in ở [05](05-organizer.md).
+
+| Checklist mục | Kết quả | Ghi chú |
+|---|---|---|
+| User có vé → card render, mã đọc được | đạt | 1 card: "Probe Edit Flow (browser-sua) \| Đã check-in \| 23:20 · 14/12/2026 (GMT+7) · Loại vé: Ve demo mien phi \| đã vào lúc 23:48 · 08/12/2026 \| LUMA-B30D-5691 \| Sao chép" |
+| Bộ lọc 4 nhóm vé + đếm từng nhóm | đạt | chip "Tất cả (1)", "Sắp diễn ra (0)", "Đã check-in (1)", "Đã hủy (0)" — số đếm khớp đúng một vé đã check-in |
+| Check-in xong → nhãn "Đã check-in" + giờ vào | đạt | vé đổi từ "Sắp diễn ra" sang "Đã check-in" sau khi Tab 3 check-in mã thật, giờ vào là giờ local `23:48 · 08/12/2026` |
+| Không phát sinh request nào ngoài endpoint §2 | đạt | cả lượt chỉ `GET /api/identity/users/me 200` + `GET /api/identity/users/me/tickets 200` (16 request fetch/xhr của tab, không có request nghiệp vụ nào khác) |
+| Bấm sao chép trên http local → fallback | NOT RUN (lượt real) | record fallback 02/11 vẫn là mock; clipboard không đọc được từ SDK |
+| Bấm In → bản in chỉ có card đó | NOT RUN | như 02/11, automation không đọc được bản in |
+| Event bị cancel → card "Vé đã hủy" | NOT RUN (lượt real) | chưa hủy event có vé thật trong lượt này |
+| User mới chưa có vé → Empty dẫn về `/events` | NOT RUN (lượt real) | lượt này mua vé trước khi mở `/me/tickets` nên chưa thấy ảnh Empty trên bản real |
+| Xóa token rồi vào thẳng `/me/tickets` → `/auth?next=/me/tickets` | NOT RUN (lượt real) | procedure storage khác record 02/11, xem 01 |

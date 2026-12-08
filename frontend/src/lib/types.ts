@@ -79,6 +79,11 @@ export interface EventDetail {
   organization_id: string;
 }
 
+/** `GET /events/{eventId}` (bàn tổ chức) thêm `version` cho If-Match của PATCH. */
+export interface ManageableEventDetail extends EventDetail {
+  version: number;
+}
+
 export interface AvailabilityItem {
   ticket_type_id: string;
   name: string;

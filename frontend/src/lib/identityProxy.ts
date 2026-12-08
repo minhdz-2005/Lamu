@@ -98,10 +98,17 @@ export async function proxyIdentity(
       "X-Request-Id": requestId,
     });
     const bearer = request.headers.get("authorization");
-    if (bearer && !publicEventPath(pathname)) headers.set("Authorization", bearer);
+    // "Public" means anonymous read. A write on the same path (POST
+    // /events/{id}/ticket-types) is JWT-guarded on the Gateway and must keep
+    // the token, otherwise the Gateway answers 401 for a signed-in organizer.
+    const anonymous = request.method === "GET" && publicEventPath(pathname);
+    if (bearer && !anonymous) headers.set("Authorization", bearer);
     const idempotencyKey = request.headers.get("idempotency-key");
     if (idempotencyKey && request.method !== "GET")
       headers.set("Idempotency-Key", idempotencyKey);
+    // Event's PATCH /events/{id} rejects the request without a version.
+    const ifMatch = request.headers.get("if-match");
+    if (ifMatch && request.method !== "GET") headers.set("If-Match", ifMatch);
     const url = new URL("/api" + pathname, base);
     url.search = query.toString();
     const payload =

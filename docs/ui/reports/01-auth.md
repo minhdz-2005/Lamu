@@ -17,3 +17,24 @@ Test trên `npm run dev` + mock gateway (`src/app/api/[...path]/route.ts`), Chro
 | Tab đang submit không đổi được tab, không gửi request thứ hai | chưa test | cơ chế `submitting` đã chặn trong code, chưa bắt được vì request mock trả lời < 100 ms |
 
 Redesign 02/11: thẻ seed ở cuối form điền cả email + `password123` bằng một click (đã test: "Khách · khach@luma.dev" → submit → `/events`); trang giới thiệu phát `/auth?email=<seed>&next=<route>` nên form mở sẵn email và focus ô mật khẩu.
+
+## Lượt 08/12/2026 — real mode, Identity + Gateway thật
+
+Bối cảnh chung cho cả năm file báo cáo: `npm run build` với `NEXT_PUBLIC_AUTH_MODE=real`, chạy `npx next start -p 3100`, trình duyệt Chromium in-app của Qoder. Mọi request đi qua `src/app/api/[...path]/route.ts` → `identityProxy` → Gateway, không gọi thẳng service. Working tree lúc nghiệm thu: `service/fe-registration-live` @ `3cd511d` cộng các sửa đổi frontend/docs chưa commit. Tài khoản là account probe tự tạo (`@luma.test`), không dùng seed. Không ghi token/mật khẩu; bảng không có cột request_id vì SDK chỉ trả method/URL/status, không trả header. Bảng bên dưới chỉ ghi các mục đo trong lượt này — dòng 02/11 giữ nguyên.
+
+| Checklist mục | Kết quả | Ghi chú |
+|---|---|---|
+| Mở `/auth` trên bản build real | đạt | snapshot 31 node, URL `http://127.0.0.1:3100/auth` |
+| Đăng nhập → phiên thật, `/me` đúng danh tính | đạt | `POST /api/identity/auth/login 200` → `GET /api/identity/users/me 200` → `/me` hiện "Probe Dec08"; giá trị input chỉ đo độ dài (email 27, mật khẩu 17 ký tự) |
+| Đăng ký bằng form: tab "Đăng ký mới" → ba field "Tên hiển thị / Email / Mật khẩu" → "Tạo tài khoản" | đạt | tự login, `/me` hiện `att+…@luma.test` và "Attendee Demo"; độ dài input 13/24/20 |
+| Đăng xuất → về `/auth?next=…`, token trong storage bị xóa | đạt | `localStorage["lamu.session.v2.real"]` còn key nhưng `access = null`, `refresh = null`; keys: `version,generation,access,refresh,unavailable` |
+| Access token TTL đo từ token thật | đạt | `exp - iat = 900 s` (15 phút) |
+| Server-side revoke khi đăng xuất | NOT RUN | redirect + clear local đã thấy, nhưng SDK không đọc được response nên chưa xác nhận Identity đã revoke session |
+| Đăng ký email đã tồn tại → lỗi dưới ô email + tự chuyển tab | NOT RUN (lượt real) | record 02/11 chỉ là mock |
+| Đăng nhập sai mật khẩu 2 lần → cùng một câu lỗi | NOT RUN (lượt real) | không đoán mò lỗi auth trên Gateway thật ở lượt này |
+| Xóa `luma.access`, giữ `luma.refresh` → request kế tiếp tự refresh ngầm | NOT RUN (lượt real) | key storage thật là `lamu.session.v2.real` (một object, không phải hai key rời) nên procedure 02/11 cần viết lại trước khi đo |
+| Xóa cả hai token → redirect `/auth`, không lặp vô hạn | NOT RUN (lượt real) | đạt một phần gián tiếp: trang `/organizer` khi chưa login đá về `/auth?next=/organizer` và form dừng ở đó |
+| `next=http://evil.com` → bỏ qua | NOT RUN (lượt real) | |
+| Tắt Gateway rồi bấm Đăng nhập → banner network fail | NOT RUN | chưa cắt Gateway trong lượt |
+
+Lệch ghi nhận thêm: ở lượt này hai bug vận chuyển đã sửa — `identityProxy` và `apiClient` quyết định "public" mà không nhìn method, nên request ghi lên path public bị gửi nặc danh (`401 UNAUTHENTICATED`). Cả hai đã có guard: `tests/identityTransport.test.ts` và `tests/mode.test.ts` F04.

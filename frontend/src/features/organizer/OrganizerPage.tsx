@@ -16,7 +16,6 @@ import { CheckInTab } from "./CheckInTab";
 import { EventsTab } from "./EventsTab";
 import { SellTab } from "./SellTab";
 import { rightsOf, type Right } from "./rights";
-import { TICKETING_PENDING, ticketingAvailable } from "./ticketing";
 
 /** Lựa chọn tổ chức chỉ sống trong tab này (05 §1). */
 const ORG_KEY = "luma.org";
@@ -209,23 +208,13 @@ export function OrganizerPage() {
           rights={rights}
           status={status}
           onStatusChange={(next) => write({ status: next })}
-          onCreated={(eventId) =>
-            // 05 §3.2 jumps to ticket types; in real mode there is no Registration yet.
-            write(ticketingAvailable ? { tab: "sell", event: eventId } : { event: eventId })
-          }
+          onCreated={(eventId) => write({ tab: "sell", event: eventId })}
           onOpenSell={(eventId) => write({ tab: "sell", event: eventId })}
           onChanged={() => void loadEvents()}
         />
       )}
 
-      {activeTab !== "events" && !ticketingAvailable && (
-        <div className="card">
-          <Banner kind="warn">{TICKETING_PENDING}</Banner>
-          <Button onClick={() => write({ tab: "events" })}>Về tab Sự kiện của tôi</Button>
-        </div>
-      )}
-
-      {activeTab === "sell" && ticketingAvailable && (
+      {activeTab === "sell" && (
         <SellTab
           events={events}
           eventId={activeEventId}
@@ -235,12 +224,12 @@ export function OrganizerPage() {
         />
       )}
 
-      {activeTab === "checkin" && canCheckIn && ticketingAvailable && (
+      {activeTab === "checkin" && canCheckIn && (
         <CheckInTab events={events} eventId={activeEventId} onEventChange={(eventId) => write({ event: eventId })} />
       )}
 
       {loadingEvents && events.length === 0 && <Skeleton height={200} />}
-      {ticketingAvailable && !loadingEvents && events.length === 0 && activeTab !== "events" && eventsError === null && (
+      {!loadingEvents && events.length === 0 && activeTab !== "events" && eventsError === null && (
         <Banner kind="warn">Tổ chức chưa có event nào. Tạo event ở tab Sự kiện trước.</Banner>
       )}
         </>

@@ -176,10 +176,15 @@ export const PERMISSIONS = [
 
 const ALL_BUT_MANAGE = PERMISSIONS.filter((p) => p !== "org.member.manage");
 
-export function rolePermissions(role: string): readonly string[] {
+/**
+ * RBAC tham chiếu (identity migration 202611140002) tách hai phạm vi:
+ * ORG = OWNER/ADMIN; EVENT = thêm SPEAKER nhưng chỉ `event.read`.
+ * Mock giữ nguyên bảng quyền đó để /organizer của SPEAKER 403 giống thật.
+ */
+export function rolePermissions(role: string, scope: "ORG" | "EVENT" = "ORG"): readonly string[] {
   if (role === "OWNER") return PERMISSIONS;
   if (role === "ADMIN") return ALL_BUT_MANAGE;
-  if (role === "SPEAKER") return ["event.read"];
+  if (role === "SPEAKER") return scope === "EVENT" ? ["event.read"] : [];
   return [];
 }
 
@@ -380,12 +385,16 @@ export function membershipsOf(userId: string): Membership[] {
 export function hasPermission(user: User, organizationId: string, permission: string): boolean {
   const membership = db().memberships.find((m) => m.user_id === user.id && m.organization_id === organizationId);
   if (!membership) return false;
-  return membership.roles.some((role) => rolePermissions(role).includes(permission));
+  return membership.roles.some((role) => rolePermissions(role, "ORG").includes(permission));
 }
 
-/** Event nào cũng thuộc một org; organizer có quyền nếu mang permission trên org đó. */
+/** Event nào cũng thuộc một org; SPEAKER chỉ đọc được event, không đọc được cả org. */
 export function canManageEvent(user: User, event: EventRecord, permission: string): boolean {
-  return hasPermission(user, event.organization_id, permission);
+  const membership = db().memberships.find(
+    (m) => m.user_id === user.id && m.organization_id === event.organization_id,
+  );
+  if (!membership) return false;
+  return membership.roles.some((role) => rolePermissions(role, "EVENT").includes(permission));
 }
 
 export function eventSnapshot(eventId: string) {

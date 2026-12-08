@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ApiException } from "@/lib/errors";
+import { mediaUploadEnabled } from "@/lib/mediaUpload";
 import { isIdentityLogoutPending, useSession } from "@/lib/useSession";
 import { clearSession, readSession } from "@/lib/auth";
 import { request } from "@/lib/apiClient";
@@ -105,7 +106,9 @@ export function LiveAccountPage() {
       onReload={() => void reloadProfile()}
       reloading={reloading}
       onAvatarFile={
-        viewProfile ? (file) => void avatar.change(file) : undefined
+        viewProfile && mediaUploadEnabled
+          ? (file) => void avatar.change(file)
+          : undefined
       }
       avatarBusy={avatar.busy}
       avatarMessage={avatar.message}

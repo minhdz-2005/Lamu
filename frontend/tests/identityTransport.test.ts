@@ -187,17 +187,21 @@ test("proxy forwards pagination, role replacement and idempotency, with a privat
 
 test("organizer event API goes through the Gateway only at the Event Service paths", () => {
   const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
-  const routes = [
-    [`/organizations/${org}/events`, "GET"],
-    [`/events/${event}`, "GET"],
-    ["/events", "POST"],
-    [`/events/${event}/publish`, "POST"],
-    [`/events/${event}/cancel`, "POST"],
+  const routes: Array<[string, string[]]> = [
+    [`/organizations/${org}/events`, ["GET"]],
+    [`/events/${event}`, ["GET", "PATCH"]],
+    ["/events", ["POST"]],
+    [`/events/${event}/publish`, ["POST"]],
+    [`/events/${event}/cancel`, ["POST"]],
   ];
-  for (const [path, method] of routes) {
+  for (const [path, methods] of routes) {
     assert.ok(identityPath(path));
     for (const candidate of ["GET", "POST", "PUT", "PATCH", "DELETE"])
-      assert.equal(allowsIdentityRequest(candidate, path), candidate === method);
+      assert.equal(
+        allowsIdentityRequest(candidate, path),
+        methods.includes(candidate),
+        `${candidate} ${path}`,
+      );
   }
   assert.ok(identityPath(`/organizations/${org}/events?limit=100`));
   // Registration-owned catalog reads are public on the Gateway, not on the mock.
@@ -263,6 +267,32 @@ test("public event routes go through the proxy anonymously with their own query 
     assert.match(calls[0].url, /\/api\/public\/events\?q=.*&from=.*&limit=20&offset=0$/);
     // Public routes never carry the user's token to the Gateway.
     assert.equal(new Headers(calls[0].init?.headers).get("authorization"), null);
+    // Anonymous means GET only: the ticket-type write on a public-shaped path is
+    // JWT-guarded on the Gateway and must keep the bearer token.
+    const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+    const write = await proxyIdentity(
+      new Request(base + `/events/${event}/ticket-types`, {
+        method: "POST",
+        headers: { authorization: "Bearer example", "content-type": "application/json" },
+        body: '{"name":"Ve som"}',
+      }),
+      ["events", event, "ticket-types"],
+    );
+    assert.equal(write.status, 200);
+    assert.equal(
+      new Headers(calls[1].init?.headers).get("authorization"),
+      "Bearer example",
+    );
+    await proxyIdentity(
+      new Request(base + `/events/${event}/availability`, {
+        headers: { authorization: "Bearer example" },
+      }),
+      ["events", event, "availability"],
+    );
+    assert.equal(
+      new Headers(calls[2].init?.headers).get("authorization"),
+      null,
+    );
     for (const query of ["?status=DRAFT", "?from=2026-12-01", "?q=" + "x".repeat(201), "?q=a&q=b"])
       assert.equal(
         (await proxyIdentity(new Request(base + list + query), ["public", "events"])).status,
