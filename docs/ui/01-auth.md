@@ -6,7 +6,7 @@ Cập nhật triển khai 16/11/2026: ba luồng login/register/recovery đã n�
 
 Mục tiêu: user vào được hệ thống bằng email + password, và frontend giữ được phiên khi access token hết hạn. Một trang, hai tab, không route phụ.
 
-Cập nhật thiết kế M4 Gateway/Identity: trang đích mặc định `/me`, không phụ thuộc Event. Authority là [Identity OpenAPI v1.2.0](../../shared/contracts/http/identity.openapi.json), schema RegisterRequest/LoginRequest/RefreshRequest/Tokens/Profile/LoggedOut; [00 §2 và §14](00-conventions.md) áp dụng session/trust boundary. **Đây là đặc tả, chưa triển khai chuyển đổi API; browser integration backend thật NOT RUN.** [Báo cáo01](reports/01-auth.md) giữ kết quả mock lịch sử; không suy thành PASS M4.
+Cập nhật thiết kế M4 Gateway/Identity: trang đích mặc định `/events` (đổi từ `/me` ngày 09/12/2026 vì sau đăng nhập người dùng muốn xem sự kiện, không phải trang tài khoản), không phụ thuộc Event. Authority là [Identity OpenAPI v1.2.0](../../shared/contracts/http/identity.openapi.json), schema RegisterRequest/LoginRequest/RefreshRequest/Tokens/Profile/LoggedOut; [00 §2 và §14](00-conventions.md) áp dụng session/trust boundary. **Đây là đặc tả, chưa triển khai chuyển đổi API; browser integration backend thật NOT RUN.** [Báo cáo01](reports/01-auth.md) giữ kết quả mock lịch sử; không suy thành PASS M4.
 
 ## 1. Layout
 
@@ -64,7 +64,7 @@ POST /api/auth/login  body {email, password}
 
 1. Nhận cặp token hiện hành và `expires_in=900`, đưa vào session coordinator theo00 §2. Access15 phút, refresh7 ngày tuyệt đối từ login; không giả token `at_...` hoặc dùng tài khoản mock làm seed backend.
 2. Gọi `GET /api/users/me` để lấy profile/header; membership rỗng không chặn login. Nếu profile lỗi transport thì giữ trạng thái lỗi/tải lại ở `/me`, không tạo login mới chỉ vì lỗi profile.
-3. Redirect sang `next` hợp lệ trong phạm vi Identity (`/me`, `/me/invitations`, `/organizations` và chi tiết org), mặc định `/me`. Dùng route allowlist cùng origin; từ chối URL external, `//host`, backslash, `/auth` và route business chưa tích hợp trong mode Identity. Không chỉ kiểm `startsWith('/')`.
+3. Redirect sang `next` hợp lệ trong phạm vi route đã allowlist (`/me`, `/me/invitations`, `/me/tickets`, `/organizations`, chi tiết org, `/organizer`, `/events`), mặc định `/events`. Dùng route allowlist cùng origin; từ chối URL external, `//host`, backslash, `/auth` và route business chưa tích hợp trong mode Identity. Không chỉ kiểm `startsWith('/')`.
 4. Focus về main content, toast "Chào mừng lại, <display_name>".
 
 Lỗi:
@@ -119,7 +119,7 @@ Không có chức năng Quên mật khẩu, đổi mật khẩu, xác minh email
 | Case | Xử lý |
 |---|---|
 | Vào `/auth` khi phiên đã xác minh hợp lệ | Redirect next Identity hợp lệ hoặc `/me`; không chỉ nhìn localStorage rồi redirect |
-| `next=/auth`, external, backslash hoặc route chưa tích hợp | Bỏ qua, về `/me` trong mode Identity |
+| `next=/auth`, external, backslash hoặc route chưa tích hợp | Bỏ qua, về `/events` trong mode Identity |
 | Gõ email có hoa `A@Gmail.COM` | Lowercase trước khi validate và trước khi gửi |
 | Bấm Enter khi đang ở ô mật khẩu | Submit form (không nhảy tab) |
 | Hai tab cùng mở, một tab logout | Không hứa request tiếp theo401 vì access còn sống; cần chốt phối hợp liên tab/refresh theo00 §14 trước nghiệm thu |
@@ -135,7 +135,7 @@ Không có chức năng Quên mật khẩu, đổi mật khẩu, xác minh email
 - [ ] Vào `/organizations/<uuid>` khi chưa login → auth có next → login xong quay lại đúng detail; không gọi Event.
 - [ ] Xóa `luma.access` nhưng giữ `luma.refresh` → request kế tiếp vẫn chạy được (refresh ngầm, không redirect).
 - [ ] Xóa cả hai token → redirect `/auth`, URL không lặp vô hạn.
-- [ ] next external/`//host`/backslash/`/auth`/route business chưa tích hợp → về `/me`.
+- [ ] next external/`//host`/backslash/`/auth`/route business chưa tích hợp → về `/events`.
 - [ ] Tắt Gateway rồi bấm Đăng nhập → banner network fail, bấm Thử lại khi bật lại thì thành công.
 - [ ] Tab đang submit không đổi được tab, không gửi được request thứ hai.
 - [ ] Validation email254/password8–128/name100 và field thừa theo canonical, không theo mock cũ.

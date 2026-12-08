@@ -110,14 +110,14 @@ Không dùng WebSocket ở MUST. Không poll `GET /users/me/tickets`.
 
 | Route | Guard |
 |---|---|
-| `/auth` | Trong mode Identity: session xác minh hợp lệ → next allowlisted hoặc `/me`; route business chưa tích hợp không là default. |
+| `/auth` | Trong mode Identity: session xác minh hợp lệ → next allowlisted hoặc `/events` (đích mặc định sau đăng nhập, ngày 09/12/2026 đổi từ `/me`); allowlist gồm `/me`, `/me/invitations`, `/me/tickets`, `/organizations`, chi tiết org, `/organizer`, `/events`. |
 | `/me`, `/organizations`, `/organizations/[orgId]`, `/me/invitations` | Protected; bootstrap session trước; anonymous→auth có next hợp lệ. Inbox không cần membership; detail/controls chịu quyền backend. |
 | `/events`, `/events/[slug]` | Công khai. Widget giữ chỗ mới cần đăng nhập: bấm "Giữ chỗ" khi ANONYMOUS → sang `/auth?next=/events/<slug>`, sau khi login quay lại và mở sẵn panel giữ chỗ. |
 | `/me/tickets` | ANONYMOUS → `/auth?next=/me/tickets`. |
 | `/organizer` | ANONYMOUS → auth. Đã login nhưng `memberships` rỗng → hiện form tạo tổ chức (xem 05). |
 | 404 router | Trang "Không tìm thấy" + nút về `/events`. |
 
-Header mode Identity: logo, Tài khoản, Tổ chức, Lời mời, display_name và Đăng xuất; có thể tạo avatar chữ từ tên, không giả API avatar. Không gọi API để đếm unread invitation vì chưa có field/count unread; muốn hiện tổng thì chỉ dùng total đã load và ghi đúng nghĩa. Menu Vé/Organizer/Event thuộc02–05 sau tích hợp service tương ứng. Không dùng membership rỗng để chặn inbox/tạo tổ chức.
+Header mode Identity: logo, Khám phá, Vé của tôi, Tài khoản, Tổ chức, Lời mời, display_name và Đăng xuất; có thể tạo avatar chữ từ tên, không giả API avatar. Không gọi API để đếm unread invitation vì chưa có field/count unread; muốn hiện tổng thì chỉ dùng total đã load và ghi đúng nghĩa. Khám phá/Vé của tôi là link điều hướng thuần (không call API trong header); hai menu này từng bị giới hạn "thuộc02–05 sau tích hợp service tương ứng" và nay mở vì `/events`, `/me/tickets` đã đi qua Gateway thật. Không dùng membership rỗng để chặn inbox/tạo tổ chức.
 
 ## 9. Cấu trúc thư mục frontend
 

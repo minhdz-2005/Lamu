@@ -158,11 +158,16 @@ async function updateCachedProfile(
     return next;
   });
 }
+// Allowlist là route cùng origin đã kiểm soát; `/events` là đích mặc định sau
+// đăng nhập nên cũng phải chấp nhận làm `next` (người dùng bấm "Khám phá" rồi login).
 export function sanitizeNext(value: string | null | undefined): string {
   if (
     value === "/me" ||
     value === "/me/invitations" ||
-    value === "/organizations"
+    value === "/me/tickets" ||
+    value === "/organizations" ||
+    value === "/organizer" ||
+    value === "/events"
   )
     return value;
   if (
@@ -170,7 +175,7 @@ export function sanitizeNext(value: string | null | undefined): string {
     isIdentityUuid(value.slice("/organizations/".length))
   )
     return value;
-  return "/me";
+  return "/events";
 }
 export function redirectToAuth(next: string) {
   if (

@@ -27,20 +27,21 @@ beforeEach(() => {
     },
   });
 });
-test("T09: only same-origin allowlisted next, default /me", () => {
+test("T09: only same-origin allowlisted next, default /events", () => {
   for (const value of [
     null,
     "//evil.test",
     "/\\evil.test",
     "/%2f%2fevil",
     "/auth",
-    "/events",
     "/me/../auth",
     "https://evil.test",
   ]) {
-    assert.equal(sanitizeNext(value), "/me");
+    assert.equal(sanitizeNext(value), "/events");
   }
   assert.equal(sanitizeNext("/me"), "/me");
+  assert.equal(sanitizeNext("/me/tickets"), "/me/tickets");
+  assert.equal(sanitizeNext("/events"), "/events");
 });
 test("F01/F02: atomic mode namespace, ignore legacy credential", async () => {
   data.set("luma.access", "legacy");
@@ -150,7 +151,7 @@ test("F02/F04: profile cache follows generation, events/focus read authoritative
     },
   });
   redirectToAuth("//evil.test");
-  assert.equal(assigned, "/auth?next=%2Fme");
+  assert.equal(assigned, "/auth?next=%2Fevents");
 });
 test("F02: writers use exclusive Web Lock with deadline and localize lock timeout", async () => {
   const prior = Object.getOwnPropertyDescriptor(navigator, "locks");

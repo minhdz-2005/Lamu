@@ -25,11 +25,11 @@ Phạm vi toàn hệ thống lấy từ MUST/STRETCH §3.0 của [kiến trúc](
 ## Thứ tự chuẩn bị M4 chỉ Gateway/Identity
 
 1. Chốt transport/proxy/CORS, storage/session và nhiều tab tại [00 §14](00-conventions.md); derive types, error handling, keys và coordinator logout trước các màn phụ thuộc.
-2. [01 Auth](01-auth.md): login/register thật, redirect mặc định `/me`, refresh/logout đúng cùng phiên, không response cũ hồi sinh session.
+2. [01 Auth](01-auth.md): login/register thật, redirect mặc định `/events` (đổi từ `/me` ngày 09/12/2026), refresh/logout đúng cùng phiên, không response cũ hồi sinh session.
 3. [06 Tài khoản](06-account.md) → [07 Tổ chức](07-organizations.md) → [08 Chi tiết/thành viên](08-organization-detail.md) → [09 Lời mời](09-my-invitations.md).
 4. Chạy checklist browser với Gateway/Identity/PostgreSQL thật, lưu kết quả mới theo provider trong reports. Chưa triển khai/test thì giữ NOT RUN; không dùng127 tests P8 backend làm PASS frontend.
 
-Create organization là dialog của07; mời/đổi role/receipt thu hồi là dialog/panel của08; không cần route riêng cho từng thao tác. Header chung: chuông thông báo (10, chỉ phiên thật), Tài khoản/Tổ chức/Lời mời/Đăng xuất, đủ trạng thái pending/empty/error/forbidden; mobile/keyboard/theme theo00. Không cần màn dashboard Gateway, RabbitMQ hoặc outbox trong phạm vi người dùng này.
+Create organization là dialog của07; mời/đổi role/receipt thu hồi là dialog/panel của08; không cần route riêng cho từng thao tác. Header chung: chuông thông báo (10, chỉ phiên thật), Khám phá/Vé của tôi/Tài khoản/Tổ chức/Lời mời/Đăng xuất, đủ trạng thái pending/empty/error/forbidden; mobile/keyboard/theme theo00. Hai link Khám phá/Vé của tôi có mặt ở cả header khu vực tài khoản (`/me`, `/me/invitations`, `/organizations`, `/organizations/[orgId]`) để không buộc người dùng bấm logo mới về được trang sự kiện. Không cần màn dashboard Gateway, RabbitMQ hoặc outbox trong phạm vi người dùng này.
 
 Hai giới hạn thiết kế: mutation **EVENT** chờ [D09](../integration/identity-handoff.md#d09-draft), đợt này chỉ ORG và hiển thị snapshot EVENT nếu có; **chưa có GET invitation theo org**, nên08 chỉ quản lý receipt vừa tạo, chưa hứa tab lịch sử lời mời đã gửi. Mở rộng các API này cần review riêng; không fallback mock hay gọi internal từ browser.
 

@@ -8,7 +8,7 @@ Mục tiêu: quản lý thành viên/role ORG và mời user đã có tài kho�
 
 ```text
 +----------------------------------------------------------------+
-| Lamu   Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
+| Lamu   Khám phá  Vé của tôi  Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
 +----------------------------------------------------------------+
 | [< Tổ chức của tôi]                                            |
 | Nhóm nghiên cứu  · nhom-nghien-cuu  · Vai trò của tôi: OWNER     |

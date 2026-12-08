@@ -10,7 +10,7 @@ Authority: [Identity OpenAPI v1.6.0](../../shared/contracts/http/identity.openap
 
 ```text
 +----------------------------------------------------------------+
-| Lamu   Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
+| Lamu   Khám phá  Vé của tôi  Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
 +----------------------------------------------------------------+
 | Tổ chức của tôi                         [+ Tạo tổ chức]         |
 | Tên                 Slug             Vai trò        Hành động  |

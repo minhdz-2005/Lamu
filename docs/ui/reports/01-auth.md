@@ -38,3 +38,22 @@ Bối cảnh chung cho cả năm file báo cáo: `npm run build` với `NEXT_PUB
 | Tắt Gateway rồi bấm Đăng nhập → banner network fail | NOT RUN | chưa cắt Gateway trong lượt |
 
 Lệch ghi nhận thêm: ở lượt này hai bug vận chuyển đã sửa — `identityProxy` và `apiClient` quyết định "public" mà không nhìn method, nên request ghi lên path public bị gửi nặc danh (`401 UNAUTHENTICATED`). Cả hai đã có guard: `tests/identityTransport.test.ts` và `tests/mode.test.ts` F04.
+
+## Lượt 09/12/2026 — đích sau đăng nhập và điều hướng khu vực tài khoản
+
+Bối cảnh: vẫn bản build `NEXT_PUBLIC_AUTH_MODE=real` trên `127.0.0.1:3100`, Gateway/Identity/PostgreSQL thật, Chromium in-app. Working tree: `main` @ `b7d07b7` cộng sửa đổi chưa commit ở `src/lib/auth.ts`, `src/features/account/accountData.ts`, `tests/auth.test.ts`, `tests/identityTransport.test.ts`. Tài khoản là probe tự tạo qua form "Đăng ký mới" (`nav-ui-…@luma.test`), không dùng seed; không ghi email đầy đủ/mật khẩu.
+
+| Checklist mục | Kết quả | Ghi chú |
+|---|---|---|
+| Đăng ký từ form → đích sau khi tự login | đạt | URL sau submit là `/events` (trước sửa: `/me`) |
+| Đăng nhập thường, không `?next` → `/events` | đạt | logout rồi login lại trên cùng phiên đo; form dừng ở "Chào mừng bạn trở lại" trước khi redirect |
+| `?next=/organizer` giữ đúng đích | đạt | `/auth?next=%2Forganizer` → login → URL `/organizer`. Trước sửa `sanitizeNext` trả về default nên CTA "Tạo sự kiện" luôn về `/me` |
+| `?next=/me/tickets` giữ đúng đích | NOT RUN (browser) | mới chỉ đo ở unit: `sanitizeNext("/me/tickets") === "/me/tickets"` |
+| Header khu vực tài khoản có "Khám phá" + "Vé của tôi" | đạt | snapshot `/me` và `/organizations`: `Điều hướng tài khoản` = Khám phá, Vé của tôi, Tài khoản, Tổ chức, Lời mời |
+| Bấm "Khám phá" từ `/me` | đạt | → `/events`, danh sách sự kiện render |
+| Bấm "Vé của tôi" từ `/me` | đạt | → `/me/tickets`, heading "Vé của tôi" + empty state "Bạn chưa có vé nào." |
+| Header 5 mục không vỡ ở nền rộng | đạt (đo gián tiếp) | viewport in-app 601px nên nav tự xuống hàng theo media query `max-width: 768px` đã có; đo `getBoundingClientRect`: item 94/93/89/82/76, logo 132, nhóm phải 292 → tổng layout một hàng ≈ 918px < 1184px (1240 − 2×28 padding) |
+| Mobile viewport / tab order sau khi thêm 2 mục | NOT RUN | kế thừa mục chưa đo từ các lượt trước |
+| Regression | đạt | `npm test` 56/56 (T09 đổi default `/events`, `redirectToAuth` assertion `/auth?next=%2Fevents`), `npx tsc --noEmit` sạch, `next build` real mode thành công |
+
+Lệch so với đặc tả cũ: `01-auth.md` §3 và `00-conventions.md` §14 ghi đích mặc định `/me` và allowlist chỉ ba route Identity; cả hai đã viết lại theo code. Văn cũ "Menu Vé/Organizer/Event thuộc 02–05 sau tích hợp service tương ứng" ở `00-conventions.md` được thay bằng ghi chú lý do mở (`/events`, `/me/tickets` đã đi qua Gateway thật), không xóa ngữ cảnh.

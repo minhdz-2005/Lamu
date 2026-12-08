@@ -18,7 +18,7 @@ test("Identity routing recognizes only supported paths; deep links accept litera
   assert.ok(!identityPath("/organizations/not-an-id/members"));
   assert.equal(sanitizeNext(`/organizations/${org}`), `/organizations/${org}`);
   assert.equal(sanitizeNext("/me/invitations"), "/me/invitations");
-  assert.equal(sanitizeNext("/organizations?next=//evil.test"), "/me");
+  assert.equal(sanitizeNext("/organizations?next=//evil.test"), "/events");
 });
 
 test("profile mutations expose only the required method and path pairs", () => {

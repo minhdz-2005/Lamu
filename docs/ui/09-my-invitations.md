@@ -8,7 +8,7 @@ Mục tiêu: user mới có thể tham gia tổ chức bằng lời mời trong 
 
 ```text
 +----------------------------------------------------------------+
-| Lamu   Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
+| Lamu   Khám phá  Vé của tôi  Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
 +----------------------------------------------------------------+
 | Lời mời của tôi                                    [Tải lại]    |
 |                                                                |
