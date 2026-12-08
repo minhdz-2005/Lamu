@@ -4,7 +4,7 @@
 
 Mục tiêu: có trang đích sau đăng nhập chỉ phụ thuộc Gateway/Identity, xem hồ sơ và chuyển đến tổ chức/lời mời. **Trạng thái: đã nối Identity API ở local.** Số 06 tiếp nối bộ tài liệu cũ, không phải thứ tự triển khai.
 
-Authority: [Identity OpenAPI v1.5.0](../../shared/contracts/http/identity.openapi.json), schema `Profile`, `Tokens`, `LoggedOut`; [quy ước chung](00-conventions.md). Không thêm API sửa hồ sơ, đổi mật khẩu hoặc quản lý các thiết bị.
+Authority: [Identity OpenAPI v1.6.0](../../shared/contracts/http/identity.openapi.json), schema `Profile`, `Tokens`, `LoggedOut`; [quy ước chung](00-conventions.md). Không thêm API sửa hồ sơ, đổi mật khẩu hoặc quản lý các thiết bị.
 
 ## 1. Layout
 

@@ -62,3 +62,30 @@ Ghi chú vận hành đo được trong lượt:
 - `GET /api/identity/organizations/0d5cde61-…/events?limit=100` trả **504 một lần** giữa lượt; reload cùng call trả 200, ba lần probe liên tiếp sau đó 200 trong 51–290 ms. Đây là timeout upstream khi Gateway/Event vừa được compose dựng lại, không phải hành vi ổn định của UI — nhưng vì bảng rỗng và ErrorState phân nhánh theo `eventsError`, cần dựng lại có chủ đích mới kết luận được UI hiện gì khi 504.
 - Selector tổ chức liệt kê 3 mục cùng nhãn "Probe Org Dec08 · OWNER" (3 org thật, trùng tên, id khác nhau) — hệ quả của script probe chạy nhiều lần, không phải lỗi UI; nhưng nhãn chỉ có `tên · role` nên người dùng không phân biệt được khi trùng tên.
 - `npm run typecheck` sạch, `npm test` **55/55** (gồm `tests/contractDrift.test.ts` call-site allowlist + query keys + error copy, `tests/mode.test.ts` F04 giữ bearer trên write trùng path public, `tests/identityTransport.test.ts` bảng route theo method).
+
+## Lượt 09/12/2026 — nốt còn lại của 5.1/5.2 trên browser
+
+Cùng môi trường lượt 08/12 (build `NEXT_PUBLIC_AUTH_MODE=real`, `next start -p 3100`, proxy → Gateway `:8080`). Tổ chức `562b5e75-…`, event DRAFT `53bdf48a-…` tạo qua UI ở lượt trước. Bảng dưới chỉ ghi những gì đo ngày 09/12; các dòng 08/12 ở trên giữ nguyên.
+
+| Checklist mục | Kết quả | Ghi chú |
+|---|---|---|
+| Sửa event **DRAFT**: đổi slug → 200, danh sách hiện slug mới | đạt | `PATCH /api/identity/events/53bdf48a-… 200` + refetch `GET …/organizations/562b5e75-…/events?limit=100 200`; row đổi thành `p5-draft-a-dec09-v2`; mở modal lần nữa, `GET /events/53bdf48a-… 200` và ô Slug đã là giá trị mới (xác nhận upstream lưu, không chỉ đổi client) |
+| `409` khi slug trùng, đo từ UI | đạt | đặt slug DRAFT = `gate-show-20261208181320` → `PATCH … 409`; modal giữ nguyên form đã nhập, lỗi chạy cả hai đường: banner `Đường dẫn (slug) này đã tồn tại.` + field error (`aria-invalid="true"`, `describedby="slug-error"`); bảng vẫn `p5-draft-a-dec09-v2` |
+| `409 CONFLICT` (slug khóa sau publish) và `409 TIME_LOCKED` (giờ khóa sau publish) | vẫn NOT RUN trên browser | event PUBLISHED đặt `readOnly` cho `slug`/`starts_at`/`ends_at` nên UI không có đường nào gửi hai field đó; chỉ còn cách đo request thẳng qua proxy (đã ghi ở lượt 08/12) |
+| Nhánh lỗi khi modal tải detail | đạt | `GET /api/identity/events/53bdf48a-… 504` → modal hiện `Yêu cầu quá thời gian. Kết quả có thể đã được xử lý; hãy kiểm tra trước khi thử lại.` + nút `Thử lại`, `Lưu thay đổi` vẫn `disabled` (không thể gửi khi chưa có `version`) |
+| Nhánh lỗi khi PATCH 504 (write có thể đã commit) | đạt | `PATCH … 504` → banner timeout, form giữ giá trị, modal không đóng; bảng list refetch vẫn `p5-draft-a-dec09-v2` ⇒ lần 504 đó **không** đổi slug, đúng tinh thần "kiểm tra trước khi thử lại" |
+| "Thử lại" trong modal sửa event | **đã sửa**, đạt | xem mục lỗi bên dưới |
+| SPEAKER → 403, 429 Retry-After khóa form, Hủy event, Publish khi chưa có vé | NOT RUN (lượt 09/12) | không đo lại hôm nay; bản 08/12 của các dòng này vẫn còn nguyên |
+
+Lỗi tìm được và đã sửa — `frontend/src/features/organizer/EventsTab.tsx`:
+
+- `ErrorBanner` trong `EditEventModal` nối `onRetry={() => void submit()}`, nhưng `submit()` return ngay khi `!form || !detail`. Nghĩa là khi tải detail thất bại, nút "Thử lại" **không gửi request nào** (đo: total request 16 → 16 sau hai lần bấm).
+- Sửa: thêm state `attempt`, effect tải detail chạy lại theo `[event.id, attempt]` và clear `failure` khi bắt đầu; `onRetry` bây giờ rẽ nhánh — đã có `detail` thì gửi lại PATCH, chưa có thì nạp lại detail.
+- Xác nhận bằng browser trên bản build lại: bấm "Thử lại" khi `event-service` đang dừng → `GET /events/53bdf48a-… 504` **mới** được gửi (16 → 17 → 18); start lại container rồi bấm tiếp → `GET … 200` và form hiện đủ field. Đây là lý do lượt này tạm dừng `lumasoa-event-service-1` (chỉ container API, không đụng db/worker) rồi `docker start` lại, healthy sau 14 giây.
+- `npx tsc --noEmit` sạch, `npm test` **56/56** sau sửa.
+
+Ghi chú thêm đo được trong lượt:
+
+- Modal mở từ row bắt buộc phải `GET /events/{id}` trước vì row list không có `version` để làm `If-Match` — mỗi lần mở là một cơ hội ăn 504 cold; hành vi này giải thích vì sao nhánh lỗi tải detail hay gặp hơn nhánh lỗi ghi.
+- `GET /api/events/{id}/availability` trả mảng top-level (`[{ticket_type_id, …}]`), không phải object có `ticket_types`.
+- Chuông thông báo đổi hành vi trong cùng lượt (`POST …/notifications/read` 201 → 200): xem [10-notification-inbox.md](10-notification-inbox.md).

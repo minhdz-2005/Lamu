@@ -11,7 +11,7 @@
 | Cấm | Không gọi thẳng cổng service (8081…8085), không gọi endpoint `/internal/...`, không tự suy đoán field chưa có trong catalog. |
 | Response envelope | Success: JSON thô như catalog. Error: `{"error": {"code", "message", "request_id"}}`. |
 | Field | `snake_case` như API, không đổi tên khi đưa vào UI. |
-| Authority Identity | [OpenAPI v1.5.0](../../shared/contracts/http/identity.openapi.json); [Gateway projection](../../shared/contracts/http/gateway.openapi.json), [generated types](../../shared/contracts/http/generated/identity.d.ts) derive cùng nguồn. Mocks/fixtures M4 phải validate cùng artifact, không copy interface handwritten làm authority thứ hai. |
+| Authority Identity | [OpenAPI v1.6.0](../../shared/contracts/http/identity.openapi.json); [Gateway projection](../../shared/contracts/http/gateway.openapi.json), [generated types](../../shared/contracts/http/generated/identity.d.ts) derive cùng nguồn. Mocks/fixtures M4 phải validate cùng artifact, không copy interface handwritten làm authority thứ hai. |
 | Correlation | `X-Request-Id` UUID; Gateway giữ một UUID hợp lệ hoặc sinh mới. Không dùng `req-*` làm claim/UUID giả; request ID không là bằng chứng danh tính. |
 
 ## 2. Phiên đăng nhập (token)
@@ -184,7 +184,7 @@ Toàn bộ giao diện đọc màu/chữ/khoảng cách từ token trong `fronte
 
 ## 14. Phạm vi M4 Gateway/Identity và quyết định còn mở
 
-01 và 06–09 dùng HTTP Identity 1.5.0 qua Next same-origin trong real mode. Trạng thái nghiệm thu ở [báo cáo UI local](reports/identity-pages-integration-02.md).
+01 và 06–09 dùng HTTP Identity 1.6.0 qua Next same-origin trong real mode. Trạng thái nghiệm thu ở [báo cáo UI local](reports/identity-pages-integration-02.md).
 
 | Dependency/decision | Đề xuất hoặc giới hạn | Trước khi làm phần phụ thuộc |
 |---|---|---|
