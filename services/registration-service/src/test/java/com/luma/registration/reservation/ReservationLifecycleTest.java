@@ -126,12 +126,13 @@ class ReservationLifecycleTest {
         JsonNode payload = JSON.readTree(jdbc.queryForObject(
                 "SELECT payload::text FROM outbox_events WHERE event_type = 'ReservationReleased' AND aggregate_id = ?",
                 String.class, UUID.fromString(reservationId)));
-        for (String field : List.of("reservation_id", "event_id", "recipient_email",
+        for (String field : List.of("reservation_id", "event_id", "recipient_email", "recipient_user_id",
                 "event_title", "event_starts_at", "reason")) {
             assertThat(payload.hasNonNull(field)).as(field).isTrue();
         }
         assertThat(payload.get("reason").asText()).isEqualTo("CANCELLED");
         assertThat(payload.get("recipient_email").asText()).isEqualTo("owner@test.local");
+        assertThat(payload.get("recipient_user_id").asText()).isEqualTo(USER_ID);
     }
 
     @Test

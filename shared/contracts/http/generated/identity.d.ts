@@ -574,8 +574,11 @@ export interface components {
             description: components["schemas"]["OrganizationDescription"];
         };
         PublicOrganization: {
+            /** Format: uuid */
+            id: string;
             name: string;
             slug: string;
+            description: components["schemas"]["OrganizationDescription"];
             cover: components["schemas"]["MediaDisplay"];
         };
         OrganizationSummary: {

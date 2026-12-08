@@ -194,6 +194,7 @@ class EventCancelledConsumerTest {
         String payload = jdbc.queryForObject(
                 "SELECT payload::text FROM outbox_events WHERE event_type = 'BookingCancelled'", String.class);
         assertThat(payload).contains("aaaaaaa1@test.local")
+                .contains("\"recipient_user_id\"").contains(USER_A)
                 .contains("Event bị hủy").contains("Thời tiết xấu");
     }
 

@@ -17,9 +17,11 @@ model NotificationJob {
   status          String   @default("PENDING") @db.Text
   attempts        Int      @default(0)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  readAt          DateTime? @map("read_at") @db.Timestamptz(6)
 
   @@index([status, createdAt(sort: Desc)], map: "idx_notification_jobs_status_created_at")
   @@index([createdAt(sort: Desc)], map: "idx_notification_jobs_created_at")
+  @@index([recipientUserId, createdAt(sort: Desc)], map: "idx_notification_jobs_recipient_user_created_at")
   @@map("notification_jobs")
 }
 

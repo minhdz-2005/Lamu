@@ -122,6 +122,9 @@ services:
       # registration-service is always in the stack, so default to it. Unset
       # explicitly ("REGISTRATION_URL=") to report availability as degraded.
       REGISTRATION_URL: ${REGISTRATION_URL-http://registration-service:8080}
+      # GET /api/users/me/notifications reads the inbox from Notification. Same
+      # degrade rule: unset ("NOTIFICATION_URL=") answers 503, other routes live.
+      NOTIFICATION_URL: ${NOTIFICATION_URL-http://notification-service:8080}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}

@@ -185,7 +185,8 @@ public class ReservationService {
     private FreeResponse confirmFree(UUID reservationId, Command cmd, List<LockedType> types,
                                      List<Integer> quantities, BigDecimal total, Snapshot snapshot) {
         Issued issued = issueTickets(reservationId, UUID.fromString(cmd.userId()), types, quantities);
-        return enqueueConfirmation(reservationId, cmd.eventId(), cmd.recipientEmail(), snapshot, total, issued);
+        return enqueueConfirmation(reservationId, UUID.fromString(cmd.userId()), cmd.eventId(),
+                cmd.recipientEmail(), snapshot, total, issued);
     }
 
     private record Issued(UUID registrationId, List<IssuedTicket> tickets) {
@@ -210,9 +211,12 @@ public class ReservationService {
     /**
      * Payload của hai event Notification đọc (BR-RSV-06): email lấy từ cột đã lưu, tên sự kiện và
      * thời điểm bắt đầu lấy từ projection `event_snapshot` — không gọi REST sang Event.
+     * `recipient_user_id` đi cùng email để Notification gắn job vào đúng hộp thư người dùng; thiếu nó
+     * thì cột `recipient_user_id` trong `notification_jobs` luôn rỗng và không lọc theo chủ nhân được.
      */
-    private FreeResponse enqueueConfirmation(UUID reservationId, UUID eventId, String recipientEmail,
-                                             Snapshot snapshot, BigDecimal total, Issued issued) {
+    private FreeResponse enqueueConfirmation(UUID reservationId, UUID userId, UUID eventId,
+                                             String recipientEmail, Snapshot snapshot, BigDecimal total,
+                                             Issued issued) {
         UUID registrationId = issued.registrationId();
         List<IssuedTicket> tickets = issued.tickets();
         outbox.enqueue(registrationId, "RegistrationConfirmed", map(
@@ -220,6 +224,7 @@ public class ReservationService {
                 "reservation_id", reservationId.toString(),
                 "event_id", eventId.toString(),
                 "recipient_email", recipientEmail,
+                "recipient_user_id", userId.toString(),
                 "event_title", snapshot.title(),
                 "event_starts_at", rfc3339(snapshot.startsAt()),
                 "total_amount", decimal(total)));
@@ -231,6 +236,7 @@ public class ReservationService {
                     "event_id", eventId.toString(),
                     "ticket_type_name", ticket.ticketTypeName(),
                     "recipient_email", recipientEmail,
+                    "recipient_user_id", userId.toString(),
                     "event_title", snapshot.title(),
                     "event_starts_at", rfc3339(snapshot.startsAt())));
         }
@@ -487,6 +493,7 @@ public class ReservationService {
                 "event_id", reservation.eventId().toString(),
                 "recipient_email", jdbc.queryForObject(
                         "SELECT recipient_email FROM reservations WHERE id = ?", String.class, reservationId),
+                "recipient_user_id", reservation.userId(),
                 "event_title", snapshot.title(),
                 "event_starts_at", rfc3339(snapshot.startsAt()),
                 "reason", reason));
@@ -592,7 +599,8 @@ public class ReservationService {
         String recipientEmail = jdbc.queryForObject("SELECT recipient_email FROM reservations WHERE id = ?",
                 String.class, reservationId);
         Issued issued = issueTickets(reservationId, UUID.fromString(reservation.userId()), types, quantities);
-        FreeResponse result = enqueueConfirmation(reservationId, reservation.eventId(), recipientEmail,
+        FreeResponse result = enqueueConfirmation(reservationId, UUID.fromString(reservation.userId()),
+                reservation.eventId(), recipientEmail,
                 loadSnapshot(reservation.eventId()), total, issued);
         return new ConfirmResult("CONFIRMED", result);
     }

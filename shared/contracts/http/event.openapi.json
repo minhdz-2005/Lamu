@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Event Service organizer and public event API",
-    "version": "0.4.0-draft",
-    "description": "Canonical HTTP contract for Event Service, implemented and tested locally, pending owner/consumer review (not frozen). Protected operations trust X-User-Id from the Gateway and ask Identity POST /internal/authorization/check (Identity HTTP v1.2.0) before every read or write, sending organization_id from event_db; EVENT_AUTHORIZER=local is a development-only adapter (fail closed outside APP_ENV=local). State changes and their outbox rows (EventPublished, EventUpdated, EventCancelled v1, see shared/contracts/events) commit in one transaction; the event-worker publishes them to RabbitMQ following docs/api/messaging.md (exchange luma.event, routing keys event.<action>.v1). PATCH relies on If-Match. 0.3.0 wires Identity authorization (403 FORBIDDEN, 502 UPSTREAM_UNAVAILABLE, 504 UPSTREAM_TIMEOUT) and adds the internal D09 provider GET /internal/events/{eventId}/authorization-context (not routed by the Gateway). DRAFT creation and edits/cancellation of never-published events emit no message. 0.4.0 removes the Idempotency-Key that 0.2.0 required on POST /events, /publish and /cancel (catalog §0: only POST /events/{eventId}/reservations takes one); duplicate submits are stopped by the unique (organization_id, slug) constraint (409 SLUG_TAKEN) and by the status checks (a second publish or cancel is 409 CONFLICT)."
+    "version": "0.5.0-draft",
+    "description": "Canonical HTTP contract for Event Service, implemented and tested locally, pending owner/consumer review (not frozen). Protected operations trust X-User-Id from the Gateway and ask Identity POST /internal/authorization/check (Identity HTTP v1.2.0) before every read or write, sending organization_id from event_db; EVENT_AUTHORIZER=local is a development-only adapter (fail closed outside APP_ENV=local). State changes and their outbox rows (EventPublished, EventUpdated, EventCancelled v1, see shared/contracts/events) commit in one transaction; the event-worker publishes them to RabbitMQ following docs/api/messaging.md (exchange luma.event, routing keys event.<action>.v1). PATCH relies on If-Match. 0.3.0 wires Identity authorization (403 FORBIDDEN, 502 UPSTREAM_UNAVAILABLE, 504 UPSTREAM_TIMEOUT) and adds the internal D09 provider GET /internal/events/{eventId}/authorization-context (not routed by the Gateway). DRAFT creation and edits/cancellation of never-published events emit no message. 0.4.0 removes the Idempotency-Key that 0.2.0 required on POST /events, /publish and /cancel (catalog §0: only POST /events/{eventId}/reservations takes one); duplicate submits are stopped by the unique (organization_id, slug) constraint (409 SLUG_TAKEN) and by the status checks (a second publish or cancel is 409 CONFLICT). 0.5.0 adds the public list filter GET /public/events?organization={uuid} so an organization landing page can list its own published events; the operator set stays AND, PUBLISHED-only, and a non-UUID value is 400 VALIDATION_FAILED."
   },
   "servers": [
     {
@@ -980,7 +980,7 @@
           "Event public"
         ],
         "summary": "Search published events",
-        "description": "No authentication. PUBLISHED only, sorted by starts_at then id. q is a case-insensitive substring of title or slug; % and _ match literally. Items carry organization_id instead of organization_slug because Event does not own organization slugs (open question for the Gateway composition).",
+        "description": "No authentication. PUBLISHED only, sorted by starts_at then id. q is a case-insensitive substring of title or slug; % and _ match literally. organization is an exact owner id (Identity's public organization projection supplies it), which is how an organization landing page lists its own events without a session. Items carry organization_id rather than organization_slug because Event does not own organization slugs.",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -1000,6 +1000,15 @@
               "maxLength": 100
             },
             "description": "Trimmed; empty means no filter."
+          },
+          {
+            "name": "organization",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Exact owner id; a value that is not a UUID is 400 VALIDATION_FAILED."
           },
           {
             "name": "from",

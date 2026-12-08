@@ -43,6 +43,7 @@ export interface OrganizerQuery {
 
 export interface PublicQuery {
   q?: string;
+  organization?: string;
   from?: Date;
   limit: number;
   offset: number;
@@ -171,6 +172,7 @@ export class EventsService {
   async publicList(q: PublicQuery) {
     const where: Prisma.EventWhereInput = {
       status: "PUBLISHED",
+      ...(q.organization ? { organization_id: q.organization } : {}),
       ...(q.from ? { starts_at: { gte: q.from } } : {}),
       ...(q.q
         ? {

@@ -22,11 +22,13 @@ function refs(value) {
     gateway = read("gateway.openapi.json"),
     // References Event schemas, so it is only valid inside the projection.
     composition = read("gateway-composition.openapi.json"),
-    registration = read("gateway-registration.openapi.json");
+    registration = read("gateway-registration.openapi.json"),
+    notification = read("gateway-notification.openapi.json");
   refs(identity);
   refs(composition);
   refs(event);
   refs(registration);
+  refs(notification);
   refs(gateway);
   // Parser.validate may dereference in place, so it gets copies.
   for (const doc of [identity, event, gateway])
@@ -37,6 +39,7 @@ function refs(value) {
       event,
       composition,
       registration,
+      notification,
     ),
     gateway,
   );

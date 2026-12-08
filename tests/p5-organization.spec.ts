@@ -141,6 +141,24 @@ describe("P5 real PostgreSQL organization API and RBAC", () => {
       .get("/api/public/organizations/" + slug)
       .expect(200);
     contract("PublicOrganization", publicOrg.body);
+    // v1.6.0: the public projection carries `id` (the key Event filters on for
+    // ?organization=) and the profile description, so the public organization
+    // page needs no session.
+    expect(publicOrg.body.id).toBe(org);
+    expect(publicOrg.body.description).toBeNull();
+    await auth()
+      .patch("/api/organizations/" + org)
+      .set("Authorization", "Bearer " + token)
+      .send({ description: "Nơi tổ chức các buổi gặp gỡ." })
+      .expect(200);
+    const described = await auth()
+      .get("/api/public/organizations/" + slug)
+      .expect(200);
+    contract("PublicOrganization", described.body);
+    expect(described.body).toMatchObject({
+      id: org,
+      description: "Nơi tổ chức các buổi gặp gỡ.",
+    });
     const members = await auth()
       .get(`/api/organizations/${org}/members?limit=1&offset=0`)
       .set("Authorization", "Bearer " + token)

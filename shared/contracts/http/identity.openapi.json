@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Identity auth, organizations, media and recovery",
-    "version": "1.5.0",
-    "description": "Canonical HTTP contract v1.5.0. Adds an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006."
+    "version": "1.6.0",
+    "description": "Canonical HTTP contract v1.6.0. Public organization projection adds `id` and `description` so an organization landing page can list that organization's published events without a session (`id` is the key Event holds). v1.5.0 added an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006."
   },
   "servers": [
     {
@@ -4945,16 +4945,25 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "id",
           "name",
           "slug",
+          "description",
           "cover"
         ],
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "name": {
             "type": "string"
           },
           "slug": {
             "type": "string"
+          },
+          "description": {
+            "$ref": "#/components/schemas/OrganizationDescription"
           },
           "cover": {
             "$ref": "#/components/schemas/MediaDisplay"

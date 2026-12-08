@@ -166,16 +166,22 @@ export class OrganizationsService {
     const row = await this.db.organization.findUnique({
       where: { slug },
       select: {
+        id: true,
         name: true,
         slug: true,
+        description: true,
         cover_asset: true,
         cover_revision: true,
       },
     });
     if (!row) fail(404, "NOT_FOUND", "Organization unavailable");
+    // `id` là khóa Event dùng cho `GET /public/events?organization=` — trang công
+    // khai của tổ chức không có phiên nên không đọc được Organization.
     return {
+      id: row.id,
       name: row.name,
       slug: row.slug,
+      description: row.description,
       cover: mediaDisplay(row.cover_asset, row.cover_revision),
     };
   }

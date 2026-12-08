@@ -25,6 +25,10 @@ import {
   EventDetailsController,
   REGISTRATION_URL,
 } from "./composition/event-details.controller";
+import {
+  NOTIFICATION_URL,
+  UserNotificationsController,
+} from "./routes/notifications.controller";
 import { SwaggerModule, type OpenAPIObject } from "@nestjs/swagger";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -49,6 +53,7 @@ export async function createGatewayApp(
   config: Config,
   eventUrl?: string,
   registrationUrl?: string,
+  notificationUrl?: string,
 ) {
   @Module({
     controllers: [
@@ -64,6 +69,7 @@ export async function createGatewayApp(
       PublicEventsController,
       RegistrationsController,
       PublicTicketCatalogController,
+      UserNotificationsController,
     ],
     providers: [
       ProxyService,
@@ -71,6 +77,7 @@ export async function createGatewayApp(
       { provide: GATEWAY_CONFIG, useValue: config },
       { provide: EVENT_URL, useValue: eventUrl },
       { provide: REGISTRATION_URL, useValue: registrationUrl },
+      { provide: NOTIFICATION_URL, useValue: notificationUrl },
     ],
   })
   class GatewayModule {}

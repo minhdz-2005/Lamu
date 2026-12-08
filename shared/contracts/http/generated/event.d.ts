@@ -149,7 +149,7 @@ export interface paths {
         };
         /**
          * Search published events
-         * @description No authentication. PUBLISHED only, sorted by starts_at then id. q is a case-insensitive substring of title or slug; % and _ match literally. Items carry organization_id instead of organization_slug because Event does not own organization slugs (open question for the Gateway composition).
+         * @description No authentication. PUBLISHED only, sorted by starts_at then id. q is a case-insensitive substring of title or slug; % and _ match literally. organization is an exact owner id (Identity's public organization projection supplies it), which is how an organization landing page lists its own events without a session. Items carry organization_id rather than organization_slug because Event does not own organization slugs.
          */
         get: operations["listPublicEvents"];
         put?: never;
@@ -1058,6 +1058,8 @@ export interface operations {
             query?: {
                 /** @description Trimmed; empty means no filter. */
                 q?: string;
+                /** @description Exact owner id; a value that is not a UUID is 400 VALIDATION_FAILED. */
+                organization?: string;
                 /** @description Inclusive lower bound on starts_at. */
                 from?: string;
                 limit?: number;
