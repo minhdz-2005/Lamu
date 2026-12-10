@@ -15,7 +15,9 @@ import { loadUpstreamUrl } from "./events.controller";
 
 export const NOTIFICATION_URL = Symbol("NOTIFICATION_URL");
 
-export function loadNotificationUrl(env: NodeJS.ProcessEnv): string | undefined {
+export function loadNotificationUrl(
+  env: NodeJS.ProcessEnv,
+): string | undefined {
   return loadUpstreamUrl(env, "NOTIFICATION_URL");
 }
 
