@@ -2,7 +2,7 @@
 
 ## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-**Checkpoint PAY-05 — 2026-12-10: IMPLEMENTED / SCOPED VERIFIED, chưa commit/push.** Protocol tạo payment (event advisory lock → marker → immutable comparison → insert, ACK sau commit) như mục transaction protocol; chi tiết và giới hạn tại [Evidence PAY-05](PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10). Banner PAY-04 dưới đây là snapshot lịch sử.
+**Checkpoint PAY-05 — 2026-12-10: IMPLEMENTED / SCOPED VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** Protocol tạo payment (event advisory lock → marker → immutable comparison → insert, ACK sau commit) như mục transaction protocol; chi tiết và giới hạn tại [Evidence PAY-05](PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10). Banner PAY-04 dưới đây là snapshot lịch sử.
 
 PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; scoped contract/topology/consumer, actual broker, DB/root regression và required gates PASS. Chưa runtime worker startup/domain handlers/DB dedupe/Outbox relay; Stage 2 chưa hoàn tất, không PAY-05/commit/push. Audit 22 findings (3 HIGH inherited, 18 MODERATE, 1 LOW, 0 CRITICAL) báo riêng. HEAD b2add83 giữ nguyên. [Canonical evidence và limits](PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01); lịch sử PAY-02/PAY-03 phía dưới giữ nguyên.
 

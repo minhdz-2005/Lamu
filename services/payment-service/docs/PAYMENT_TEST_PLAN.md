@@ -2,7 +2,7 @@
 
 ## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
-**Checkpoint PAY-05 — 2026-12-10: IMPLEMENTED / SCOPED VERIFIED, chưa commit/push.** ReservationCreated hợp lệ tạo đúng một payment PENDING (hoặc FAILED `EVENT_CANCELLED` khi tombstone đã tồn tại) trong một transaction READ COMMITTED: event advisory lock → marker `processed_messages` → so sánh immutable payload → insert; consumer chỉ ACK sau commit. Worker opt-in chỉ subscribe `payment.checkout`. [Evidence PAY-05](PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10). Chưa đóng Stage 2: chưa PAY-06/10/15/17 đầy đủ, settlement, refund, Outbox relay hoặc handler `EventCancelled`; các cancellation race tests chỉ là SQL fixture. Banner PAY-04 ngay dưới là snapshot lịch sử.
+**Checkpoint PAY-05 — 2026-12-10: IMPLEMENTED / SCOPED VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** ReservationCreated hợp lệ tạo đúng một payment PENDING (hoặc FAILED `EVENT_CANCELLED` khi tombstone đã tồn tại) trong một transaction READ COMMITTED: event advisory lock → marker `processed_messages` → so sánh immutable payload → insert; consumer chỉ ACK sau commit. Worker opt-in chỉ subscribe `payment.checkout`. [Evidence PAY-05](PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10). Chưa đóng Stage 2: chưa PAY-06/10/15/17 đầy đủ, settlement, refund, Outbox relay hoặc handler `EventCancelled`; các cancellation race tests chỉ là SQL fixture. Banner PAY-04 ngay dưới là snapshot lịch sử.
 
 PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
 
@@ -387,7 +387,7 @@ Scoped technical seams không chứng minh business idempotency, runtime startup
 
 ## Evidence PAY-05 — 2026-12-10
 
-**PAY-05 scoped acceptance: IMPLEMENTED / VERIFIED trên working tree, chưa commit/push.** Base `feature/payment@2432247` (HEAD không đổi). Mọi kết quả dưới đây được quan sát trực tiếp ngày 2026-12-10 trên PostgreSQL `postgres:16-alpine` và RabbitMQ `4.4.0-management-alpine` (digest pin trong `tests/payment-broker-helpers.ts`) biệt lập, synthetic credentials chỉ trong RAM. Không dùng số liệu PAY-04 hoặc coverage artifact ngày 02/12 làm bằng chứng.
+**PAY-05 scoped acceptance: IMPLEMENTED / VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** Base `feature/payment@2432247`; evidence được đo trên working tree ngay trước commit. Mọi kết quả dưới đây được quan sát trực tiếp ngày 2026-12-10 trên PostgreSQL `postgres:16-alpine` và RabbitMQ `4.4.0-management-alpine` (digest pin trong `tests/payment-broker-helpers.ts`) biệt lập, synthetic credentials chỉ trong RAM. Không dùng số liệu PAY-04 hoặc coverage artifact ngày 02/12 làm bằng chứng.
 
 ### Hành vi đã triển khai
 
