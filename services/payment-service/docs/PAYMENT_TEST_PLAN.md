@@ -528,5 +528,49 @@ Giới hạn và quan sát:
 
 - **Flake PAY-05 chưa rõ nguyên nhân:** `payment-create-db.spec.ts` › "handles the reservation unique conflict across different event locks" một lần trả Prisma `P2010` (lỗi raw query) thay vì `IMMUTABLE_RESERVATION_MISMATCH`. Code tạo payment không đổi trong đợt này. Chạy riêng kịch bản 200 lần: 200/200 đúng kỳ vọng; chạy lại cả gate: PASS. Giả thuyết vi phạm unique index không phải arbiter (`idempotency_key`) chưa được chứng minh (index `reservation_id` tạo trước). Cần theo dõi và ghi lại thông điệp gốc khi tái hiện.
 - Success quá hạn nằm PENDING vô thời hạn cho tới PAY-14; Registration tự hết hạn reservation.
-- Outbox chưa được publish (PAY-10); TC-PAY-24/25 (E2E Registration) và TC-PAY-37 chưa chạy.
+- Outbox chưa được publish (PAY-10, đã làm ở mục Evidence PAY-10 bên dưới); TC-PAY-24/25 (E2E Registration) và TC-PAY-37 chưa chạy.
 - Nhánh FAILED của mock chỉ đi qua use case/DB; worker mặc định SUCCESS theo AC, trigger thất bại thật là PAY-11.
+
+## Evidence PAY-10 — 2026-12-10
+
+Phạm vi: relay outbox cho Payment theo DEC-14 (một relay active). Không đổi schema, contract hay migration. Kiểu `Publication` được export từ `contracts.ts` (chỉ là kiểu, không đổi hành vi).
+
+| Thành phần                                | Nội dung                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/infrastructure/outbox.repository.ts` | `unpublished(limit)`: một câu SELECT ngắn, `published_at IS NULL ORDER BY id`, trả snapshot (envelope, correlation, causation). `markPublished(id)`: UPDATE ngắn `WHERE published_at IS NULL`, không dời `published_at` đã có. Không giữ transaction hay lock khi chờ broker.                  |
+| `src/messaging/confirm-publisher.ts`      | Publish trên confirm channel; broker gửi `basic.return` trước `basic.ack` nên message bị return lúc confirm tới là `UNROUTABLE`. Nack, mất kênh hoặc quá 10 s không có confirm → lỗi, không mark.                                                                                              |
+| `src/messaging/outbox.worker.ts`          | Quét 500 ms, batch 100, tuần tự theo id. `ROUTED` → mark. `UNROUTABLE`, lỗi publish hoặc lỗi mark → dừng lượt để giữ thứ tự, lượt sau gửi lại đúng `event_id`. Envelope sai contract → báo `invalid-event`, để nguyên cho vận hành, không chặn row sau. Chỉ báo trường tĩnh, không in lỗi/URL. |
+| `src/messaging/checkout-worker.ts`        | Mở confirm channel riêng cho relay; mất kênh này cũng fail-closed. Shutdown: dừng poller → relay (chờ confirm đang bay) → consumer → kênh relay → kênh chính.                                                                                                                                  |
+
+TDD (RED đúng lý do trước GREEN):
+
+- `payment-outbox-db.spec.ts` (PG thật): RED vì chưa có repository → GREEN 7/7.
+- `payment-outbox-relay.spec.ts`: RED vì chưa có module → GREEN 10/10.
+- `payment-outbox-broker.spec.ts` (PG + RabbitMQ thật): RED vì chưa có `confirm-publisher` → GREEN 6/6. Mutation: luôn trả `ROUTED` (bỏ nhận diện return) thì ca unroutable đỏ; đã khôi phục.
+- `payment-checkout-broker.spec.ts`: test mới RED (không có message nào ra RabbitMQ khi worker chưa có relay) → GREEN; cả file 11/11, chạy 2 lần.
+- `payment-checkout-worker.spec.ts`: bổ sung assertion relay (khởi động, thứ tự shutdown, lỗi kênh relay khi startup, mất kênh relay, log lỗi relay) → 16/16; không nới assertion cũ.
+
+| Test case    | Bằng chứng                                                                                                                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-19    | Relay chạy trên connection bị mất do restart broker, settle commit sau đó → `publish-failed`, row vẫn chưa publish.                                                                                                                    |
+| TC-PAY-20    | Relay mới trên connection mới → queue durable nhận đúng `event_id`, row được mark.                                                                                                                                                     |
+| TC-PAY-39    | Mark bị chặn sau confirm (CHECK constraint tạm) → `mark-failed`, gỡ chặn → gửi lại cùng `event_id` và cùng bytes, rồi mark. Mô phỏng trạng thái "đã confirm, chưa mark"; chưa kill process thật đúng khoảnh khắc đó.                   |
+| TC-PAY-42    | `PaymentSucceeded` không có queue → `unroutable`, không mark; có queue thì gửi lại cùng `event_id`. `RefundCompleted` không có consumer vẫn được mark (mandatory=false). Nack/timeout/lỗi kênh → không mark (unit + broker-down thật). |
+| E2E process  | Worker thật: ReservationCreated → settle mock → `PaymentSucceeded` tới RabbitMQ với bytes = payload outbox, `messageId`, `correlationId`, `causation_id` đúng, rồi `published_at` được ghi.                                            |
+| Không giữ TX | Sau khi relay xong, không có session `idle in transaction`.                                                                                                                                                                            |
+| TC-PAY-46    | Một phần: `stop()` chờ confirm đang bay và không quét thêm. Chính sách rollout không chồng relay là quy tắc vận hành (DEC-14), test không chứng minh được.                                                                             |
+
+| Gate (tuần tự)                                 | Kết quả                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                        | 23 suites / 316 tests PASS; coverage Payment 96.34 / 94.15 / 94.65 / 97.01 %                       |
+| `test:payment:db`                              | 20 suites / 289 tests PASS                                                                         |
+| `contracts:check`, `typecheck`, `format:check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)  | PASS                                                                                               |
+| `test:m1`                                      | 67 suites / 557 tests PASS, 3 provider tests skip vốn có; coverage 89.17 / 84.66 / 85.23 / 90.22 % |
+
+Giới hạn và quan sát:
+
+- Lượt chạy đầu `test:payment:checkout` đỏ 7 test ở `payment-checkout-worker.spec.ts` vì fake connection chưa có `createConfirmChannel`; đã bổ sung fake và assertion cho relay, không nới assertion cũ.
+- Một lần chạy lẻ `payment-checkout-broker.spec.ts` đỏ vì `dist/` bị build lại từ nhánh khác (`feature/payment`, chưa có poller PAY-07) khi push nhánh ADR. Sau khi build lại: 11/11 hai lần, ca kill/restart 3/3. Các runner chính thức luôn build trước khi chạy.
+- `PaymentSucceeded`/`PaymentFailed` không có queue Registration bind trong môi trường test sẽ nằm chưa publish và được báo `unroutable` mỗi lượt quét cho tới khi consumer khai báo queue; đúng contract (mandatory=true), nhưng log sẽ lặp.
+- Relay không có backoff riêng: lỗi kéo dài lặp lại mỗi 500 ms. Chưa có metric/alert cho tuổi row chưa publish.

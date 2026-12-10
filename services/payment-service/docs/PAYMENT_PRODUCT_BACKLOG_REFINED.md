@@ -202,7 +202,7 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Related Files                  | src/application/settle-payment.ts; src/infrastructure/payment.repository.ts                                                                                                         |
 | Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                                   |
 | Test Cases                     | 04,24,37                                                                                                                                                                            |
-| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: SUCCEEDED + outbox PaymentSucceeded cùng TX, chỉ khi APPLIED; publish chờ PAY-10                                                          |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: SUCCEEDED + outbox PaymentSucceeded cùng TX, chỉ khi APPLIED; publish qua relay PAY-10                                                    |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                         |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                                    |
 
@@ -225,7 +225,7 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Related Files                  | src/application/settle-payment.ts; src/infrastructure/payment.repository.ts                                                                                    |
 | Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                              |
 | Test Cases                     | 05,25,43                                                                                                                                                       |
-| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: FAILED + outbox PaymentFailed có reason cùng TX; trigger thật qua PAY-11, publish chờ PAY-10                         |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: FAILED + outbox PaymentFailed có reason cùng TX; trigger thật qua PAY-11, publish qua relay PAY-10                   |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                    |
 | Definition of Done             | Kế thừa baseline                                                                                                                                               |
 
@@ -245,10 +245,10 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Business Rules / Source        | BR-ASY-01; BR-ASY-01; Messaging §6,10                                                                                                                                                                                  |
 | Acceptance Criteria nguồn      | Mutation và outbox nguyên tử; publish sau commit theo thứ tự ID, publisher confirm; đánh dấu published_at theo contract; retry cùng event_id; không giữ lock chờ broker; RefundCompleted vẫn phát dù chưa có consumer. |
 | Acceptance Criteria tinh chỉnh | Given domain đã commit và broker outage; When broker phục hồi hoặc confirm bị mất; Then retry cùng event_id, không mark trước confirm/routing outcome phù hợp.                                                         |
-| Related Files                  | src/messaging/outbox.worker.ts; src/infrastructure/payment.repository.ts                                                                                                                                               |
+| Related Files                  | src/messaging/outbox.worker.ts; src/messaging/confirm-publisher.ts; src/infrastructure/outbox.repository.ts; src/messaging/checkout-worker.ts                                                                          |
 | Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                                                                      |
 | Test Cases                     | 19,20,37,39,42,48                                                                                                                                                                                                      |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                                                                                                                                   |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: relay single-active trong checkout worker, publish theo id sau commit, confirm + mandatory return rồi mới mark; retry cùng event_id; RefundCompleted mandatory=false         |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                                                            |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                                                                       |
 

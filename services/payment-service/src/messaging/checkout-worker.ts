@@ -1,4 +1,9 @@
-import { connect, type Channel, type ChannelModel } from "amqplib";
+import {
+  connect,
+  type Channel,
+  type ChannelModel,
+  type ConfirmChannel,
+} from "amqplib";
 import type { PaymentConfig } from "../config";
 import {
   createPaymentDatabase,
@@ -13,10 +18,17 @@ import {
   startMockSettlementPoller,
   type MockSettlementPoller,
 } from "./mock-settlement.worker";
+import { PostgresOutboxRepository } from "../infrastructure/outbox.repository";
+import { startOutboxRelay, type OutboxRelay } from "./outbox.worker";
+import { confirmPublisher } from "./confirm-publisher";
 
 // PAY-07: due payments are found within a second of settlement_due_at.
 const MOCK_POLL_INTERVAL_MS = 1000;
 const MOCK_BATCH_SIZE = 50;
+// PAY-10 (DEC-14): this worker owns the single active outbox relay.
+const RELAY_INTERVAL_MS = 500;
+const RELAY_BATCH_SIZE = 100;
+const RELAY_CONFIRM_TIMEOUT_MS = 10_000;
 
 type Outcome = "stopped" | "transport" | "cleanup-failed";
 export interface CheckoutWorker {
@@ -32,6 +44,8 @@ export async function startPaymentCheckoutWorker(
   let channel: Channel | undefined;
   let subscription: Awaited<ReturnType<typeof consumePaymentQueue>> | undefined;
   let poller: MockSettlementPoller | undefined;
+  let relayChannel: ConfirmChannel | undefined;
+  let relay: OutboxRelay | undefined;
   let started = false;
   let closing = false;
   let transportFailed = false;
@@ -45,7 +59,9 @@ export async function startPaymentCheckoutWorker(
     let failed = false;
     const operations = [
       () => poller?.stop(),
+      () => relay?.stop(),
       () => subscription?.stop(),
+      () => relayChannel?.close(),
       () => channel?.close(),
       () => connection?.close(),
       () => database?.$disconnect(),
@@ -110,6 +126,23 @@ export async function startPaymentCheckoutWorker(
       },
     );
     requireTransport();
+    relayChannel = await connection.createConfirmChannel();
+    relayChannel.on("error", lostTransport);
+    relayChannel.on("close", lostTransport);
+    requireTransport();
+    relay = startOutboxRelay(
+      new PostgresOutboxRepository(database),
+      confirmPublisher(relayChannel, {
+        confirmTimeoutMs: RELAY_CONFIRM_TIMEOUT_MS,
+      }),
+      {
+        intervalMs: RELAY_INTERVAL_MS,
+        batchSize: RELAY_BATCH_SIZE,
+        report(failure) {
+          console.error(JSON.stringify(failure));
+        },
+      },
+    );
     if (config.providerMode === "mock")
       poller = startMockSettlementPoller(
         new PostgresSettlementRepository(database),

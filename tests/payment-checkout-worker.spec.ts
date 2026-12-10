@@ -7,6 +7,9 @@ import { createPaymentHandler } from "../services/payment-service/src/applicatio
 import { declarePaymentTopology } from "../services/payment-service/src/messaging/topology";
 import { consumePaymentQueue } from "../services/payment-service/src/messaging/consumer";
 import { startPaymentCheckoutWorker } from "../services/payment-service/src/messaging/checkout-worker";
+import { startOutboxRelay } from "../services/payment-service/src/messaging/outbox.worker";
+import { confirmPublisher } from "../services/payment-service/src/messaging/confirm-publisher";
+import { PostgresOutboxRepository } from "../services/payment-service/src/infrastructure/outbox.repository";
 
 jest.mock("amqplib", () => ({ connect: jest.fn() }));
 jest.mock("../services/payment-service/src/infrastructure/database", () => ({
@@ -25,6 +28,19 @@ jest.mock("../services/payment-service/src/messaging/topology", () => ({
 jest.mock("../services/payment-service/src/messaging/consumer", () => ({
   consumePaymentQueue: jest.fn(),
 }));
+jest.mock("../services/payment-service/src/messaging/outbox.worker", () => ({
+  startOutboxRelay: jest.fn(),
+}));
+jest.mock(
+  "../services/payment-service/src/messaging/confirm-publisher",
+  () => ({
+    confirmPublisher: jest.fn(),
+  }),
+);
+jest.mock(
+  "../services/payment-service/src/infrastructure/outbox.repository",
+  () => ({ PostgresOutboxRepository: jest.fn() }),
+);
 
 const config = () =>
   paymentConfig({
@@ -49,8 +65,20 @@ function setup() {
       order.push("channel-close");
     }),
   });
+  const relayChannel = Object.assign(new EventEmitter(), {
+    close: jest.fn(async () => {
+      order.push("relay-channel-close");
+    }),
+  });
+  const relay = {
+    stop: jest.fn(async () => {
+      order.push("relay-stop");
+    }),
+  };
+  const publisher = { publish: jest.fn() };
   const connection = Object.assign(new EventEmitter(), {
     createChannel: jest.fn(async () => channel),
+    createConfirmChannel: jest.fn(async () => relayChannel),
     close: jest.fn(async () => {
       order.push("connection-close");
     }),
@@ -70,7 +98,19 @@ function setup() {
   jest.mocked(createPaymentHandler).mockReturnValue(handler);
   jest.mocked(consumePaymentQueue).mockResolvedValue(subscription);
   jest.mocked(declarePaymentTopology).mockResolvedValue(undefined);
-  return { database, channel, connection, subscription, handler, order };
+  jest.mocked(confirmPublisher).mockReturnValue(publisher);
+  jest.mocked(startOutboxRelay).mockReturnValue(relay);
+  return {
+    database,
+    channel,
+    relayChannel,
+    relay,
+    publisher,
+    connection,
+    subscription,
+    handler,
+    order,
+  };
 }
 
 beforeEach(() => jest.resetAllMocks());
@@ -98,11 +138,26 @@ describe("PAY-05 checkout worker composition", () => {
       dependencies.handler,
       { report: expect.any(Function) },
     );
+    expect(PostgresOutboxRepository).toHaveBeenCalledWith(
+      dependencies.database,
+    );
+    expect(confirmPublisher).toHaveBeenCalledWith(dependencies.relayChannel, {
+      confirmTimeoutMs: 10_000,
+    });
+    expect(startOutboxRelay).toHaveBeenCalledTimes(1);
+    expect(startOutboxRelay).toHaveBeenCalledWith(
+      expect.any(PostgresOutboxRepository),
+      dependencies.publisher,
+      { intervalMs: 500, batchSize: 100, report: expect.any(Function) },
+    );
     await Promise.all([worker.stop(), worker.stop()]);
     expect(await worker.completion).toBe("stopped");
+    expect(dependencies.relay.stop).toHaveBeenCalledTimes(1);
     expect(dependencies.order).toEqual([
       "db-connect",
+      "relay-stop",
       "drain",
+      "relay-channel-close",
       "channel-close",
       "connection-close",
       "db-close",
@@ -110,7 +165,7 @@ describe("PAY-05 checkout worker composition", () => {
     expect(dependencies.subscription.stop).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["db", "rabbit", "channel", "topology", "consumer"])(
+  it.each(["db", "rabbit", "channel", "topology", "consumer", "relay"])(
     "cleans up partial startup at %s without exposing credentials",
     async (failure) => {
       const dependencies = setup();
@@ -124,23 +179,29 @@ describe("PAY-05 checkout worker composition", () => {
         jest.mocked(declarePaymentTopology).mockRejectedValue(error);
       if (failure === "consumer")
         jest.mocked(consumePaymentQueue).mockRejectedValue(error);
+      if (failure === "relay")
+        dependencies.connection.createConfirmChannel.mockRejectedValue(error);
       await expect(startPaymentCheckoutWorker(config())).rejects.toThrow(
         "Payment checkout worker startup failed",
       );
       expect(dependencies.database.$disconnect).toHaveBeenCalledTimes(1);
       expect(dependencies.connection.close).toHaveBeenCalledTimes(
-        ["channel", "topology", "consumer"].includes(failure) ? 1 : 0,
+        ["channel", "topology", "consumer", "relay"].includes(failure) ? 1 : 0,
       );
       expect(dependencies.channel.close).toHaveBeenCalledTimes(
-        ["topology", "consumer"].includes(failure) ? 1 : 0,
+        ["topology", "consumer", "relay"].includes(failure) ? 1 : 0,
       );
       expect(consumePaymentQueue).toHaveBeenCalledTimes(
-        failure === "consumer" ? 1 : 0,
+        ["consumer", "relay"].includes(failure) ? 1 : 0,
       );
+      expect(dependencies.subscription.stop).toHaveBeenCalledTimes(
+        failure === "relay" ? 1 : 0,
+      );
+      expect(startOutboxRelay).not.toHaveBeenCalled();
     },
   );
 
-  it.each(["connection", "channel"] as const)(
+  it.each(["connection", "channel", "relayChannel"] as const)(
     "stops fail-closed after %s transport loss",
     async (transport) => {
       const dependencies = setup();
@@ -148,6 +209,7 @@ describe("PAY-05 checkout worker composition", () => {
       dependencies[transport].emit("error", new Error("secret"));
       dependencies[transport].emit("close");
       expect(await worker.completion).toBe("transport");
+      expect(dependencies.relay.stop).toHaveBeenCalledTimes(1);
       expect(dependencies.subscription.stop).toHaveBeenCalledTimes(1);
       expect(dependencies.database.$disconnect).toHaveBeenCalledTimes(1);
       await worker.stop();
@@ -197,6 +259,24 @@ describe("PAY-05 checkout worker composition", () => {
       const report = jest.mocked(consumePaymentQueue).mock.calls[0][3]?.report;
       report!({ queue: "payment.checkout", kind: "rejected", attempts: 4 });
       expect(dependencies.subscription.stop).not.toHaveBeenCalled();
+      await worker.stop();
+      expect(await worker.completion).toBe("stopped");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("logs relay failures as static JSON without stopping the worker", async () => {
+    const dependencies = setup();
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const worker = await startPaymentCheckoutWorker(config());
+      const report = jest.mocked(startOutboxRelay).mock.calls[0][2].report;
+      report({ kind: "unroutable", outbox_id: "7" });
+      expect(log).toHaveBeenCalledWith(
+        JSON.stringify({ kind: "unroutable", outbox_id: "7" }),
+      );
+      expect(dependencies.relay.stop).not.toHaveBeenCalled();
       await worker.stop();
       expect(await worker.completion).toBe("stopped");
     } finally {
