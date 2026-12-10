@@ -105,6 +105,8 @@ async function main() {
       "tests/payment-simulate-db.spec.ts",
       "tests/payment-simulate-http.spec.ts",
       "tests/payment-simulate-exposure.spec.ts",
+      "tests/payment-lookup.spec.ts",
+      "tests/payment-lookup-http.spec.ts",
       "tests/payment-checkout-worker.spec.ts",
       "tests/payment-worker-process.spec.ts",
       "tests/payment-checkout-startup.spec.cjs",

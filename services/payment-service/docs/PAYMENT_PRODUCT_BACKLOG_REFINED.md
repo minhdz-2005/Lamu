@@ -277,26 +277,26 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 
 ## PAY-12 — Tra cứu thông tin giao dịch
 
-| Trường                         | Nội dung                                                                                                    |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| PBI ID / Epic                  | PAY-12 / EP-02                                                                                              |
-| Loại                           | User Story                                                                                                  |
-| Title                          | Tra cứu thông tin giao dịch                                                                                 |
-| User Story nguồn               | Là Người vận hành, tôi muốn tra cứu theo payment hoặc reservation ID.                                       |
-| Business Value                 | tra cứu theo payment hoặc reservation ID.                                                                   |
-| Priority / Scope / Story Point | P1 / MUST / 3                                                                                               |
-| Sprint gốc / Stage đóng        | 2 / 3                                                                                                       |
-| Dependencies nguồn             | 05                                                                                                          |
-| Dependencies tinh chỉnh        | 05                                                                                                          |
-| Business Rules / Source        | BR-PAY-08; Catalog §4; BR-PAY-08                                                                            |
-| Acceptance Criteria nguồn      | Hai GET nội bộ đúng response contract; 404 nếu không tồn tại; read-only; không route qua Gateway.           |
-| Acceptance Criteria tinh chỉnh | Given UUID hợp lệ; When lookup; Then canonical DTO hoặc404; malformed UUID400; không mutation.              |
-| Related Files                  | src/api/payments.controller.ts; src/infrastructure/payment.repository.ts                                    |
-| Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                         |
-| Test Cases                     | 29                                                                                                          |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                        |
-| Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence |
-| Definition of Done             | Kế thừa baseline                                                                                            |
+| Trường                         | Nội dung                                                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| PBI ID / Epic                  | PAY-12 / EP-02                                                                                                              |
+| Loại                           | User Story                                                                                                                  |
+| Title                          | Tra cứu thông tin giao dịch                                                                                                 |
+| User Story nguồn               | Là Người vận hành, tôi muốn tra cứu theo payment hoặc reservation ID.                                                       |
+| Business Value                 | tra cứu theo payment hoặc reservation ID.                                                                                   |
+| Priority / Scope / Story Point | P1 / MUST / 3                                                                                                               |
+| Sprint gốc / Stage đóng        | 2 / 3                                                                                                                       |
+| Dependencies nguồn             | 05                                                                                                                          |
+| Dependencies tinh chỉnh        | 05                                                                                                                          |
+| Business Rules / Source        | BR-PAY-08; Catalog §4; BR-PAY-08                                                                                            |
+| Acceptance Criteria nguồn      | Hai GET nội bộ đúng response contract; 404 nếu không tồn tại; read-only; không route qua Gateway.                           |
+| Acceptance Criteria tinh chỉnh | Given UUID hợp lệ; When lookup; Then canonical DTO hoặc404; malformed UUID400; không mutation.                              |
+| Related Files                  | src/api/payments.controller.ts; src/infrastructure/payment.repository.ts                                                    |
+| Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                         |
+| Test Cases                     | 29                                                                                                                          |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: hai GET nội bộ đúng PaymentDetail/PaymentSummary, 400/404, read-only, Gateway 404 |
+| Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                 |
+| Definition of Done             | Kế thừa baseline                                                                                                            |
 
 ## PAY-13 — Nghiệp vụ hoàn tiền
 
