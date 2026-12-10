@@ -622,3 +622,42 @@ Giới hạn và quan sát:
 - Mock worker giờ cũng ghi `provider_reference = MOCK-<payment_id>` khi chốt (trước đây để NULL).
 - Chống replay chỉ dựa vào cửa sổ 300 s và bất biến trạng thái chốt (DEC-05); không có nonce.
 - Typecheck ban đầu lỗi vì `SettlementRepository` thêm `findEventId`: poller được thu hẹp kiểu về `dueCandidates`/`settle`, fake trong `payment-mock-settlement-worker.spec.ts` đổi khai báo kiểu tương ứng; không đổi assertion.
+
+## Evidence PAY-12 — 2026-12-10
+
+Phạm vi: `GET /internal/payments/{paymentId}` (`PaymentDetail`) và `GET /internal/payments/by-reservation/{reservationId}` (`PaymentSummary`) theo OpenAPI đã đóng băng. Không đổi contract, schema hay migration.
+
+| Thành phần                                 | Nội dung                                                                                                                                                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/application/lookup-payment.ts`        | Kiểu `PaymentRecord` (giá trị đã ở dạng wire) và cổng `PaymentLookupRepository`.                                                                                                                     |
+| `src/infrastructure/payment.repository.ts` | `PostgresPaymentLookup`: một câu `SELECT` duy nhất, không transaction, không lock. `refunded_amount` chỉ cộng refund `SUCCEEDED`, làm tròn 2 chữ số. Timestamp định dạng UTC có mili giây trong SQL. |
+| `src/api/payments.controller.ts`           | Kiểm UUID (không phân biệt hoa thường, chuẩn hóa về chữ thường) → 400 trước khi đọc DB; không có record → 404; trả đúng các trường của DTO, không lộ `failure_reason`, `user_id`, `correlation_id`.  |
+| `src/app.ts`                               | Đăng ký controller; tham số thứ tư `lookups` để test truyền repository giả; app tự tạo Prisma client khi thiếu một trong hai repository.                                                             |
+
+TDD (RED đúng lý do trước GREEN):
+
+- `payment-lookup-http.spec.ts` (Nest app + PG thật, response đối chiếu schema OpenAPI bằng Ajv): RED vì chưa có route (404 thay vì 200/400, message "Request rejected") → GREEN 18/18.
+- `payment-lookup.spec.ts` (repository giả): RED vì chưa có route → GREEN 5/5; gồm 500 đã làm sạch khi repository lỗi.
+- `payment-bootstrap.spec.ts`: sửa có chủ đích test "does not register business endpoints" vì PAY-12 đăng ký GET; vẫn kiểm `POST /internal/payments`, `GET /internal/payments`, `DELETE` trả 404 và UUID sai trả 400 mà không chạm DB.
+- `payment-simulate-exposure.spec.ts`: thêm 5 ca GET tra cứu qua Gateway → 404 (test bảo vệ, PASS ngay).
+- Mutation: bỏ điều kiện `status = 'SUCCEEDED'` của refund → 1 test DB đỏ; bỏ chuẩn hóa chữ thường → 1 test controller đỏ. Đã khôi phục cả hai.
+
+| Test case | Bằng chứng                                                                                                                                                     |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-29 | UUID hợp lệ nhưng không có record → 404 `NOT_FOUND` "Payment not found" cho cả hai GET; id payment dùng trên đường reservation (và ngược lại) cũng 404.        |
+| 200       | DTO chính xác (toEqual + Ajv `additionalProperties: false`) cho PENDING, SUCCEEDED có reference, FAILED; `refunded_amount` = 30.00 + 20.50 (bỏ refund FAILED). |
+| 400       | 8 dạng UUID sai (thiếu/thừa ký tự, không gạch, ngoặc nhọn, ký tự ngoài hex, khoảng trắng, chuỗi SQL) trên cả hai GET; DB không đổi.                            |
+| Read-only | Snapshot mọi bảng trước/sau 9 lần tra cứu (200 và 404) bằng nhau; 10 GET song song không để lại phiên `idle in transaction`.                                   |
+
+| Gate (tuần tự)                                 | Kết quả                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                        | 30 suites / 409 tests PASS; coverage Payment 96.86 / 95.16 / 95.33 / 97.43 %                       |
+| `test:payment:db`                              | 27 suites / 382 tests PASS                                                                         |
+| `contracts:check`, `typecheck`, `format:check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)  | PASS                                                                                               |
+| `test:m1`                                      | 74 suites / 650 tests PASS, 3 provider tests skip vốn có; coverage 89.54 / 85.20 / 85.73 / 90.53 % |
+
+Giới hạn và quan sát:
+
+- Timestamp trả về độ chính xác mili giây (PostgreSQL lưu micro giây), cùng quy ước với envelope outbox.
+- Endpoint không có xác thực riêng: chỉ nằm trong mạng nội bộ và Gateway không route (BR-PAY-08), đúng contract.

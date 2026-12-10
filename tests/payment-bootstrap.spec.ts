@@ -66,13 +66,19 @@ describe("PAY-02 real Nest HTTP boundary", () => {
       );
     },
   );
-  it("does not register business endpoints", async () => {
+  it("registers no business endpoint beyond the PAY-11/12 internal ones", async () => {
+    // PAY-12 registers GET /internal/payments/{id}; a malformed id is rejected
+    // before any database access.
     await request(app.getHttpServer())
-      .get("/internal/payments/10000000-0000-4000-8000-000000000001")
-      .expect(404);
+      .get("/internal/payments/not-a-uuid")
+      .expect(400);
     await request(app.getHttpServer())
       .post("/internal/payments")
       .send({ amount: "10.00" })
+      .expect(404);
+    await request(app.getHttpServer()).get("/internal/payments").expect(404);
+    await request(app.getHttpServer())
+      .delete("/internal/payments/10000000-0000-4000-8000-000000000001")
       .expect(404);
   });
   it("releases owned dependencies on shutdown", async () => {
