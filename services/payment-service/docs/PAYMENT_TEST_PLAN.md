@@ -486,3 +486,47 @@ TDD:
 Migration được kiểm trên cả DB trống (`migrate deploy`) lẫn DB đã có dữ liệu ở trạng thái PAY-05 (rows giữ nguyên, guard có hiệu lực, `migrate diff` không lệch). Không còn container sót lại.
 
 Sau khi chạy gates, nhánh lỗi không thể xảy ra trong `create-payment.ts` đã được bỏ; `create-payment.ts` đạt 100 % qua `payment-create.spec.ts`.
+
+## Evidence PAY-07/08/09 — 2026-12-10
+
+Phạm vi (người dùng duyệt 2026-12-10): gộp PAY-07/08/09 vào một PR; success quá hạn giữ PENDING chờ PAY-13/14; tích hợp SePay (thay VNPAY) để sau, qua ADR riêng. Chưa có relay (PAY-10) nên outbox được ghi nhưng chưa publish; chưa có API simulate (PAY-11).
+
+| Thành phần                                    | Nội dung                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/settlement.ts`                    | `decideSettlement`: không PENDING → no-op; event đã hủy → `FAILED EVENT_CANCELLED` không phát event; chưa tới hạn hoặc không có lịch (manual) → bỏ qua; failure → `PaymentFailed`; success với `now > expires_at` → giữ PENDING (`EXPIRED`); đúng bằng hạn không tính trễ.                                                                                                                                          |
+| `src/application/settle-payment.ts`           | Port `SettlementRepository` dùng chung cho worker và PAY-11.                                                                                                                                                                                                                                                                                                                                                        |
+| `src/infrastructure/settlement.repository.ts` | Một TX READ COMMITTED: `pg_advisory_xact_lock` theo event (statement riêng) → `FOR UPDATE SKIP LOCKED` → đọc tombstone → `clock_timestamp()` một lần → `finalizePayment` → chỉ khi `APPLIED` mới ghi outbox (envelope đầy đủ A17, `occurred_at` = `created_at` = decision clock, `causation_id` = `origin_message_id`, `correlation_id` của payment). Candidate đọc ngoài TX, không claim, loại payment đã quá hạn. |
+| `src/messaging/mock-settlement.worker.ts`     | Poller 1 s, batch 50, mặc định SUCCESS; không chồng lượt, settle tuần tự; lỗi chỉ báo trường tĩnh (`poll-failed`, `settlement-failed` + `payment_id`); `stop()` chờ settlement đang chạy. Không dùng timer làm nguồn sự thật: restart đọc lại `settlement_due_at` đã lưu.                                                                                                                                           |
+| `src/messaging/checkout-worker.ts`            | Khởi poller khi `PAYMENT_PROVIDER_MODE=mock`; dừng poller trước consumer khi shutdown.                                                                                                                                                                                                                                                                                                                              |
+
+TDD (RED đúng lý do trước GREEN):
+
+- `payment-settlement.spec.ts`: RED vì chưa có module → GREEN 14/14.
+- `payment-settlement-db.spec.ts` (PG thật): RED vì chưa có repository → GREEN 15/15. Mutation: bỏ `lockPaymentEvent` thì test "waits for the event lock" đỏ; đã khôi phục.
+- `payment-mock-settlement-worker.spec.ts`: RED vì chưa có module → GREEN 10/10.
+- `payment-checkout-broker.spec.ts` (PG + RabbitMQ thật, process đã build): 2 test mới RED (hết thời gian chờ SUCCEEDED khi worker chưa có poller), 8 test cũ vẫn PASS → sau khi nối poller GREEN 10/10.
+
+| Test case      | Bằng chứng                                                                                                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-04      | DB + in-process worker: PENDING tới hạn → SUCCEEDED + đúng một `PaymentSucceeded` hợp lệ theo schema, `updated_at >= settlement_due_at`.                                                     |
+| TC-PAY-05 (DB) | Settle FAILED → `PaymentFailed` có `failure_reason`; trigger HTTP thuộc PAY-11.                                                                                                              |
+| TC-PAY-08      | 10 vòng hai settler (success/failure) cạnh tranh: đúng một bên thắng, đúng một row outbox khớp bên thắng.                                                                                    |
+| TC-PAY-23 / 47 | Process đã build: SIGKILL trước hạn, khởi động lại, gửi lại ReservationCreated với message ID mới → settle đúng một lần, `settlement_due_at` không đổi, một outbox, không còn advisory lock. |
+| Late success   | `expires_at` đã qua → giữ PENDING, không outbox, không nằm trong candidate (chờ PAY-14).                                                                                                     |
+| Rollback       | Outbox insert lỗi → status quay về PENDING, không outbox.                                                                                                                                    |
+| Lock           | Event lock bị giữ → settle chờ; row bị khóa → `LOCKED` ngay (SKIP LOCKED), không chờ.                                                                                                        |
+
+| Gate (tuần tự)                                 | Kết quả                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                        | 20 suites / 289 tests PASS; coverage Payment 96.26 / 94.69 / 94.64 / 96.89 %                       |
+| `test:payment:db`                              | Lần 1: 268/269, 1 FAIL ở test PAY-05 có sẵn (xem dưới). Lần 2: 18 suites / 269 tests PASS          |
+| `contracts:check`, `typecheck`, `format:check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)  | PASS, 11/11 trang                                                                                  |
+| `test:m1`                                      | 64 suites / 530 tests PASS, 3 provider tests skip vốn có; coverage 88.87 / 84.45 / 84.89 / 89.91 % |
+
+Giới hạn và quan sát:
+
+- **Flake PAY-05 chưa rõ nguyên nhân:** `payment-create-db.spec.ts` › "handles the reservation unique conflict across different event locks" một lần trả Prisma `P2010` (lỗi raw query) thay vì `IMMUTABLE_RESERVATION_MISMATCH`. Code tạo payment không đổi trong đợt này. Chạy riêng kịch bản 200 lần: 200/200 đúng kỳ vọng; chạy lại cả gate: PASS. Giả thuyết vi phạm unique index không phải arbiter (`idempotency_key`) chưa được chứng minh (index `reservation_id` tạo trước). Cần theo dõi và ghi lại thông điệp gốc khi tái hiện.
+- Success quá hạn nằm PENDING vô thời hạn cho tới PAY-14; Registration tự hết hạn reservation.
+- Outbox chưa được publish (PAY-10); TC-PAY-24/25 (E2E Registration) và TC-PAY-37 chưa chạy.
+- Nhánh FAILED của mock chỉ đi qua use case/DB; worker mặc định SUCCESS theo AC, trigger thất bại thật là PAY-11.
