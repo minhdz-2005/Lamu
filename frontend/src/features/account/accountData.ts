@@ -58,6 +58,8 @@ export const accountCopy = {
   login: "Về trang đăng nhập",
   navigation: "Điều hướng tài khoản",
   nav: [
+    { label: "Khám phá", href: "/events" },
+    { label: "Vé của tôi", href: "/me/tickets" },
     { label: "Tài khoản", href: "/me" },
     { label: "Tổ chức", href: "/organizations" },
     { label: "Lời mời", href: "/me/invitations" },

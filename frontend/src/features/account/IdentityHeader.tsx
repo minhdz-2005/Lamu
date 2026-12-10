@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import "./identity.css";
 import type { Theme } from "@/lib/theme";
 import { authContent } from "@/features/auth/content";
@@ -16,9 +17,11 @@ interface IdentityHeaderProps {
   readonly signInHref?: string;
   readonly onChooseAvatar?: () => void;
   readonly avatarBusy?: boolean;
+  /** Chuông thông báo: chỉ phiên thật gắn vào, fixture thiết kế không gọi API. */
+  readonly inbox?: ReactNode;
 }
 
-export function IdentityHeader({ fixture, theme, onToggleTheme, activeHref = "/me", onLogout, logoutNotice, signInHref, onChooseAvatar, avatarBusy }: IdentityHeaderProps) {
+export function IdentityHeader({ fixture, theme, onToggleTheme, activeHref = "/me", onLogout, logoutNotice, signInHref, onChooseAvatar, avatarBusy, inbox }: IdentityHeaderProps) {
   const loggingOut = fixture.state === "logging_out";
   return <header className="lamu-account-theme lamu-account-header">
     <div className="lamu-account-headerInner">
@@ -32,6 +35,7 @@ export function IdentityHeader({ fixture, theme, onToggleTheme, activeHref = "/m
         </nav>
       </div>
       <div className="lamu-account-headerRight">
+        {inbox}
         <button type="button" className="lamu-account-themeToggle" onClick={onToggleTheme} aria-label={authContent.theme}>
           <span aria-hidden="true">{theme === "dark" ? "☀️" : "🌙"}</span><span>{theme === "dark" ? authContent.light : authContent.dark}</span>
         </button>

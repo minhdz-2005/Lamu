@@ -55,7 +55,7 @@ export class AuthService {
             occurred_at: at,
             aggregate_type: "user",
             aggregate_id: user.id,
-            producer: "identity-service",
+            producer: "identity",
             payload: {
               user_id: user.id,
               email: user.email,

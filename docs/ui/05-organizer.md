@@ -1,10 +1,10 @@
 # 05. Trang organizer tối giản
 
-**Route:** `/organizer` · **Cần đăng nhập:** Bắt buộc + có membership trong tổ chức · **Ưu tiên:** 5 · **API:** `GET /api/users/me`, `POST /api/organizations`, `POST /api/events`, `GET /api/organizations/{orgId}/events`, `POST /api/events/{id}/publish`, `POST /api/events/{id}/cancel`, `POST /api/events/{id}/ticket-types`, `GET /api/events/{id}/availability`, `GET /api/events/{id}/tickets`, `POST /api/tickets/check-in`
+**Route:** `/organizer` · **Cần đăng nhập:** Bắt buộc + có membership trong tổ chức · **Ưu tiên:** 5 · **API:** `GET /api/users/me`, `POST /api/organizations`, `POST /api/events`, `GET /api/organizations/{orgId}/events`, `GET /api/events/{id}`, `PATCH /api/events/{id}`, `POST /api/events/{id}/publish`, `POST /api/events/{id}/cancel`, `POST /api/events/{id}/ticket-types`, `PATCH /api/ticket-types/{id}`, `GET /api/events/{id}/availability`, `GET /api/events/{id}/tickets`, `POST /api/tickets/check-in`
 
 Mục tiêu: đủ để tự chứng minh đường thẳng đứng demo — tạo event, mở bán, thêm loại vé, rồi đứng ở cửa check-in khách. Một trang, ba tab, không có sidebar quản trị.
 
-Không làm ở MUST (STRETCH): sửa event đã publish, đổi giờ, quản lý thành viên/role, dashboard số liệu, QR. `PATCH /api/events/{id}` có trong catalog nhưng **không màn hình nào ở đây gọi** — đừng thêm nút "Sửa" rồi tự chế payload; xem §4.3 cho loại vé.
+Đã mở từ bản này: sửa event (`PATCH /api/events/{id}`, §3.5) và sửa loại vé (`PATCH /api/ticket-types/{id}`, §4.3). Vẫn là STRETCH: quản lý thành viên/role, dashboard số liệu, QR. Hai PATCH phải theo đúng luật khóa mà service áp — UI không được tự nới; xem §3.5 cho slug/giờ và §4.3 cho capacity.
 
 ## 1. Guard và chọn tổ chức
 
@@ -72,7 +72,7 @@ GET /api/organizations/{orgId}/events?status=&from=&to=&limit=&offset=
 | slug | monospace, chữ nhỏ |
 | status | badge: DRAFT xám, PUBLISHED xanh, CANCELLED đỏ |
 | starts_at | `14:30 · 01/12/2026` (00 §6) |
-| hành động | `PUBLISHED` → [Bán vé] [Hủy]; `DRAFT` → [Publish] [Hủy]; `CANCELLED` → không có nút |
+| hành động | `PUBLISHED` → [Sửa] [Bán vé] [Hủy]; `DRAFT` → [Sửa] [Publish] [Hủy]; `CANCELLED` → không có nút. [Sửa] cần quyền `event.update` (§3.5) |
 
 Lọc `status` (dropdown All/DRAFT/PUBLISHED/CANCELLED) phản ánh vào `?tab=events&status=`. Sắp xếp mặc định `starts_at` tăng dần do UI sort client-side trên `items` đã lấy (API không guarantee thứ tự ở MUST). Trang này gọi một phát `limit=100&offset=0` (mức tối đa catalog §0) và không phân trang; org có quá 100 event thì thuộc STRETCH, ghi rõ trong báo cáo demo.
 
@@ -124,6 +124,41 @@ Dialog hủy nêu hậu quả bằng ba dòng cố định, vì đây là hành 
 
 Thành công → badge CANCELLED, hết sạch nút hành động của event đó.
 
+### 3.5 Sửa event
+
+Bảng §3.1 lấy `items` từ danh sách — danh sách **không có** `version`, nên modal sửa phải đọc detail trước:
+
+```text
+GET /api/events/{id}  -> {id, title, slug, description, starts_at, ends_at, venue, status, version}
+PATCH /api/events/{id}  headers {If-Match: <version>}  body {chỉ các field thay đổi}
+200 -> {event_id, version: <version + 1>}
+```
+
+| Trạng thái | Field sửa được | Field khóa |
+|---|---|---|
+| `DRAFT` | title, slug, description, starts_at, ends_at, venue | — |
+| `PUBLISHED` | title, description, venue | slug → `409 CONFLICT`; giờ → `409 TIME_LOCKED` |
+| `CANCELLED` | không có nút sửa (read-only) | — |
+
+Luật UI:
+
+- Mở modal là `GET /api/events/{id}` một lần; lúc đang tải hiện "Đang tải dữ liệu event…", lỗi tải hiện `ErrorBanner` chứ không mở form rỗng.
+- Event đã PUBLISHED: ô slug và hai ô giờ `readOnly`, kèm banner vàng "Event đã publish nên slug và giờ tổ chức bị khoá; chỉ sửa được tiêu đề, mô tả, địa điểm." Field khóa không gửi trong body — gửi thừa là tự rước 409.
+- Body chỉ gồm field thực sự khác giá trị vừa tải (`JSON.stringify` so theo từng field); không có gì khác → toast "Không có thay đổi để lưu.", không gửi request. Service cũng chấp nhận request rỗng bằng 200 giữ nguyên `version`, nhưng gửi ít hơn thì đỡ một lần `EventUpdated`.
+- `starts_at`/`ends_at` hiển thị theo `datetime-local`, gửi lại dạng RFC3339 offset `+07:00` như §3.2.
+- Nút "Lưu thay đổi" đổi thành "Đang lưu..." khi gửi và "Chờ N giây" khi bị `Retry-After` (§3.3 dùng cùng hook `useRetryAfter`).
+
+| Lỗi | UI |
+|---|---|
+| `400 VALIDATION_FAILED` | báo dưới field theo `message`; thiếu `If-Match` cũng rơi vào đây |
+| `409 CONFLICT` | `version` đã lệch (tab khác sửa trước, hoặc slug trùng sau khi sửa slug) → toast + refetch danh sách và đóng modal để mở lại với version mới |
+| `409 SLUG_TAKEN` | báo dưới field slug, giữ modal để sửa tiếp |
+| `409 TIME_LOCKED` | ô giờ đã khóa nên chỉ xảy ra khi tab khác publish giữa chừng → refetch, banner |
+| `403 FORBIDDEN` | banner; đáng lẽ nút đã ẩn vì thiếu `event.update` |
+| `404 NOT_FOUND` | banner + refetch danh sách (event không còn tồn tại) |
+
+`PATCH /events/{id}` là route allowlist trong real mode (`src/lib/authMode.ts`), và `src/lib/identityProxy.ts` chuyển tiếp `If-Match` lên Gateway. Sự kiện sửa thành công ở trạng thái PUBLISHED phát `event.updated.v1` sang Registration để cập nhật snapshot — UI không cần chờ, chỉ refetch danh sách.
+
 ## 4. Tab 2 — Bán vé
 
 ### 4.1 Danh mục
@@ -145,6 +180,7 @@ GET /api/events/{eventId}/availability
 | Còn lại | `available` | ≤ 10 → chữ đỏ |
 | Cửa bán | `sales_open`, `sales_start`, `sales_end` nằm sẵn trong `availability` | badge "Đang mở" / "Chưa mở" / "Đã đóng" |
 | Trạng thái loại vé | `status` trong `availability` | `ACTIVE` / `CLOSED` |
+| Hành động | — | [Sửa] khi có `event.update` (§4.3); không có quyền thì hiện `—` |
 
 ### 4.2 Thêm loại vé (form inline, không modal)
 
@@ -170,7 +206,33 @@ Thành công → thêm dòng vào bảng, focus lại ô `name` của form trố
 
 ### 4.3 Đổi capacity/giá sau khi mở bán
 
-Ở MUST **không có UI** này (`PATCH /ticket-types/{id}` tồn tại nhưng không màn hình nào gọi). Ghi chú trong báo cáo: tạo loại vé mới thay vì sửa.
+Nút [Sửa] ở mỗi dòng bảng §4.1 mở modal `Sửa loại vé <name>` — nguồn field là chính dòng `availability` đang hiển thị, không cần GET thêm:
+
+```text
+PATCH /api/ticket-types/{ticket_type_id}  body {chỉ các field thay đổi}
+200 -> {"status": "OK"}
+```
+
+| Field | Gửi | Luật UI | Luật server |
+|---|---|---|---|
+| `price` | chuỗi `"150000.00"` (ô số nguyên VND + `.00`) | regex `^\d{1,10}$`; để trống = 0 = miễn phí | `^\d{1,10}(\.\d{1,2})?$` |
+| `capacity` | int | 1–100000, và **không nhỏ hơn giá trị hiện tại** → "Capacity chỉ được tăng (hiện tại N)." | BR-INV-06: giảm capacity → `409 CONFLICT` |
+| `sales_start`, `sales_end` | RFC3339 offset `+07:00` | bắt buộc, `sales_end > sales_start` (UI so hai ô đang hiển thị) | server merge với giá trị cũ rồi mới kiểm tra |
+| `status` | select `ACTIVE` / `CLOSED` | — | `400` nếu giá trị khác |
+
+Luật UI:
+
+- Banner đầu modal nêu số đã bán/đang giữ (`Đã bán {sold} / đang giữ {reserved}`) để người bán hiểu vì sao capacity chỉ tăng.
+- Body chỉ gồm field thực sự khác dòng đang hiển thị; không có gì khác → toast "Không có thay đổi để lưu.", không gửi request. Endpoint này **không** cần `Idempotency-Key` (catalog §0) và không có `If-Match` — trùng/nghịch được chặn bằng ràng buộc tự nhiên.
+- `useRetryAfter` như §3.5: nút thành "Chờ N giây" khi server trả `Retry-After`.
+- Thành công → refetch `GET /api/events/{id}/availability` rồi đóng modal; bảng phải hiện capacity/`available` mới, không cộng trừ client-side.
+
+| Lỗi | UI |
+|---|---|
+| `409 CONFLICT` | capacity giảm hoặc event đổi trạng thái giữa chừng → banner + refetch availability |
+| `400 VALIDATION_FAILED` | báo dưới field theo `message` |
+| `403 FORBIDDEN` | banner + disable form tới khi đổi event |
+| `404 NOT_FOUND` | banner + refetch (loại vé đã bị gỡ) |
 
 ## 5. Tab 3 — Check-in
 
@@ -186,11 +248,13 @@ Thành công → thêm dòng vào bảng, focus lại ô `name` của form trố
 
 | API | Panel | Âm thanh |
 |---|---|---|
-| `200 {status: "USED", checked_in_at}` | xanh: "Hợp lệ · <ticket_type_name> · vào lúc <checked_in_at>" | beep OK (tùy chọn, có toggle) |
-| `409 ALREADY_CHECKED_IN` | đỏ: in nguyên văn `message` từ API — server đã nhét timestamp lần check-in trước vào câu đó | beep lỗi |
-| `409 TICKET_VOIDED` | cam: "Vé đã hủy vì sự kiện bị hủy." | beep lỗi |
-| `404 NOT_FOUND` | đỏ: "Mã vé không tồn tại. Kiểm tra lại phím tắt Tiếng Việt." | beep lỗi |
-| `403 FORBIDDEN` | đỏ: "Bạn không có quyền check-in event này." + ẩn tab sau refetch | — |
+| `200 {status: "USED", checked_in_at}` | xanh: "Hợp lệ · <ticket_type_name> · vào lúc <checked_in_at>" (giờ địa phương, `formatTime`) | beep OK (tùy chọn, có toggle) |
+| `409 ALREADY_CHECKED_IN` | đỏ: "Mã vé này đã được check-in." — bản in copy chung trong `src/lib/errors.ts`, **không** in `message` của API; lần vào trước đã có ở cột GIỜ VÀO của bảng sau refetch | beep lỗi |
+| `409 TICKET_VOIDED` | cam: "Vé đã bị hủy vì sự kiện bị hủy." | beep lỗi |
+| `404 NOT_FOUND` | đỏ: "Không tìm thấy vé. Hãy kiểm tra lại mã vé." (copy riêng của `CheckInTab.tsx`, không dùng copy chung) | beep lỗi |
+| `403 FORBIDDEN` | đỏ: "Tài khoản không được phép thực hiện yêu cầu này." + ẩn tab sau refetch | — |
+
+Panel không hiển thị `error.message` từ upstream: `ApiException.displayMessage` chỉ lấy chuỗi trong `FALLBACK` theo `code` (00 §3), nên mã nào cũng có đúng một câu tiếng Việt ổn định. `ALREADY_CHECKED_IN` vì thế không kèm timestamp trong câu kết quả — Registration có gửi `"Mã vé đã được check-in lúc 2026-12-08T16:48:29Z."` (đo 08/12/2026) nhưng đó là UTC thô, không qua `formatTime`, và đã có sẵn ở cột GIỜ VÀO.
 
 Sau mỗi lần 200: refetch bảng vé một lần (không chờ 15 giây), scroll dòng vé tương ứng lên đầu bảng, giữ focus trong ô mã để quét mã liền mạch.
 
@@ -238,5 +302,8 @@ Sau mỗi lần 200: refetch bảng vé một lần (không chờ 15 giây), scr
 - [ ] Mã sai → đỏ "Mã vé không tồn tại", form không mất focus.
 - [ ] Hủy event có khách đã mua → dialog 3 dòng, xác nhận xong badge CANCELLED, `/me/tickets` phía khách chuyển nhãn "Sự kiện đã hủy".
 - [ ] Đăng nhập bằng tài khoản SPEAKER → cả ba tab ẩn, hiện câu "không có quyền xem lịch sự kiện của tổ chức" (§7); cố gửi `POST /api/events` bằng devtools vẫn nhận 403 và banner đỏ hiện đúng.
-- [ ] Không có request nào tới `PATCH /api/events/...` hay `PATCH /api/ticket-types/...` (STRETCH, chưa mở).
+- [ ] Sửa event DRAFT: đổi title + slug → 200, badge giữ nguyên `DRAFT`, danh sách hiện slug mới; copy link công khai theo slug mới.
+- [ ] Sửa event PUBLISHED: ô slug và giờ `readOnly` + banner vàng; đổi title → 200, `version` tăng 1 (kiểm `GET /api/events/{id}` sau khi lưu); mở modal khác bấm lưu tiếp → `409 CONFLICT` rồi refetch, không ghi đè bản sửa trước.
+- [ ] Không sửa gì mà bấm Lưu → toast "Không có thay đổi để lưu.", network panel không có request nào.
+- [ ] Sửa loại vé: tăng capacity → 200, bảng hiện `available` mới; thử giảm capacity → UI chặn trước bằng "Capacity chỉ được tăng (hiện tại N)."; đóng cửa bán bằng `status=CLOSED` → màn 03 hết nút đặt vé.
 - [ ] Ghi kết quả test vào `docs/ui/reports/05-organizer.md`.

@@ -49,5 +49,23 @@ Review độc lập đã kiểm luồng refresh/logout, generation, profile403, 
 
 Local nghiệm thu luồng ORG. Event provider, gửi email lời mời, chỉnh sửa hồ sơ/media, rollout production và restore phiên/mutation sau reload thuộc phạm vi khác.
 
+## Lượt 08/12/2026 — browser real mode trên compose thật (06–09)
+
+Môi trường: `npm run build` với `NEXT_PUBLIC_AUTH_MODE=real`, `npx next start -p 3100`, Chromium in-app của Qoder; request đi qua Next proxy (`src/app/api/[...path]/route.ts` → `identityProxy`) rồi mới tới Gateway. Provider là docker compose: Identity + PostgreSQL + Gateway + RabbitMQ + Mailpit; Event/Registration cũng thật vì luồng 02–05 dùng chung phiên. Working tree lúc đo: `service/fe-registration-live` @ `3cd511d` cộng sửa đổi frontend/docs chưa commit. Không ghi token/mật khẩu; SDK không trả header/body nên evidence là method + URL + status và text trên trang.
+
+| Trang / luồng | Kết quả | Evidence |
+|---|---|---|
+| 06 Account (`/me`) | đạt | header profile đúng danh tính đăng nhập; nút hiện có: "Đăng xuất", "Tải lại", "Đổi mật khẩu"; `document.querySelectorAll('input[type=file]').length === 0` — đo 08/12 và đo lại 09/12 |
+| 07 Organizations (`/organizations`) | đạt | danh sách org + "Tạo tổ chức"; org của lượt đo `Probe Org Dec08` (`probe-org-dec08`, `0d5cde61-6da1-43c9-be43-2ffb388a2b0f`) |
+| 08 Org detail — tabs và members | đạt | tab "Thành viên 1" → `GET /api/identity/organizations/0d5cde61-…/members?limit=20&offset=0 200`; `input[type=file]` cover = 0 |
+| 08 Mời thành viên | đạt | modal có "Địa chỉ email" + checkbox vai trò ORG → `POST …/members/invitations 201` + refetch `…/members/invitations?limit=20&offset=0 200`; row "Đang chờ chấp nhận · Gửi tới: att+…@luma.test" |
+| 09 Inbox của người được mời | đạt | `/me/invitations` hiển thị "ADMIN · Phạm vi: Tổ chức (ORG)", "Được mời: 23:51 08/12/2026 · Hết hạn: 23:51 15/12/2026"; bấm "Chấp nhận" → modal xác nhận có "ID phạm vi" → `POST /api/identity/users/me/invitations/e8afaefe-…/accept 200` + `GET /users/me 200` + refetch inbox |
+| 08 Thu hồi lời mời | đạt | lời mời thứ hai `2fa49c12-…` → modal "Thu hồi lời mời?" ghi rõ "Mã lời mời: 2fa49c12-…" → `POST …/invitations/2fa49c12-…/revoke 200` |
+| 08 Đổi vai trò | đạt | modal "Đổi vai trò" nêu "Thao tác này thay toàn bộ tập vai trò của thành viên." → `PUT …/members/219db9c5-…/roles 200` + refetch members |
+| 08 Sửa mô tả tổ chức | đạt | trước: "Chưa có mô tả." + "Sửa m…"; textarea counter "0 / 1.000" → `PATCH /api/identity/organizations/0d5cde61-… 200` + `GET /api/identity/organizations/0d5cde61-… 200` |
+| Đăng xuất / hồi phiên | đạt một phần | clear local + redirect xác nhận ở [docs/ui/reports/01-auth.md](../../../docs/ui/reports/01-auth.md); server-side revoke chưa xác nhận được vì SDK không đọc response |
+| Upload avatar / cover | ẩn có chủ đích (08/12/2026) | `mediaUpload` bị ẩn khi `authMode === "real"` vì compose chưa có `CLOUDINARY_*`; đường vẫn còn trong code, chỉ không render `input[type=file]` |
+| Gửi email lời mời thật, limit EVENT, fault injection sau reload | NOT RUN (lượt này) | các mục đó thuộc 18/11 với runner riêng, không lặp lại trên compose |
+
 
 Browser nghiệm thu dùng Chrome trên loopback. Phối hợp Web Locks kiểm qua rotation nhiều tab, timeout và giải phóng khi đóng tab; dữ liệu sent kiểm qua điều hướng bỏ phản hồi muộn và mất quyền giữa phiên. Giới hạn EVENT kiểm bằng snapshot đã lưu trong DB test. Test khóa fresh accept, vẫn thực hiện decline qua provider thật. Thay đổi nằm trong working tree cùng auth baseline chưa commit.

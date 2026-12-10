@@ -8,6 +8,7 @@ export const REGISTRATION_URL = Symbol("REGISTRATION_URL");
 
 type Source = "event" | "organization" | "availability";
 type Fetched = { status: number; body: unknown } | null;
+type DetailsOrg = { name?: unknown; slug?: unknown };
 interface PublicEvent {
   id: string;
   organization_id: string;
@@ -47,7 +48,7 @@ export class EventDetailsController {
     if (!event) fail(502, "UPSTREAM_UNAVAILABLE", "Event details unavailable");
 
     const [organization, availability] = await Promise.all([
-      this.organization(event),
+      this.organization(event, requestId),
       this.availability(event, requestId),
     ]);
     if (organization === null) degraded.push("organization");
@@ -63,12 +64,21 @@ export class EventDetailsController {
     });
   }
 
-  // Identity exposes organizations by slug only (GET /public/organizations/
-  // {slug}) and Event stores organization_id, so there is no lookup to call
-  // yet. Needs an Identity id -> {name, slug} read; until then this source is
-  // reported as degraded, never guessed.
-  private async organization(_event: PublicEvent): Promise<null> {
-    return null;
+  // Identity's /public/organizations is keyed by slug while Event stores
+  // organization_id, so this reads Identity's internal id lookup. A failure is
+  // one degraded source, not a failed page.
+  private async organization(event: PublicEvent, requestId: string) {
+    const res = await this.get(
+      this.config.identityUrl,
+      "/internal/organizations/" +
+        encodeURIComponent(event.organization_id) +
+        "/summary",
+      requestId,
+    );
+    const row = res?.status === 200 ? (res.body as DetailsOrg | null) : null;
+    return row && typeof row.name === "string" && typeof row.slug === "string"
+      ? { name: row.name, slug: row.slug }
+      : null;
   }
 
   private async availability(event: PublicEvent, requestId: string) {

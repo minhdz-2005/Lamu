@@ -1,4 +1,4 @@
-import { fail } from "@lamu/runtime";
+import { fail, UUID } from "@lamu/runtime";
 import { type EventStatus, STATUSES, WITH_OFFSET } from "../domain/event";
 import type { OrganizerQuery, PublicQuery } from "../application/events.service";
 
@@ -58,18 +58,28 @@ export function parseListQuery(query: Record<string, unknown>): OrganizerQuery {
   };
 }
 
-// GET /public/events?q=&from=&limit=&offset=. Reuses the organizer parser for
-// from/limit/offset; q is a trimmed, case-insensitive substring (1–100 chars).
+// GET /public/events?q=&from=&limit=&offset=&organization=. Reuses the organizer
+// parser for from/limit/offset; q is a trimmed, case-insensitive substring
+// (1–100 chars); organization is the exact owner id from Identity's public
+// organization projection.
 export function parsePublicQuery(query: Record<string, unknown>): PublicQuery {
-  if (Object.keys(query).some((k) => !["q", "from", "limit", "offset"].includes(k)))
+  if (
+    Object.keys(query).some((k) =>
+      !["q", "from", "limit", "offset", "organization"].includes(k),
+    )
+  )
     fail(400, "VALIDATION_FAILED", "Invalid query");
-  const { q, ...rest } = query;
+  const { q, organization, ...rest } = query;
+  if (organization !== undefined && !(typeof organization === "string" && UUID.test(organization)))
+    fail(400, "VALIDATION_FAILED", "Invalid organization");
   const base = parseListQuery(rest);
   if (q !== undefined && (typeof q !== "string" || q.trim().length > 100))
     fail(400, "VALIDATION_FAILED", "Invalid q");
   const text = typeof q === "string" ? q.trim() : "";
   return {
     q: text || undefined,
+    organization:
+      typeof organization === "string" ? organization.toLowerCase() : undefined,
     from: base.from,
     limit: base.limit,
     offset: base.offset,

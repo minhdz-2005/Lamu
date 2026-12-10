@@ -51,7 +51,7 @@ interface AggregateTypes {
 }
 interface Producers {
   ReservationCreated: "registration";
-  EventCancelled: "event-service";
+  EventCancelled: "event";
   PaymentSucceeded: "payment";
   PaymentFailed: "payment";
   RefundCompleted: "payment";

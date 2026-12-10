@@ -11,7 +11,7 @@ export class SessionLockTimeoutError extends Error {
 }
 
 /** Bảng map mã lỗi -> câu tiếng Việt, theo 00-conventions.md §3. */
-const FALLBACK: Record<string, string> = {
+export const FALLBACK: Record<string, string> = {
   RATE_LIMITED: "Bạn đã thử quá nhiều lần. Vui lòng chờ rồi thử lại.",
   INVALID_RECOVERY:
     "Mã hoặc liên kết khôi phục không còn hợp lệ. Hãy yêu cầu mã mới.",
@@ -37,7 +37,10 @@ const FALLBACK: Record<string, string> = {
   CONFLICT: "Trạng thái đã thay đổi, tải lại dữ liệu.",
   SOLD_OUT: "Vé này đã hết. Chọn loại vé khác hoặc số lượng ít hơn.",
   SALES_CLOSED: "Sự kiện chưa mở bán hoặc đã đóng bán.",
-  TIME_LOCKED: "Đã có người giữ chỗ nên không thể đổi giờ tổ chức sự kiện.",
+  TIME_LOCKED: "Sự kiện đã publish nên không thể đổi giờ tổ chức.",
+  EVENT_NOT_READY:
+    "Sự kiện chưa sẵn sàng cho bán vé, chờ vài giây rồi thử lại.",
+  EVENT_NOT_PUBLISHED: "Sự kiện chưa publish nên chưa tạo được loại vé.",
   EMAIL_TAKEN: "Email này đã có tài khoản.",
   SLUG_TAKEN: "Đường dẫn (slug) này đã tồn tại.",
   ALREADY_CHECKED_IN: "Mã vé này đã được check-in.",

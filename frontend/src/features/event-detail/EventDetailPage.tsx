@@ -17,7 +17,6 @@ import type {
   EventDetailsComposition,
   IssuedTicket,
   MyTicket,
-  Paged,
   ReservationCreateResult,
   ReservationState,
 } from "@/lib/types";
@@ -425,7 +424,7 @@ export function EventDetailPage({ slug, degradedParam }: { slug: string; degrade
                 <h3>Ban tổ chức</h3>
                 {data?.organization ? (
                   <p style={{ margin: 0 }}>
-                    <Link href={`/events?q=${encodeURIComponent(data.organization.slug)}`}>
+                    <Link href={`/org/${encodeURIComponent(data.organization.slug)}`}>
                       {data.organization.name}
                     </Link>
                     <span className="muted small"> · {data.organization.slug}</span>

@@ -47,10 +47,10 @@ export function MyTicketsPage() {
     setLoading(true);
     setError(null);
     try {
-      const items = await request<MyTicket[]>("/users/me/tickets");
+      const data = await request<MyTicket[]>("/users/me/tickets");
       // 04 §2: không phân trang ở MUST, chỉ cảnh báo dev khi dữ liệu seed quá tay.
-      if (items.length > 200) console.warn("[04] users/me/tickets trả về > 200 vé, cân nhắc phân trang.");
-      setItems(items);
+      if (data.length > 200) console.warn("[04] users/me/tickets trả về > 200 vé, cân nhắc phân trang.");
+      setItems(data);
       fetchedAt.current = Date.now();
     } catch (err) {
       setError(describeError(err));

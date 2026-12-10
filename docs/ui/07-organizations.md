@@ -4,13 +4,13 @@
 
 Mục tiêu: chọn hoặc tạo tổ chức mà không phụ thuộc trang organizer/Event. **Trạng thái: đã nối Identity API ở local.** Danh sách lấy từ `Profile.memberships`, không đề xuất thêm `GET /organizations`.
 
-Authority: [Identity OpenAPI v1.5.0](../../shared/contracts/http/identity.openapi.json), schema `Profile`, `CreateOrganization`, `OrganizationCreatedResult`; hành vi key ở [00 §5](00-conventions.md). Form tạo có thể tái sử dụng phần trình bày ở organizer cũ sau khi tách dependency Event.
+Authority: [Identity OpenAPI v1.6.0](../../shared/contracts/http/identity.openapi.json), schema `Profile`, `CreateOrganization`, `OrganizationCreatedResult`; hành vi key ở [00 §5](00-conventions.md). Form tạo có thể tái sử dụng phần trình bày ở organizer cũ sau khi tách dependency Event.
 
 ## 1. Layout
 
 ```text
 +----------------------------------------------------------------+
-| Lamu   Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
+| Lamu   Khám phá  Vé của tôi  Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
 +----------------------------------------------------------------+
 | Tổ chức của tôi                         [+ Tạo tổ chức]         |
 | Tên                 Slug             Vai trò        Hành động  |

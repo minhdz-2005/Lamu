@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 // the same transaction as the state change (transactional outbox); the worker
 // publishes the stored envelope unchanged.
 
-export const PRODUCER = "event-service";
+export const PRODUCER = "event";
 // Topology from docs/api/messaging.md §1–§3 (draft pending team approval):
 // one topic exchange per producer, routing key <aggregate>.<action>.v<major>.
 export const EXCHANGE = "luma.event";
@@ -24,7 +24,15 @@ export const CONSUMER_QUEUES = Object.freeze([
     name: "registration.event-snapshot",
     routes: [ROUTES.EventPublished, ROUTES.EventUpdated, ROUTES.EventCancelled],
   },
-  { name: "payment.event-cancelled", routes: [ROUTES.EventCancelled] },
+  // Payment has no consumer yet, so its queue carries a message TTL: an
+  // unconsumed backlog ages into payment.event-cancelled.dlq instead of growing
+  // silently forever. The snapshot queue has no TTL because a Registration
+  // restart must not cost events.
+  {
+    name: "payment.event-cancelled",
+    routes: [ROUTES.EventCancelled],
+    ttlMs: 86_400_000,
+  },
 ] as const);
 
 export type EventMessageType = keyof typeof ROUTES;

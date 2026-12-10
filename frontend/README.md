@@ -32,9 +32,9 @@ cp .env.example .env.local
 # IDENTITY_GATEWAY_URL=http://127.0.0.1:8080
 ```
 
-`NEXT_PUBLIC_AUTH_MODE` là build-time: restart dev hoặc rebuild/start production và reload mọi tab sau khi đổi. Các endpoint auth, Profile và các endpoint tổ chức/lời mời được allowlist đi qua `/api/identity/...` → Gateway `/api/...` → Identity. Upstream là origin server-only cố định, không có `/api` ở cuối. API Event cũng đi đường này: trang `/organizer` (tạo, xem, publish, hủy, danh sách) gửi JWT; `/events` và `/events/<slug>` (composition `/api/public/events/{slug}/details`) không gửi token. Vé, giữ chỗ, check-in và thanh toán vẫn dùng `/api` mock. JWT thật chỉ gắn vào API Identity và Event. `NEXT_PUBLIC_API_BASE_URL` cũ không còn dùng.
+`NEXT_PUBLIC_AUTH_MODE` là build-time: restart dev hoặc rebuild/start production và reload mọi tab sau khi đổi. Các endpoint auth, Profile và các endpoint tổ chức/lời mời được allowlist đi qua `/api/identity/...` → Gateway `/api/...` → Identity. Upstream là origin server-only cố định, không có `/api` ở cuối. API Event cũng đi đường này: trang `/organizer` (tạo, xem, publish, hủy, sửa kèm `If-Match`, danh sách) gửi JWT; `/events` và `/events/<slug>` (composition `/api/public/events/{slug}/details`) không gửi token. Giữ chỗ, vé của tôi, bảng vé, check-in, loại vé và availability cũng qua Gateway — allowlist trong `src/lib/authMode.ts` là danh sách duy quyết định path nào được proxy; path không nằm trong đó vẫn rơi về mock. Chỉ Payment là không có endpoint frontend (catalog §0: UI biết kết quả qua `GET /reservations/{id}`). `NEXT_PUBLIC_API_BASE_URL` cũ không còn dùng.
 
-Canonical HTTP [Identity v1.5.0](../shared/contracts/http/identity.openapi.json) sinh consumer types và Gateway projection. Web Locks bắt buộc cho writer phiên real (browser mới, HTTPS hoặc localhost); chờ lock tối đa 15s. Một record localStorage `lamu.session.v2.real|mock` chứa generation, cặp token và cache. Không nhập token legacy `luma.access/refresh/profile`; không copy giữa mode. localStorage vẫn có rủi ro XSS theo quyết định được chấp nhận; reset token chỉ ở memory.
+Canonical HTTP [Identity v1.6.0](../shared/contracts/http/identity.openapi.json) sinh consumer types và Gateway projection. Web Locks bắt buộc cho writer phiên real (browser mới, HTTPS hoặc localhost); chờ lock tối đa 15s. Một record localStorage `lamu.session.v2.real|mock` chứa generation, cặp token và cache. Không nhập token legacy `luma.access/refresh/profile`; không copy giữa mode. localStorage vẫn có rủi ro XSS theo quyết định được chấp nhận; reset token chỉ ở memory.
 
 Bootstrap chỉ authenticated sau `/users/me` được xác minh. Profile lỗi tạm thời có nút tải lại phiên/đăng nhập lại tại auth. Default `/me` vẫn là Account preview ngoài phạm vi; không dùng fixture ở đó để xác nhận tài khoản thật. Logout thực ở header các trang có session, ví dụ `/events`.
 
@@ -48,17 +48,19 @@ Kiểm chứng local: `npm test` trong frontend; từ repo root chạy `node scr
 
 ## Chỗ mock lệch hợp đồng (đọc trước khi nối Gateway thật)
 
-Mock viết trước khi catalog chốt, nên ba chỗ dưới đây **đúng với mock nhưng sai với API thật**. UI phải giữ nhánh xử lý lỗi thật (403/404), đừng bỏ vì "mock không bao giờ trả thế".
+Mock viết trước khi catalog chốt. Hai lệch nghiệp vụ đã sửa cho khớp API thật, một lệch còn lại ở dưới — giữ nguyên các nhánh xử lý lỗi thật (403/404) của UI, đừng bỏ vì "mock không bao giờ trả thế".
 
-| Mock làm gì | Hợp đồng thật nói gì | Bằng chứng | Liên quan |
+| Mock làm gì | Hợp đồng thật nói gì | Trạng thái | Liên quan |
 |---|---|---|---|
-| `GET /public/events` trả cả `PUBLISHED` lẫn `CANCELLED` | Chỉ trả `PUBLISHED` | `src/app/api/[...path]/route.ts:301` vs [catalog §2](../docs/api/catalog.md) | 02 §6 |
-| Role `SPEAKER` có `event.read` cấp tổ chức, nên xem được lịch event của org | `SPEAKER` là chức danh cấp **event**; `GET /organizations/{orgId}/events` cần `event.read` cấp **org** → 403, sang organizer không thấy gì | `src/features/organizer/rights.ts:16`, `src/mock/store.ts:166` vs [kiến trúc §3.1.1](../docs/architecture.md) | 05 §1, §7 |
-| Hạn giữ chỗ là hằng số `HOLD_SECONDS = 120` trong file | `RESERVATION_HOLD_TTL_SECONDS` (mặc định 120) đọc từ môi trường Registration | `src/mock/store.ts` vs [kiến trúc §4.2](../docs/architecture.md) | 03 §5 |
+| Trước đây `GET /public/events` trả cả `CANCELLED` | `publicList` chỉ trả `PUBLISHED`; event publish rồi bị hủy vẫn xem qua slug (`publiclyVisible`) | **Đã sửa** — `src/app/api/[...path]/route.ts` (khối `public/events`), `src/mock/store.ts:canManageEvent` | 02 §6 |
+| Trước đây role `SPEAKER` có `event.read` cấp tổ chức, xem được lịch event của org | `SPEAKER` là chức danh cấp **event** (RBAC reference của Identity); `GET /organizations/{orgId}/events` cần `event.read` cấp **org** → 403 | **Đã sửa** — `rolePermissions(role, scope)` tách ORG/EVENT trong `src/mock/store.ts`; `/organizer` của SPEAKER hiển thị nhánh 403 như thật | 05 §1, §7 |
+| Hạn giữ chỗ là hằng số `HOLD_SECONDS = 120` trong `src/mock/store.ts` | `RESERVATION_HOLD_TTL_SECONDS` (mặc định 120) đọc từ môi trường Registration | **Còn tồn tại, không cản UI**: màn 03 đếm ngược theo `expires_at` trong response (`EventDetailPage.tsx` dùng `msLeft(state.expires_at)`), hằng số chỉ là giá trị mock tạo ra | 03 §5 |
 
-Hai dòng đầu là quyết định nghiệp vụ, không phải bug tình cờ: nếu muốn giữ hành vi mock, phải sửa migration seed của Identity và catalog — lúc đó sửa luôn tài liệu UI, không để hai phía lệch nhau.
+`src/features/organizer/rights.ts` vẫn suy quyền từ `memberships[].roles` vì `GET /users/me` trả mảng role code đã dẹt (không kèm `resource_type`), nên SPEAKER vẫn hiện tab organizer cho tới khi request org-level trả 403. Đây là giới hạn của payload, không phải quyền thật.
 
 ## Knob demo
+
+Bốn knob dưới đây chỉ có tác dụng với mock gateway (`NEXT_PUBLIC_AUTH_MODE=mock`): cả bốn đều nằm trong `src/mock/` hoặc bị proxy real mode chặn.
 
 | Biến / tham số | Tác dụng |
 |---|---|

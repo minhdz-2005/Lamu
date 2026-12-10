@@ -3,6 +3,7 @@
 import { Badge, Button } from "@/components/ui";
 import { AccountIcon } from "@/features/account/AccountIcon";
 import { OrganizationCoverImage } from "@/features/organizations/OrganizationCoverImage";
+import { mediaUploadEnabled } from "@/lib/mediaUpload";
 import { EditOrganizationCover, EditOrganizationDescription } from "./OrganizationProfileEditors";
 import { detailCopy as copy, type OrganizationView, type DetailPresentation } from "./detailData";
 
@@ -31,7 +32,7 @@ export function OrganizationOverview({ organization, presentation, onMembers, ac
       </div>
       <div className="org-detail-cover">
         <OrganizationCoverImage url={organization.cover.url} />
-        {actions && <EditOrganizationCover save={actions.saveCover} />}
+        {actions && mediaUploadEnabled && <EditOrganizationCover save={actions.saveCover} />}
       </div>
     </section>
     <section className="card" style={{ padding: 24, borderRadius: 16, background: "var(--surface)", boxShadow: "var(--neu)", minWidth: 0 }} aria-labelledby="org-detail-basic">

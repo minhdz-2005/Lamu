@@ -9,9 +9,8 @@ import { request } from "@/lib/apiClient";
 import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
-import { ticketingAvailable } from "./ticketing";
 import { useRetryAfter } from "./useRetryAfter";
-import type { AvailabilityItem, OrganizerEvent } from "@/lib/types";
+import type { AvailabilityItem, ManageableEventDetail, OrganizerEvent } from "@/lib/types";
 import type { Right } from "./rights";
 
 // 00 §6 / BR-FMT-08: fixed at MUST, no field to choose it.
@@ -56,6 +55,52 @@ function defaultDraft(): DraftForm {
   };
 }
 
+/** Event khoá slug và giờ sau PUBLISHED (catalog §4), nên form phải báo trước. */
+interface Locks {
+  slug: boolean;
+  time: boolean;
+}
+
+function validateDraft(form: DraftForm, locks: Locks): Partial<Record<keyof DraftForm, string>> {
+  const found: Partial<Record<keyof DraftForm, string>> = {};
+  if (!form.title.trim()) found.title = "Trường này không được để trống.";
+  else if (form.title.length > 120) found.title = "Tiêu đề tối đa 120 ký tự.";
+  if (!locks.slug) {
+    if (!form.slug) found.slug = "Trường này không được để trống.";
+    else if (!isValidSlug(form.slug)) found.slug = "Slug chỉ dùng a-z, 0-9, dấu `-`, dài 3–60 ký tự.";
+  }
+  if (!form.description.trim()) found.description = "Trường này không được để trống.";
+  else if (form.description.length > 2000) found.description = "Mô tả tối đa 2000 ký tự.";
+  if (!locks.time) {
+    if (!form.starts_at) found.starts_at = "Trường này không được để trống.";
+    else if (new Date(form.starts_at).getTime() > Date.now() + 730 * 24 * 3600 * 1000)
+      found.starts_at = "Không đặt event quá 2 năm sau.";
+    if (!form.ends_at) found.ends_at = "Trường này không được để trống.";
+    else if (form.starts_at && new Date(form.ends_at).getTime() <= new Date(form.starts_at).getTime())
+      found.ends_at = "ends_at phải sau starts_at.";
+  }
+  return found;
+}
+
+function draftBody(form: DraftForm, locks: Locks) {
+  const body: Record<string, string | object> = {
+    title: form.title.trim(),
+    description: form.description.trim(),
+    venue:
+      form.venue_name.trim() || form.venue_address.trim()
+        ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
+        : {},
+  };
+  if (!locks.slug) body.slug = form.slug;
+  if (!locks.time) {
+    const starts_at = toRfc3339(form.starts_at);
+    const ends_at = toRfc3339(form.ends_at);
+    if (starts_at) body.starts_at = starts_at;
+    if (ends_at) body.ends_at = ends_at;
+  }
+  return body;
+}
+
 export function EventsTab({
   orgId,
   events,
@@ -71,6 +116,7 @@ export function EventsTab({
 }: Props) {
   const toast = useToast();
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<OrganizerEvent | null>(null);
   const [publishing, setPublishing] = useState<OrganizerEvent | null>(null);
   const [canceling, setCanceling] = useState<OrganizerEvent | null>(null);
 
@@ -154,6 +200,11 @@ export function EventsTab({
                   <td className="nowrap">{formatDateTime(event.starts_at)}</td>
                   <td>
                     <div className="row nowrap" style={{ gap: 6 }}>
+                      {event.status !== "CANCELLED" && rights.has("event.update") && (
+                        <Button size="sm" onClick={() => setEditing(event)}>
+                          Sửa
+                        </Button>
+                      )}
                       {event.status === "DRAFT" && rights.has("event.publish") && (
                         <Button size="sm" onClick={() => setPublishing(event)}>
                           Publish
@@ -188,6 +239,17 @@ export function EventsTab({
             onChanged();
             onCreated(eventId);
           }}
+        />
+      )}
+      {editing && (
+        <EditEventModal
+          event={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            onChanged();
+          }}
+          toast={toast}
         />
       )}
       {publishing && (
@@ -254,22 +316,7 @@ function CreateEventModal({
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
   };
 
-  const validate = (): Partial<Record<keyof DraftForm, string>> => {
-    const found: Partial<Record<keyof DraftForm, string>> = {};
-    if (!form.title.trim()) found.title = "Trường này không được để trống.";
-    else if (form.title.length > 120) found.title = "Tiêu đề tối đa 120 ký tự.";
-    if (!form.slug) found.slug = "Trường này không được để trống.";
-    else if (!isValidSlug(form.slug)) found.slug = "Slug chỉ dùng a-z, 0-9, dấu `-`, dài 3–60 ký tự.";
-    if (!form.description.trim()) found.description = "Trường này không được để trống.";
-    else if (form.description.length > 2000) found.description = "Mô tả tối đa 2000 ký tự.";
-    if (!form.starts_at) found.starts_at = "Trường này không được để trống.";
-    else if (new Date(form.starts_at).getTime() > Date.now() + 730 * 24 * 3600 * 1000)
-      found.starts_at = "Không đặt event quá 2 năm sau.";
-    if (!form.ends_at) found.ends_at = "Trường này không được để trống.";
-    else if (form.starts_at && new Date(form.ends_at).getTime() <= new Date(form.starts_at).getTime())
-      found.ends_at = "ends_at phải sau starts_at.";
-    return found;
-  };
+  const validate = () => validateDraft(form, { slug: false, time: false });
 
   const submit = async () => {
     const found = validate();
@@ -284,16 +331,8 @@ function CreateEventModal({
     try {
       const body = {
         organization_id: orgId,
-        title: form.title.trim(),
-        slug: form.slug,
-        description: form.description.trim(),
-        starts_at: toRfc3339(form.starts_at),
-        ends_at: toRfc3339(form.ends_at),
         timezone: TIMEZONE,
-        venue:
-          form.venue_name.trim() || form.venue_address.trim()
-            ? { name: form.venue_name.trim(), address: form.venue_address.trim() }
-            : {},
+        ...draftBody(form, { slug: false, time: false }),
       };
       const created = await request<{ event_id: string; version: number }>("/events", {
         method: "POST",
@@ -397,6 +436,223 @@ function CreateEventModal({
   );
 }
 
+/** PATCH /events/{id} với If-Match: chỉ gửi field thay đổi (catalog §4). */
+function EditEventModal({
+  event,
+  onClose,
+  onSaved,
+  toast,
+}: {
+  event: OrganizerEvent;
+  onClose: () => void;
+  onSaved: () => void;
+  toast: ReturnType<typeof useToast>;
+}) {
+  const [detail, setDetail] = useState<ManageableEventDetail | null>(null);
+  const [form, setForm] = useState<DraftForm | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<keyof DraftForm, string>>>({});
+  const [failure, setFailure] = useState<{ message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useRetryAfter();
+  const published = detail?.status === "PUBLISHED";
+  const locks: Locks = { slug: published, time: published };
+
+  useEffect(() => {
+    let alive = true;
+    setFailure(null);
+    request<ManageableEventDetail>(`/events/${event.id}`)
+      .then((data) => {
+        if (!alive) return;
+        setDetail(data);
+        setForm({
+          title: data.title,
+          slug: data.slug,
+          description: data.description,
+          starts_at: toInputValue(data.starts_at),
+          ends_at: toInputValue(data.ends_at),
+          venue_name: data.venue?.name ?? "",
+          venue_address: data.venue?.address ?? "",
+        });
+      })
+      .catch((err) => {
+        if (alive) setFailure(describeError(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [event.id, attempt]);
+
+  const set = (key: keyof DraftForm) => (value: string) => {
+    setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
+
+  const changed = () => {
+    if (!detail || !form) return {};
+    const next = draftBody(form, locks) as Record<string, unknown>;
+    const previous: Record<string, unknown> = {
+      title: detail.title,
+      slug: detail.slug,
+      description: detail.description,
+      starts_at: toRfc3339(toInputValue(detail.starts_at)),
+      ends_at: toRfc3339(toInputValue(detail.ends_at)),
+      venue: { name: detail.venue?.name ?? "", address: detail.venue?.address ?? "" },
+    };
+    const out: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(next)) {
+      const before = previous[field];
+      if (JSON.stringify(value) !== JSON.stringify(before)) out[field] = value;
+    }
+    return out;
+  };
+
+  const submit = async () => {
+    if (!form || !detail) return;
+    const found = validateDraft(form, locks);
+    if (Object.keys(found).length > 0) {
+      setErrors(found);
+      focusField(Object.keys(found)[0]);
+      return;
+    }
+    const body = changed();
+    if (Object.keys(body).length === 0) {
+      toast.push("Không có thay đổi để lưu.", "info");
+      return;
+    }
+    if (retry.waiting) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await request(`/events/${detail.id}`, {
+        method: "PATCH",
+        body,
+        headers: { "If-Match": String(detail.version) },
+      });
+      toast.push("Đã lưu thay đổi.", "success");
+      onSaved();
+    } catch (err) {
+      retry.hold(err);
+      setFailure(describeError(err));
+      // 409 version lệch: trang khác đã sửa — đóng để tải lại danh sách, nên
+      // lý do phải đi qua Toast thì người dùng còn nhìn thấy.
+      if (err instanceof ApiException && err.code === "CONFLICT") {
+        toast.push(describeError(err).message, "error");
+        onSaved();
+      }
+      if (err instanceof ApiException && err.code === "SLUG_TAKEN")
+        setErrors((prev) => ({ ...prev, slug: "Đường dẫn (slug) này đã tồn tại." }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Sửa ${event.title}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Đóng</Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!form || retry.waiting}
+            onClick={() => void submit()}
+          >
+            {busy ? "Đang lưu..." : retry.waiting ? `Chờ ${retry.seconds} giây` : "Lưu thay đổi"}
+          </Button>
+        </>
+      }
+    >
+      {!detail && !failure && <p className="muted">Đang tải dữ liệu event…</p>}
+      {failure && (
+        <ErrorBanner
+          message={failure.message}
+          // Lỗi tải detail khác lỗi ghi: khi form chưa có dữ liệu thì submit()
+          // return sớm, nên "Thử lại" phải nạp lại detail chứ không gửi PATCH.
+          onRetry={() => (detail ? void submit() : void setAttempt((n) => n + 1))}
+        />
+      )}
+      {detail && form && (
+        <div className="stack">
+          {published && (
+            <Banner kind="warn">
+              Event đã publish nên slug và giờ tổ chức bị khoá; chỉ sửa được tiêu đề, mô tả, địa điểm.
+            </Banner>
+          )}
+          <Field
+            name="title"
+            label="Tiêu đề"
+            requiredMark
+            maxLength={120}
+            value={form.title}
+            onChange={set("title")}
+            error={errors.title}
+          />
+          <Field
+            name="slug"
+            label="Slug"
+            mono
+            readOnly={locks.slug}
+            value={form.slug}
+            onChange={(value) => set("slug")(value.toLowerCase())}
+            error={errors.slug}
+            hint={locks.slug ? "Không đổi được sau publish." : "Đường dẫn công khai: /events/<slug>"}
+          />
+          <div className="field">
+            <label htmlFor="edit-description">Mô tả *</label>
+            <textarea
+              id="edit-description"
+              value={form.description}
+              maxLength={2000}
+              onChange={(event) => set("description")(event.target.value)}
+              aria-invalid={errors.description ? true : undefined}
+              aria-describedby={errors.description ? "edit-description-error" : undefined}
+              className={cx(errors.description && "input-invalid")}
+            />
+            <div className="spread">
+              {errors.description ? (
+                <p className="field-error" id="edit-description-error">
+                  {errors.description}
+                </p>
+              ) : (
+                <span />
+              )}
+              <span className="muted small">{form.description.length}/2000</span>
+            </div>
+          </div>
+          <div className="row">
+            <Field
+              name="starts_at"
+              label="Bắt đầu"
+              type="datetime-local"
+              readOnly={locks.time}
+              value={form.starts_at}
+              onChange={set("starts_at")}
+              error={errors.starts_at}
+            />
+            <Field
+              name="ends_at"
+              label="Kết thúc"
+              type="datetime-local"
+              readOnly={locks.time}
+              value={form.ends_at}
+              onChange={set("ends_at")}
+              error={errors.ends_at}
+            />
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>Giờ theo Asia/Ho_Chi_Minh (UTC+07:00).</p>
+          <div className="row">
+            <Field name="venue_name" label="Địa điểm (tên)" value={form.venue_name} onChange={set("venue_name")} />
+            <Field name="venue_address" label="Địa chỉ" value={form.venue_address} onChange={set("venue_address")} />
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 function PublishDialog({
   event,
   onClose,
@@ -418,9 +674,6 @@ function PublishDialog({
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
-    // Real mode has no Registration yet: no ticket type can exist, so warn
-    // without calling the mock (which would answer 404 for a real event).
-    if (!ticketingAvailable) return setNoTicketType(true);
     request<AvailabilityItem[]>(`/events/${event.id}/availability`)
       .then((items) => setNoTicketType(items.length === 0))
       .catch(() => setNoTicketType(true));
@@ -438,7 +691,10 @@ function PublishDialog({
     } catch (err) {
       retry.hold(err);
       setFailure(describeError(err));
-      if (err instanceof ApiException && err.code === "CONFLICT") onDone();
+      if (err instanceof ApiException && err.code === "CONFLICT") {
+        toast.push(describeError(err).message, "error");
+        onDone();
+      }
     } finally {
       setBusy(false);
     }
@@ -538,8 +794,12 @@ function CancelDialog({
     } catch (err) {
       retry.hold(err);
       setFailure(describeError(err));
-      // 409: event đã bị hủy (vd. bấm lại sau khi mất phản hồi). Tải lại danh sách.
-      if (err instanceof ApiException && err.code === "CONFLICT") onDone();
+      // 409: event đã bị hủy (vd. bấm lại sau khi mất phản hồi). Tải lại danh
+      // sách, và vì dialog đóng nên lý do phải shown qua Toast.
+      if (err instanceof ApiException && err.code === "CONFLICT") {
+        toast.push(describeError(err).message, "error");
+        onDone();
+      }
     } finally {
       setBusy(false);
     }

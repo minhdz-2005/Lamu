@@ -70,12 +70,12 @@ services:
       MAIL_JOB_KEY_ID: ${MAIL_JOB_KEY_ID:-v1}
       MAIL_JOB_PREVIOUS_KEYS_JSON: ${MAIL_JOB_PREVIOUS_KEYS_JSON:-}
       MAIL_JOB_ENCRYPTION_KEY: ${MAIL_JOB_ENCRYPTION_KEY}
-      SMTP_HOST: ${SMTP_HOST}
-      SMTP_PORT: ${SMTP_PORT}
-      SMTP_SECURE: ${SMTP_SECURE}
-      SMTP_USER: ${SMTP_USER}
-      SMTP_PASSWORD: ${SMTP_PASSWORD}
-      MAIL_FROM: ${MAIL_FROM}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-Lamu Notifications <no-reply@luma.local>}
     depends_on:
       identity-migrate:
         condition: service_completed_successfully
@@ -122,6 +122,9 @@ services:
       # registration-service is always in the stack, so default to it. Unset
       # explicitly ("REGISTRATION_URL=") to report availability as degraded.
       REGISTRATION_URL: ${REGISTRATION_URL-http://registration-service:8080}
+      # GET /api/users/me/notifications reads the inbox from Notification. Same
+      # degrade rule: unset ("NOTIFICATION_URL=") answers 503, other routes live.
+      NOTIFICATION_URL: ${NOTIFICATION_URL-http://notification-service:8080}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
@@ -131,7 +134,14 @@ services:
       HTTP_LOG: "1"
     ports: ["${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:8080"]
     depends_on:
+      # Started, not healthy: Identity only backs /api/auth and the composition's
+      # organization source, so an Identity outage must degrade those routes rather
+      # than keep the Gateway from starting and taking public pages down with it.
       identity-service:
+        condition: service_started
+      # Image HEALTHCHECK (Dockerfile) defines this status; profile-less service,
+      # always in the stack, so the wait is safe for m1/m3 commands.
+      registration-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -202,8 +212,9 @@ services:
     networks: [backend]
   identity-db:
     image: postgres:16-alpine
-    ports:
-      - "127.0.0.1:5433:5432"
+    # No host port: a direct connection to identity_db would bypass Identity and
+    # its database-per-service boundary, the one service the Gateway cannot see.
+    # Host-run dev gets it from docker-compose.dev.yml instead.
     environment:
       POSTGRES_DB: identity_db
       POSTGRES_USER: ${POSTGRES_USER:-lumasoa}

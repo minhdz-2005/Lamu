@@ -2,13 +2,13 @@
 
 **Route:** `/me/invitations` · **Cần đăng nhập:** Bắt buộc, không cần membership trước · **Ưu tiên:** M4 Identity — 5 · **API:** `GET /api/users/me/invitations`, `POST /api/users/me/invitations/{id}/accept`, `POST /api/users/me/invitations/{id}/decline`, `GET /api/users/me`
 
-Mục tiêu: user mới có thể tham gia tổ chức bằng lời mời trong ứng dụng, không phụ thuộc email hoặc Event. **Trạng thái: đã nối Identity API ở local.** Authority: [Identity OpenAPI v1.5.0](../../shared/contracts/http/identity.openapi.json), schemas `Invitations`, `Invitation`, `InvitationAction`, `InvitationAccepted`, `InvitationDeclined`; [00](00-conventions.md). Không dùng Notification API hoặc lời mời theo token URL.
+Mục tiêu: user mới có thể tham gia tổ chức bằng lời mời trong ứng dụng, không phụ thuộc email hoặc Event. **Trạng thái: đã nối Identity API ở local.** Authority: [Identity OpenAPI v1.6.0](../../shared/contracts/http/identity.openapi.json), schemas `Invitations`, `Invitation`, `InvitationAction`, `InvitationAccepted`, `InvitationDeclined`; [00](00-conventions.md). Không dùng Notification API hoặc lời mời theo token URL.
 
 ## 1. Layout
 
 ```text
 +----------------------------------------------------------------+
-| Lamu   Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
+| Lamu   Khám phá  Vé của tôi  Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
 +----------------------------------------------------------------+
 | Lời mời của tôi                                    [Tải lại]    |
 |                                                                |

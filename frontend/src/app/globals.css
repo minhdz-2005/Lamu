@@ -2165,3 +2165,23 @@ th { color: var(--muted); font-size: 11px; letter-spacing: .07em; text-transform
 .event-detail-art.event-art-3 { background: #ead8db; }
 .event-detail-art.event-art-3 .detail-art-orbit { right: -20px; top: 30px; width: 270px; height: 270px; border: 30px solid #d4aeb3; box-shadow: none; }
 @media (max-width: 680px) { .event-detail-art { height: 215px; } }
+
+/* ---------------------------------------------------------------------------
+   Notification bell (Gateway -> Notification Service, GET /users/me/notifications)
+   --------------------------------------------------------------------------- */
+.notif { position: relative; display: inline-flex; }
+.notif-trigger { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; color: var(--text-soft); background: transparent; border: 1px solid var(--border); border-radius: 50%; cursor: pointer; }
+.notif-trigger:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
+.notif-count { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; color: var(--on-accent); background: var(--accent); border-radius: 999px; font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; }
+.notif-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 70; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; padding: 14px; box-shadow: var(--shadow); }
+.notif-link { padding: 0; color: var(--primary); background: none; border: 0; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.notif-link:hover { color: var(--primary-hover); }
+.notif-link:disabled { color: var(--muted); cursor: not-allowed; }
+.notif-error { color: var(--danger, #b4231f); }
+.notif-list { display: flex; flex-direction: column; gap: 10px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.notif-list li { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.notif-list li:last-child { padding-bottom: 0; border-bottom: 0; }
+.notif-list li.unread { border-left: 3px solid var(--accent); padding-left: 9px; }
+.notif-kind { font-size: 14px; font-weight: 600; color: var(--text); }
+.notif-line { font-size: 13px; color: var(--text-soft); }
+@media (max-width: 680px) { .notif-panel { right: -60px; } }

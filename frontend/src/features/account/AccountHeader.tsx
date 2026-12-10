@@ -17,6 +17,7 @@ import {
   organizationsFixtures,
 } from "@/features/organizations/organizationsData";
 import { IdentityHeader } from "./IdentityHeader";
+import { NotificationBell } from "@/features/notifications/NotificationBell";
 import type { AccountFixture } from "./accountData";
 import { toAccountProfile } from "./accountView";
 import { useAccountTheme } from "./useAccountTheme";
@@ -107,6 +108,7 @@ function LiveAccountHeader({ activeHref, onChooseAvatar, avatarBusy }: AccountHe
           ? loginHref
           : undefined
       }
+      inbox={user ? <NotificationBell /> : undefined}
     />
   );
 }

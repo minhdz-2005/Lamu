@@ -117,6 +117,7 @@ describe("Event Service HTTP boundary", () => {
       .expect(400);
     await api().get("/public/events?status=DRAFT").expect(400);
     await api().get("/public/events?from=2026-12-01T00:00:00").expect(400);
+    await api().get("/public/events?organization=acme").expect(400);
   });
 
   it("internal D09 context rejects a malformed id with 400 (service caller)", async () => {

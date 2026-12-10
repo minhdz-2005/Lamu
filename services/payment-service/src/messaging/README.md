@@ -8,4 +8,4 @@ Retry decode/handler failures 1s/5s/25s rồi NACK requeue=false sau bốn attem
 
 Chưa worker startup wiring/domain handlers, processed_messages/dedupe, settlement/refund hoặc Outbox relay. Handler resolve là future commit-before-ACK seam, chưa business transaction proof; broker redelivery vẫn cần DB dedupe. Stage 2/PAY-05 chưa hoàn tất/mở thêm. Người dùng đã cho phép commit/push PAY-04; snapshot trước push theo [checkpoint hiện hành](../../docs/PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02).
 
-Sau merge main@19d8530 vào base cb01f2b, EventCancelled producer là `event-service` theo canonical schema/fixture và catalog; aggregate_type vẫn `event`. Không nhận thêm producer alias hoặc nới strict schema.
+EventCancelled producer là `event` (tên ngắn theo messaging §5, nhóm chốt Option A ngày 2026-12-02 trên main); catalog và type Payment đồng bộ khi merge main 2026-12-10, aggregate_type vẫn `event`. Bản ghi `event-service` sau merge main@19d8530 là lịch sử. Không nhận producer alias hoặc nới strict schema.

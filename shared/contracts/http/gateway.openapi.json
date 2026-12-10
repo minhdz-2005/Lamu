@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Gateway auth, organizations, media and recovery",
-    "version": "1.5.0",
-    "description": "Canonical HTTP contract v1.5.0. Adds an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.4.0-draft. Composition routes from gateway-composition.openapi.json 0.1.0-draft. Registration routes from gateway-registration.openapi.json 0.1.0-draft."
+    "version": "1.6.0",
+    "description": "Canonical HTTP contract v1.6.0. Public organization projection adds `id` and `description` so an organization landing page can list that organization's published events without a session (`id` is the key Event holds). v1.5.0 added an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.5.0-draft. Composition routes from gateway-composition.openapi.json 0.1.0-draft. Registration routes from gateway-registration.openapi.json 0.1.0-draft. Notification routes from gateway-notification.openapi.json 0.1.0-draft."
   },
   "servers": [
     {
@@ -4800,7 +4800,7 @@
           "Event public"
         ],
         "summary": "Search published events",
-        "description": "No authentication. PUBLISHED only, sorted by starts_at then id. q is a case-insensitive substring of title or slug; % and _ match literally. Items carry organization_id instead of organization_slug because Event does not own organization slugs (open question for the Gateway composition).",
+        "description": "No authentication. PUBLISHED only, sorted by starts_at then id. q is a case-insensitive substring of title or slug; % and _ match literally. organization is an exact owner id (Identity's public organization projection supplies it), which is how an organization landing page lists its own events without a session. Items carry organization_id rather than organization_slug because Event does not own organization slugs.",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -4820,6 +4820,15 @@
               "maxLength": 100
             },
             "description": "Trimmed; empty means no filter."
+          },
+          {
+            "name": "organization",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Exact owner id; a value that is not a UUID is 400 VALIDATION_FAILED."
           },
           {
             "name": "from",
@@ -4957,7 +4966,7 @@
           "Gateway composition"
         ],
         "summary": "Event detail page in one request: event + organization + availability",
-        "description": "Sources: Event GET /public/events/{slug}; organization: none yet (Identity has no id -> {name, slug} read, so organization is always degraded for now); Registration GET /events/{eventId}/availability when REGISTRATION_URL is configured. 404 when Event answers 404 (unknown slug or DRAFT). 502 when the event itself cannot be read, since the other two sources need its id. Cache-Control: no-store (availability must not be cached more than 5 seconds).",
+        "description": "Sources: Event GET /public/events/{slug}; Identity GET /internal/organizations/{orgId}/summary (id from the Event payload, so the organization source is resolved rather than always degraded); Registration GET /events/{eventId}/availability when REGISTRATION_URL is configured. A source that fails becomes null and is named in degraded_sources; 404 when Event answers 404 (unknown slug or DRAFT); 502 only when the event itself cannot be read, since the other two sources need its id. Cache-Control: no-store, because availability counts must not be served stale.",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -5034,7 +5043,7 @@
           "Registration"
         ],
         "summary": "Giữ chỗ (khóa inventory, tăng reserved); vé miễn phí confirm + phát vé ngay",
-        "description": "Upstream: registration-service POST /events/{eventId}/reservations. Free ticket -> {registration_id, tickets[]}; paid -> {reservation_id, status: HELD, expires_at, total_amount, currency}. 400 thiếu Idempotency-Key hoặc X-User-Email, 409 SOLD_OUT / SALES_CLOSED, 404.",
+        "description": "Upstream: registration-service POST /events/{eventId}/reservations. Free ticket -> {reservation_id, registration_id, tickets[]}; paid -> {reservation_id, status: HELD, expires_at, total_amount, currency}. 400 thiếu Idempotency-Key hoặc X-User-Email, 409 SOLD_OUT / SALES_CLOSED, 404.",
         "parameters": [
           {
             "name": "eventId",
@@ -5544,7 +5553,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT event chưa PUBLISHED",
+            "description": "EVENT_NOT_READY (Registration chưa có snapshot — async lag, kèm Retry-After: 2) hoặc EVENT_NOT_PUBLISHED (snapshot ở trạng thái khác PUBLISHED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5738,6 +5747,160 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RegistrationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications": {
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listMyNotifications",
+        "tags": [
+          "Notification"
+        ],
+        "summary": "Hộp thư của tôi: thông báo gửi tới địa chỉ của tài khoản đang đăng nhập",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "SENT",
+                "FAILED"
+              ]
+            },
+            "description": "Lọc theo trạng thái gửi email, không phải trạng thái nghiệp vụ."
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "true"
+              ]
+            },
+            "description": "Chỉ các bản ghi chưa đọc (read_at IS NULL)."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách mới nhất trước, kèm tổng số và số chưa đọc của cả hộp thư.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyNotifications"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE khi Gateway chưa cấu hình NOTIFICATION_URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/read": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "markMyNotificationsRead",
+        "tags": [
+          "Notification"
+        ],
+        "summary": "Đánh dấu toàn bộ hộp thư của tôi đã đọc",
+        "description": "Monotone: UPDATE chỉ áp dụng cho read_at IS NULL trong phạm vi tài khoản, nên gọi lặp lại trả cùng trạng thái và không cần Idempotency-Key.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Số bản ghi vừa chuyển sang đã đọc.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsReadResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE khi Gateway chưa cấu hình NOTIFICATION_URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
                 }
               }
             }
@@ -6160,19 +6323,49 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "id",
           "name",
           "slug",
+          "description",
           "cover"
         ],
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "name": {
             "type": "string"
           },
           "slug": {
             "type": "string"
           },
+          "description": {
+            "$ref": "#/components/schemas/OrganizationDescription"
+          },
           "cover": {
             "$ref": "#/components/schemas/MediaDisplay"
+          }
+        }
+      },
+      "OrganizationSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
           }
         }
       },
@@ -7775,7 +7968,7 @@
       },
       "ReservationResult": {
         "type": "object",
-        "description": "Free: {registration_id, tickets[]}; paid: {reservation_id, status: HELD, expires_at, total_amount, currency}. Fields normative in catalog §5.",
+        "description": "Free: {reservation_id, registration_id, tickets[]}; paid: {reservation_id, status: HELD, expires_at, total_amount, currency}. reservation_id is the id to call GET/DELETE /reservations/{id} with. Fields normative in catalog §5.",
         "additionalProperties": true
       },
       "ReservationStatus": {
@@ -7905,6 +8098,128 @@
         "type": "object",
         "description": "{ticket_type_id, name, price, currency, capacity, sold, reserved, available, sales_open, sales_start, sales_end, status}.",
         "additionalProperties": true
+      },
+      "NotificationError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        }
+      },
+      "NotificationItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "template_key",
+          "status",
+          "read_at",
+          "created_at",
+          "payload"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "RegistrationConfirmed",
+              "TicketIssued",
+              "ReservationReleased",
+              "BookingCancelled"
+            ]
+          },
+          "template_key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED"
+            ]
+          },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "description": "Đúng các trường email template dùng (event_title, code, reason…); mở để không khóa dạng payload.",
+            "additionalProperties": true
+          }
+        }
+      },
+      "MyNotifications": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "unread"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Số chưa đọc của cả hộp thư, không phụ thuộc bộ lọc đang dùng."
+          }
+        }
+      },
+      "NotificationsReadResult": {
+        "type": "object",
+        "required": [
+          "marked_read",
+          "unread"
+        ],
+        "properties": {
+          "marked_read": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Luôn bằng 0: phép đánh dấu đã đọc áp cho toàn bộ hộp thư của tài khoản."
+          }
+        }
       }
     }
   }

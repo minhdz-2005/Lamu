@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { retryDeadline, secondsLeft } from "./retryAfter";
 
 /**
- * Keeps a write button disabled until Retry-After has passed after a 429,
- * so the user cannot hammer the Gateway (00 §4: no retry loop on 429).
+ * Keeps a write button disabled until Retry-After has passed, so the user
+ * cannot hammer the Gateway (00 §4: no retry loop on 429) and cannot resend
+ * into a snapshot that has not arrived yet (409 EVENT_NOT_READY).
  */
 export function useRetryAfter() {
   const [deadline, setDeadline] = useState(0);

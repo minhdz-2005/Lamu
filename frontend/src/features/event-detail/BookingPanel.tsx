@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { Countdown } from "@/components/Countdown";
 import { Badge, Banner, Button, PaymentBadge, SalesBadge, Skeleton, cx } from "@/components/ui";
+import { authMode } from "@/lib/authMode";
 import { formatDateTime, formatMoney, msLeft } from "@/lib/format";
 import type { AvailabilityItem, IssuedTicket, PaymentStatus } from "@/lib/types";
 
@@ -208,7 +209,11 @@ export function BookingPanel(view: BookingView) {
             <PaymentBadge status={phase.payment_status} />
           </div>
           <p className="muted small" style={{ margin: 0 }}>
-            Chúng tôi đang xử lý giao dịch mock, không cần bấm thêm nút thanh toán.
+            {authMode === "mock" ? (
+              <>Chúng tôi đang xử lý giao dịch mock, không cần bấm thêm nút thanh toán.</>
+            ) : (
+              <>Môi trường này chưa có cổng thanh toán, nên chỗ chỉ được giữ tới khi hết hạn rồi tự giải phóng.</>
+            )}
           </p>
           {phase.slow && (
             <Banner kind="warn">Chờ lâu bất thường.</Banner>

@@ -166,18 +166,36 @@ export class OrganizationsService {
     const row = await this.db.organization.findUnique({
       where: { slug },
       select: {
+        id: true,
         name: true,
         slug: true,
+        description: true,
         cover_asset: true,
         cover_revision: true,
       },
     });
     if (!row) fail(404, "NOT_FOUND", "Organization unavailable");
+    // `id` là khóa Event dùng cho `GET /public/events?organization=` — trang công
+    // khai của tổ chức không có phiên nên không đọc được Organization.
     return {
+      id: row.id,
       name: row.name,
       slug: row.slug,
+      description: row.description,
       cover: mediaDisplay(row.cover_asset, row.cover_revision),
     };
+  }
+  // Gateway composition holds Event's organization_id, so the id read exists to
+  // keep that source real instead of permanently degraded. Public fields only.
+  async organizationSummary(
+    id: string,
+  ): Promise<components["schemas"]["OrganizationSummary"]> {
+    const row = await this.db.organization.findUnique({
+      where: { id },
+      select: { id: true, name: true, slug: true },
+    });
+    if (!row) fail(404, "NOT_FOUND", "Organization unavailable");
+    return { id: row.id, name: row.name, slug: row.slug };
   }
   async publicUser(id: string): Promise<components["schemas"]["PublicUser"]> {
     const row = await this.db.user.findUnique({
@@ -240,7 +258,7 @@ export class OrganizationsService {
         occurred_at: this.now(),
         aggregate_type,
         aggregate_id,
-        producer: "identity-service",
+        producer: "identity",
         payload,
       },
     });

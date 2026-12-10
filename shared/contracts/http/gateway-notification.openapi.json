@@ -1,0 +1,290 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Gateway Notification Routes",
+    "version": "0.1.0-draft",
+    "description": "Inbox routes the Gateway proxies to notification-service for the signed-in user (docs/ui/10-notifications.md); merged into gateway.openapi.json by scripts/contract-projection.cjs. Gateway sets X-User-Id from the verified JWT sub claim; clients cannot supply it, and Notification answers 401 when the header is missing or not a UUID. read_at lives only in notification_jobs, so it is written by POST /api/users/me/notifications/read and never by the client. Delivery statuses come from the notification_jobs state machine (PENDING/SENT/FAILED), not from the business event. Response shapes are normative in docs/api/catalog.md; NOT frozen."
+  },
+  "paths": {
+    "/api/users/me/notifications": {
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listMyNotifications",
+        "tags": [
+          "Notification"
+        ],
+        "summary": "Hộp thư của tôi: thông báo gửi tới địa chỉ của tài khoản đang đăng nhập",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "SENT",
+                "FAILED"
+              ]
+            },
+            "description": "Lọc theo trạng thái gửi email, không phải trạng thái nghiệp vụ."
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "true"
+              ]
+            },
+            "description": "Chỉ các bản ghi chưa đọc (read_at IS NULL)."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách mới nhất trước, kèm tổng số và số chưa đọc của cả hộp thư.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyNotifications"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE khi Gateway chưa cấu hình NOTIFICATION_URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/read": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "markMyNotificationsRead",
+        "tags": [
+          "Notification"
+        ],
+        "summary": "Đánh dấu toàn bộ hộp thư của tôi đã đọc",
+        "description": "Monotone: UPDATE chỉ áp dụng cho read_at IS NULL trong phạm vi tài khoản, nên gọi lặp lại trả cùng trạng thái và không cần Idempotency-Key.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Số bản ghi vừa chuyển sang đã đọc.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsReadResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE khi Gateway chưa cấu hình NOTIFICATION_URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "NotificationError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        }
+      },
+      "NotificationItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "template_key",
+          "status",
+          "read_at",
+          "created_at",
+          "payload"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "RegistrationConfirmed",
+              "TicketIssued",
+              "ReservationReleased",
+              "BookingCancelled"
+            ]
+          },
+          "template_key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED"
+            ]
+          },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "description": "Đúng các trường email template dùng (event_title, code, reason…); mở để không khóa dạng payload.",
+            "additionalProperties": true
+          }
+        }
+      },
+      "MyNotifications": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "unread"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Số chưa đọc của cả hộp thư, không phụ thuộc bộ lọc đang dùng."
+          }
+        }
+      },
+      "NotificationsReadResult": {
+        "type": "object",
+        "required": [
+          "marked_read",
+          "unread"
+        ],
+        "properties": {
+          "marked_read": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Luôn bằng 0: phép đánh dấu đã đọc áp cho toàn bộ hộp thư của tài khoản."
+          }
+        }
+      }
+    }
+  }
+}

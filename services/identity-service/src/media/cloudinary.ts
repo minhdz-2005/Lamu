@@ -32,6 +32,25 @@ export function mediaConfig(env: NodeJS.ProcessEnv) {
   };
 }
 export type MediaConfig = ReturnType<typeof mediaConfig>;
+// Cloudinary is an outside account, so an unconfigured one must not take the
+// whole Identity service down: absent credentials disable the media module,
+// while a partial set is a deployment mistake and still fails loudly.
+export function mediaConfigOptional(
+  env: NodeJS.ProcessEnv,
+): MediaConfig | null {
+  const credentials = [
+    "CLOUDINARY_CLOUD_NAME",
+    "CLOUDINARY_API_KEY",
+    "CLOUDINARY_API_SECRET",
+  ];
+  const present = credentials.filter((name) => env[name]?.trim());
+  if (present.length && present.length !== credentials.length)
+    throw new Error(
+      "Incomplete Cloudinary configuration; set or clear " +
+        credentials.filter((n) => !env[n]?.trim()).join(", "),
+    );
+  return present.length === credentials.length ? mediaConfig(env) : null;
+}
 export type CloudMetadata = {
   asset_id: string;
   public_id: string;

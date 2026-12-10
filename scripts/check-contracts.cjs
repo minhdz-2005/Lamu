@@ -38,12 +38,16 @@ function assertLocalRefsOnly(value) {
   const registration = readJson(
     path.join(httpBase, "gateway-registration.openapi.json"),
   );
+  const notification = readJson(
+    path.join(httpBase, "gateway-notification.openapi.json"),
+  );
 
   for (const doc of [
     identity,
     event,
     composition,
     registration,
+    notification,
     gateway,
     payment,
   ])
@@ -57,6 +61,7 @@ function assertLocalRefsOnly(value) {
       event,
       composition,
       registration,
+      notification,
     ),
     gateway,
   );
@@ -88,7 +93,7 @@ function assertLocalRefsOnly(value) {
   }
 
   console.log(
-    "PASS: HTTP OpenAPI (identity, event, gateway, payment), Gateway projection with composition/registration, and 5 Payment event schemas/fixtures",
+    "PASS: HTTP OpenAPI (identity, event, gateway, payment), Gateway projection with composition/registration/notification, and 5 Payment event schemas/fixtures",
   );
 })().catch((e) => {
   console.error(e.message);

@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -128,11 +129,12 @@ class TicketTypeControllerTest {
     }
 
     @Test
-    void chuaCoSnapshotTra409() throws Exception {
+    void chuaCoSnapshotTra409KemRetryAfter() throws Exception {
         createEvent(UUID.randomUUID().toString(),
                 body("VIP", "150000.00", "VND", 100, HOP_LE, HOP_LE_KET_THUC))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value("EVENT_NOT_READY"))
+                .andExpect(header().exists("Retry-After"));
     }
 
     @Test
@@ -141,7 +143,8 @@ class TicketTypeControllerTest {
         UUID eventId = createdEvents.getFirst();
         createEvent(eventId.toString(), body("VIP", "150000.00", "VND", 100, HOP_LE, HOP_LE_KET_THUC))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value("EVENT_NOT_PUBLISHED"))
+                .andExpect(header().doesNotExist("Retry-After"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_types WHERE event_id = ?", Integer.class, eventId))
                 .isZero();
     }

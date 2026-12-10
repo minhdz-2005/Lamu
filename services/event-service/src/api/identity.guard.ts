@@ -4,6 +4,8 @@ import { fail, headerValues, UUID } from "@lamu/runtime";
 
 // The Gateway verifies the JWT and overwrites X-User-Id / X-User-Email from
 // verified claims, so a single well-formed value here is trusted as identity.
+// That trust holds only while the Gateway is the only ingress; tests/compose-
+// exposure.spec.cjs fails if a compose file publishes this service or a database.
 // Permission checks against Identity are added in phase 5.
 export interface EventRequest extends Request {
   identity: { userId: string; email: string | null };

@@ -118,7 +118,7 @@ const enabled =
     }
 
     async function signInOnMe(page: Page, email: string, password: string) {
-      await page.goto(origin + "/auth");
+      await page.goto(origin + "/auth?next=%2Fme");
       await fillLogin(page, email, password);
       await page.waitForURL(origin + "/me");
       await page.getByRole("heading", { name: "Thông tin cá nhân" }).waitFor();
@@ -461,7 +461,7 @@ const enabled =
       page.on("request", (r) => {
         if (r.url().includes("/api/")) paths.push(new URL(r.url()).pathname);
       });
-      await page.goto(origin + "/auth");
+      await page.goto(origin + "/auth?next=%2Fme");
       await page.locator("#auth-tab-register").click();
       await page.locator("#display_name").fill("Browser Real Identity");
       const profileResponse = page.waitForResponse(
@@ -486,7 +486,7 @@ const enabled =
         .click();
       await page.waitForURL(origin + "/auth");
       await fillLogin(page, email, password);
-      await page.waitForURL(origin + "/me");
+      await page.waitForURL(origin + "/events"); // docs/ui/01-auth.md: login without next lands on /events
       old = await page.evaluate(() =>
         JSON.parse(localStorage.getItem("lamu.session.v2.real")!),
       );
@@ -555,7 +555,7 @@ const enabled =
         .getByRole("button", { name: "Trở lại đăng nhập", exact: true })
         .click();
       await fillLogin(page, email, newPassword);
-      await page.waitForURL(origin + "/me");
+      await page.waitForURL(origin + "/events"); // docs/ui/01-auth.md: login without next lands on /events
       expect(
         paths.includes("/api/identity/auth/register") &&
           paths.includes("/api/identity/auth/login") &&
@@ -579,7 +579,7 @@ const enabled =
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, password, display_name: "Race" }),
       });
-      await page.goto(origin + "/auth");
+      await page.goto(origin + "/auth?next=%2Fme");
       await fillLogin(page, email, password);
       await page.waitForURL(origin + "/me");
       const second = await context.newPage();
@@ -597,8 +597,8 @@ const enabled =
         });
       });
       await Promise.all([
-        page.goto(origin + "/auth"),
-        second.goto(origin + "/auth"),
+        page.goto(origin + "/auth?next=%2Fme"),
+        second.goto(origin + "/auth?next=%2Fme"),
       ]);
       await Promise.all([
         page.waitForURL(origin + "/me"),
@@ -643,7 +643,7 @@ const enabled =
           });
         else await route.continue();
       });
-      await page.goto(origin + "/auth");
+      await page.goto(origin + "/auth?next=%2Fme");
       await page.locator("#auth-tab-register").click();
       await page.locator("#display_name").fill("Partial");
       await fillLogin(page, email, "PartialPassword!2026");
@@ -897,8 +897,8 @@ const enabled =
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, display_name: "Lock" }),
       });
-      await owner.goto(origin + "/auth");
-      await waiter.goto(origin + "/auth");
+      await owner.goto(origin + "/auth?next=%2Fme");
+      await waiter.goto(origin + "/auth?next=%2Fme");
       await owner.evaluate(() => {
         void navigator.locks.request(
           "lamu.session.v2.real",

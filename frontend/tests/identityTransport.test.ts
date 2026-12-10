@@ -18,7 +18,7 @@ test("Identity routing recognizes only supported paths; deep links accept litera
   assert.ok(!identityPath("/organizations/not-an-id/members"));
   assert.equal(sanitizeNext(`/organizations/${org}`), `/organizations/${org}`);
   assert.equal(sanitizeNext("/me/invitations"), "/me/invitations");
-  assert.equal(sanitizeNext("/organizations?next=//evil.test"), "/me");
+  assert.equal(sanitizeNext("/organizations?next=//evil.test"), "/events");
 });
 
 test("profile mutations expose only the required method and path pairs", () => {
@@ -187,23 +187,54 @@ test("proxy forwards pagination, role replacement and idempotency, with a privat
 
 test("organizer event API goes through the Gateway only at the Event Service paths", () => {
   const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
-  const routes = [
-    [`/organizations/${org}/events`, "GET"],
-    [`/events/${event}`, "GET"],
-    ["/events", "POST"],
-    [`/events/${event}/publish`, "POST"],
-    [`/events/${event}/cancel`, "POST"],
+  const routes: Array<[string, string[]]> = [
+    [`/organizations/${org}/events`, ["GET"]],
+    [`/events/${event}`, ["GET", "PATCH"]],
+    ["/events", ["POST"]],
+    [`/events/${event}/publish`, ["POST"]],
+    [`/events/${event}/cancel`, ["POST"]],
   ];
-  for (const [path, method] of routes) {
+  for (const [path, methods] of routes) {
     assert.ok(identityPath(path));
     for (const candidate of ["GET", "POST", "PUT", "PATCH", "DELETE"])
-      assert.equal(allowsIdentityRequest(candidate, path), candidate === method);
+      assert.equal(
+        allowsIdentityRequest(candidate, path),
+        methods.includes(candidate),
+        `${candidate} ${path}`,
+      );
   }
   assert.ok(identityPath(`/organizations/${org}/events?limit=100`));
-  // Registration-owned paths stay on the mock API.
-  assert.ok(!identityPath(`/events/${event}/availability`));
-  assert.ok(!identityPath(`/events/${event}/ticket-types`));
+  // Registration-owned catalog reads are public on the Gateway, not on the mock.
+  assert.ok(identityPath(`/events/${event}/availability`));
+  assert.ok(identityPath(`/events/${event}/ticket-types`));
   assert.ok(!identityPath("/events/not-an-id/publish"));
+});
+
+test("registration flows go through the Gateway with exact method gates", () => {
+  const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const reservation = "d3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const ticketType = "e3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+  const routes: Array<[string, string[]]> = [
+    [`/events/${event}/reservations`, ["POST"]],
+    [`/reservations/${reservation}`, ["GET", "DELETE"]],
+    ["/users/me/tickets", ["GET"]],
+    [`/events/${event}/tickets`, ["GET"]],
+    ["/tickets/check-in", ["POST"]],
+    [`/events/${event}/ticket-types`, ["GET", "POST"]],
+    [`/events/${event}/availability`, ["GET"]],
+    [`/ticket-types/${ticketType}`, ["PATCH"]],
+  ];
+  for (const [path, methods] of routes) {
+    assert.ok(identityPath(path), path);
+    for (const candidate of ["GET", "POST", "PUT", "PATCH", "DELETE"])
+      assert.equal(
+        allowsIdentityRequest(candidate, path),
+        methods.includes(candidate),
+        `${candidate} ${path}`,
+      );
+  }
+  assert.ok(!identityPath("/reservations/not-an-id"));
+  assert.ok(!allowsIdentityRequest("DELETE", `/events/${event}/reservations`));
 });
 
 test("idKey returns a UUID for the reservation Idempotency-Key", () => {
@@ -236,6 +267,32 @@ test("public event routes go through the proxy anonymously with their own query 
     assert.match(calls[0].url, /\/api\/public\/events\?q=.*&from=.*&limit=20&offset=0$/);
     // Public routes never carry the user's token to the Gateway.
     assert.equal(new Headers(calls[0].init?.headers).get("authorization"), null);
+    // Anonymous means GET only: the ticket-type write on a public-shaped path is
+    // JWT-guarded on the Gateway and must keep the bearer token.
+    const event = "c3f1a6e2-5b7d-4e8a-9f10-2a3b4c5d6e7f";
+    const write = await proxyIdentity(
+      new Request(base + `/events/${event}/ticket-types`, {
+        method: "POST",
+        headers: { authorization: "Bearer example", "content-type": "application/json" },
+        body: '{"name":"Ve som"}',
+      }),
+      ["events", event, "ticket-types"],
+    );
+    assert.equal(write.status, 200);
+    assert.equal(
+      new Headers(calls[1].init?.headers).get("authorization"),
+      "Bearer example",
+    );
+    await proxyIdentity(
+      new Request(base + `/events/${event}/availability`, {
+        headers: { authorization: "Bearer example" },
+      }),
+      ["events", event, "availability"],
+    );
+    assert.equal(
+      new Headers(calls[2].init?.headers).get("authorization"),
+      null,
+    );
     for (const query of ["?status=DRAFT", "?from=2026-12-01", "?q=" + "x".repeat(201), "?q=a&q=b"])
       assert.equal(
         (await proxyIdentity(new Request(base + list + query), ["public", "events"])).status,
@@ -245,6 +302,67 @@ test("public event routes go through the proxy anonymously with their own query 
     const parts = details.slice(1).split("/");
     assert.equal((await proxyIdentity(new Request(base + details + "?degraded=x"), parts)).status, 400);
     assert.equal((await proxyIdentity(new Request(base + details), parts)).status, 200);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("notification inbox and public organization routes keep their own gates", async () => {
+  const inbox = "/users/me/notifications";
+  const read = "/users/me/notifications/read";
+  const orgPage = "/public/organizations/hoi-der";
+  assert.ok(identityPath(inbox + "?status=SENT&unread=1&limit=10&offset=0"));
+  assert.ok(!identityPath(inbox + "/extra"));
+  assert.ok(!allowsIdentityRequest("GET", read));
+  assert.ok(allowsIdentityRequest("POST", read));
+  assert.ok(!allowsIdentityRequest("DELETE", inbox));
+  assert.ok(allowsIdentityRequest("GET", orgPage));
+  assert.ok(!allowsIdentityRequest("POST", orgPage));
+  assert.ok(identityPath("/public/events?organization=6a2f1c3d-4b5e-4a6f-8a9b-0c1d2e3f4a5b"));
+
+  const original = globalThis.fetch;
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return Response.json({ items: [], total: 0, unread: 0 });
+  };
+  try {
+    const base = "http://localhost/api/identity";
+    await proxyIdentity(
+      new Request(base + inbox + "?status=SENT&unread=1&limit=10&offset=20", {
+        headers: { authorization: "Bearer example" },
+      }),
+      ["users", "me", "notifications"],
+    );
+    assert.match(
+      calls[0].url,
+      /\/api\/users\/me\/notifications\?status=SENT&unread=1&limit=10&offset=20$/,
+    );
+    // The inbox belongs to the session, so the bearer must reach the Gateway.
+    assert.equal(new Headers(calls[0].init?.headers).get("authorization"), "Bearer example");
+    await proxyIdentity(new Request(base + "/public/events?organization=6a2f1c3d-4b5e-4a6f-8a9b-0c1d2e3f4a5b&limit=12"), [
+      "public",
+      "events",
+    ]);
+    assert.match(calls[1].url, /organization=6a2f1c3d-4b5e-4a6f-8a9b-0c1d2e3f4a5b&limit=12$/);
+    assert.equal(new Headers(calls[1].init?.headers).get("authorization"), null);
+    await proxyIdentity(new Request(base + orgPage), ["public", "organizations", "hoi-der"]);
+    assert.match(calls[2].url, /\/api\/public\/organizations\/hoi-der$/);
+    assert.equal(new Headers(calls[2].init?.headers).get("authorization"), null);
+    // Unlisted query keys never reach the Gateway; the value rules belong to
+    // Event (tests/event-public-query.spec.ts) and Identity.
+    for (const query of ["?page=1", "?order=asc"])
+      assert.equal(
+        (await proxyIdentity(new Request(base + inbox + query), ["users", "me", "notifications"])).status,
+        400,
+      );
+    assert.equal(
+      (await proxyIdentity(new Request(base + "/public/events?organization=acme"), ["public", "events"])).status,
+      200,
+    );
+    // The proxy owns the key list only; Event is what rejects a non-UUID value.
+    assert.match(calls[3].url, /\/api\/public\/events\?organization=acme$/);
+    assert.equal((await proxyIdentity(new Request(base + orgPage + "?limit=1"), ["public", "organizations", "hoi-der"])).status, 400);
   } finally {
     globalThis.fetch = original;
   }

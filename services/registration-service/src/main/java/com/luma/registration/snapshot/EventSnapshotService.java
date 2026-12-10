@@ -91,12 +91,16 @@ public class EventSnapshotService {
                       (SELECT id FROM reservations WHERE event_id = ?))
                 RETURNING registration_id""", (rs, n) -> (UUID) rs.getObject(1), eventId));
         for (UUID registrationId : voidedRegistrations) {
+            String[] recipient = jdbc.queryForObject("""
+                    SELECT r.recipient_email, r.user_id::text FROM reservations r
+                    JOIN registrations g ON g.reservation_id = r.id
+                    WHERE g.id = ?""", (rs, n) -> new String[] { rs.getString(1), rs.getString(2) },
+                    registrationId);
             outbox.enqueue(registrationId, "BookingCancelled", map(
                     "registration_id", registrationId.toString(),
                     "event_id", eventId.toString(),
-                    "recipient_email", jdbc.queryForObject("""
-                            SELECT r.recipient_email FROM reservations r JOIN registrations g ON g.reservation_id = r.id
-                            WHERE g.id = ?""", String.class, registrationId),
+                    "recipient_email", recipient[0],
+                    "recipient_user_id", recipient[1],
                     "event_title", text(payload, "title"),
                     "event_starts_at", text(payload, "starts_at"),
                     "cancelled_reason", text(payload, "cancelled_reason")));

@@ -2,13 +2,13 @@
 
 **Route:** `/organizations/[orgId]` · **Cần đăng nhập:** Bắt buộc, quyền do Identity kiểm tra · **Ưu tiên:** M4 Identity — 4 · **API:** `GET /api/organizations/{orgId}`, `GET /api/organizations/{orgId}/members`, `PUT /api/organizations/{orgId}/members/{userId}/roles`, `POST /api/organizations/{orgId}/members/invitations`, `POST /api/organizations/{orgId}/members/invitations/{id}/revoke`, `GET /api/users/me`
 
-Mục tiêu: quản lý thành viên/role ORG và mời user đã có tài khoản, độc lập Event. **Trạng thái: đã nối Identity API ở local.** Authority: [Identity OpenAPI v1.5.0](../../shared/contracts/http/identity.openapi.json), schemas `Organization`, `OrganizationMembers`, `ReplaceMemberRoles`, `RoleAssignment`, `CreateInvitation`, `InvitationCreated`, `InvitationRevoked`, `OrganizationInvitations`; [00](00-conventions.md), [D09 còn DRAFT](../integration/identity-handoff.md#d09-draft).
+Mục tiêu: quản lý thành viên/role ORG và mời user đã có tài khoản, độc lập Event. **Trạng thái: đã nối Identity API ở local.** Authority: [Identity OpenAPI v1.6.0](../../shared/contracts/http/identity.openapi.json), schemas `Organization`, `OrganizationMembers`, `ReplaceMemberRoles`, `RoleAssignment`, `CreateInvitation`, `InvitationCreated`, `InvitationRevoked`, `OrganizationInvitations`; [00](00-conventions.md), [D09 còn DRAFT](../integration/identity-handoff.md#d09-draft).
 
 ## 1. Layout
 
 ```text
 +----------------------------------------------------------------+
-| Lamu   Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
+| Lamu   Khám phá  Vé của tôi  Tài khoản   Tổ chức   Lời mời          [Tên] [Đăng xuất]  |
 +----------------------------------------------------------------+
 | [< Tổ chức của tôi]                                            |
 | Nhóm nghiên cứu  · nhom-nghien-cuu  · Vai trò của tôi: OWNER     |

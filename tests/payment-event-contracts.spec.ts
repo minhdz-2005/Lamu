@@ -3,6 +3,12 @@ import {
   decodePaymentDelivery,
   paymentPublication,
 } from "../services/payment-service/src/messaging/contracts";
+import {
+  EVENT_CONTRACTS_DIR,
+  PAYMENT_CATALOG,
+} from "../services/payment-service/src/messaging/catalog";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { eventFixture, deliveryFixture } from "./payment-event-fixtures";
 
 describe("PAY-04 canonical event contracts and transport mapping", () => {
@@ -18,6 +24,17 @@ describe("PAY-04 canonical event contracts and transport mapping", () => {
     expect(validatePaymentEvent(event)).toBe(true);
     expect(event).toEqual(before);
   });
+
+  it.each(PAYMENT_CATALOG.events.map((entry) => [entry.eventType, entry]))(
+    "declares the canonical %s producer from its schema",
+    (_type, entry) => {
+      const schema = JSON.parse(
+        readFileSync(join(EVENT_CONTRACTS_DIR, entry.schema), "utf8"),
+      );
+      expect(entry.producer).toBe(schema.properties.producer.const);
+      expect(eventFixture(entry.eventType).producer).toBe(entry.producer);
+    },
+  );
 
   it.each([
     null,
