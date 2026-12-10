@@ -1,0 +1,40 @@
+// The shared runner provisions an owned PostgreSQL; broker specs own RabbitMQ.
+// No .env, shared database, demo broker, or external SMTP is used.
+const { spawnSync } = require("node:child_process");
+const { dirname, join } = require("node:path");
+const npmCli = join(
+  dirname(process.execPath),
+  "node_modules/npm/bin/npm-cli.js",
+);
+function run(entry, args) {
+  const result = spawnSync(process.execPath, [entry, ...args], {
+    stdio: "inherit",
+    windowsHide: true,
+  });
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+run(npmCli, ["run", "build", "-w", "@lamu/runtime"]);
+run(npmCli, ["run", "build", "-w", "@lamu/payment"]);
+run("scripts/test-db.cjs", [
+  "--coverage",
+  "--coverageDirectory=coverage/payment-checkout",
+  "--collectCoverageFrom=services/payment-service/src/**/*.ts",
+  "--collectCoverageFrom=!**/main.ts",
+  "--collectCoverageFrom=!**/generated/**",
+  "--runTestsByPath",
+  "tests/payment-config.spec.ts",
+  "tests/payment-bootstrap.spec.ts",
+  "tests/payment-readiness.spec.ts",
+  "tests/payment-startup.spec.cjs",
+  "tests/payment-database.spec.ts",
+  "tests/payment-migrations.spec.ts",
+  "tests/payment-event-contracts.spec.ts",
+  "tests/payment-consumer.spec.ts",
+  "tests/payment-topology.spec.ts",
+  "tests/payment-create.spec.ts",
+  "tests/payment-create-db.spec.ts",
+  "tests/payment-checkout-worker.spec.ts",
+  "tests/payment-worker-process.spec.ts",
+  "tests/payment-checkout-startup.spec.cjs",
+  "tests/payment-checkout-broker.spec.ts",
+]);

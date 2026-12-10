@@ -92,6 +92,11 @@ async function main() {
       "tests/payment-event-contracts.spec.ts",
       "tests/payment-consumer.spec.ts",
       "tests/payment-topology.spec.ts",
+      "tests/payment-create.spec.ts",
+      "tests/payment-create-db.spec.ts",
+      "tests/payment-checkout-worker.spec.ts",
+      "tests/payment-worker-process.spec.ts",
+      "tests/payment-checkout-startup.spec.cjs",
     );
   const args = ["test", "--", "--runTestsByPath", ...tests];
   if (!process.argv.includes("--red"))

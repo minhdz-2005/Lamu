@@ -25,4 +25,7 @@ run("node_modules/jest/bin/jest.js", [
   "tests/payment-consumer.spec.ts",
   "tests/payment-topology.spec.ts",
   "tests/payment-broker.spec.ts",
+  "tests/payment-checkout-worker.spec.ts",
+  "tests/payment-worker-process.spec.ts",
+  "tests/payment-checkout-startup.spec.cjs",
 ]);

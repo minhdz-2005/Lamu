@@ -31,10 +31,11 @@
     "test:security:compose": "node scripts/test-security-compose.cjs",
     "smoke:cloudinary": "node scripts/test-db.cjs --migrate --cloudinary-smoke --runTestsByPath tests/cloudinary-real.spec.ts",
     "smoke:gmail": "node scripts/provider-smoke.cjs gmail",
-    "test:payment": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/payment-config.spec.ts tests/payment-bootstrap.spec.ts tests/payment-readiness.spec.ts tests/payment-startup.spec.cjs tests/payment-event-contracts.spec.ts tests/payment-consumer.spec.ts tests/payment-topology.spec.ts --coverage --collectCoverageFrom=\"services/payment-service/src/**/*.ts\" --collectCoverageFrom=\"!**/main.ts\" --collectCoverageFrom=\"!**/generated/**\"",
+    "test:payment": "node scripts/test-payment-checkout.cjs",
     "test:payment:integration": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node scripts/test-payment-infra.cjs",
     "test:payment:db": "node scripts/test-payment-db.cjs",
-    "test:payment:messaging": "node scripts/test-payment-messaging.cjs"
+    "test:payment:messaging": "node scripts/test-payment-messaging.cjs",
+    "test:payment:checkout": "node scripts/test-payment-checkout.cjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "12.1.0",
