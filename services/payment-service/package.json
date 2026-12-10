@@ -7,7 +7,8 @@
     "start": "node dist/main.js",
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "prisma migrate deploy",
+    "worker": "node dist/messaging/worker.main.js"
   },
   "dependencies": {
     "@lamu/runtime": "0.1.0",
