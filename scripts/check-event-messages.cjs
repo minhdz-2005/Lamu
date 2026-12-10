@@ -19,20 +19,31 @@ formats(ajv);
 const validators = Object.fromEntries(
   Object.entries(files).map(([type, file]) => [
     type,
-    ajv.compile(JSON.parse(fs.readFileSync(`${dir}${file}.v1.schema.json`, "utf8"))),
+    ajv.compile(
+      JSON.parse(fs.readFileSync(`${dir}${file}.v1.schema.json`, "utf8")),
+    ),
   ]),
 );
 function check(envelope, label) {
   const validate = validators[envelope.event_type];
   assert.ok(validate, `${label}: unknown event_type ${envelope.event_type}`);
   assert.ok(validate(envelope), `${label}: ${ajv.errorsText(validate.errors)}`);
-  assert.equal(envelope.aggregate_id, envelope.payload.event_id, `${label}: aggregate_id`);
+  assert.equal(
+    envelope.aggregate_id,
+    envelope.payload.event_id,
+    `${label}: aggregate_id`,
+  );
 }
 for (const [type, file] of Object.entries(files)) {
-  const fixture = JSON.parse(fs.readFileSync(`${dir}fixtures/${file}.v1.json`, "utf8"));
+  const fixture = JSON.parse(
+    fs.readFileSync(`${dir}fixtures/${file}.v1.json`, "utf8"),
+  );
   check(fixture, `fixture ${type}`);
   const broken = { ...fixture, payload: { ...fixture.payload, extra: true } };
-  assert.ok(!validators[type](broken), `fixture ${type}: unknown payload field accepted`);
+  assert.ok(
+    !validators[type](broken),
+    `fixture ${type}: unknown payload field accepted`,
+  );
 }
 let rows = 0;
 const args = process.argv.slice(2);
@@ -42,8 +53,11 @@ if (file) {
   for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
     if (!line.trim()) continue;
     const envelope = JSON.parse(line);
-    if (fromDb) envelope.occurred_at = new Date(envelope.occurred_at).toISOString();
+    if (fromDb)
+      envelope.occurred_at = new Date(envelope.occurred_at).toISOString();
     check(envelope, `outbox row ${++rows}`);
   }
 }
-console.log(`PASS: ${Object.keys(files).length} Event schemas, fixtures, ${rows} outbox rows`);
+console.log(
+  `PASS: ${Object.keys(files).length} Event schemas, fixtures, ${rows} outbox rows`,
+);

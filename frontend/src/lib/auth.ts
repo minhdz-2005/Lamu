@@ -3,6 +3,7 @@ import type { Avatar, MeProfile } from "./types";
 import { keepNewestAvatar } from "./avatar";
 import { applyOrganizationUpdate, mergeOrganizationMemberships, organizationReads, type OrganizationProfileUpdate } from "./organizationProfile";
 import { authMode, isIdentityUuid, sessionKey } from "./authMode";
+import { SessionLockTimeoutError } from "./errors";
 export interface SessionRecord {
   version: 2;
   generation: string;
@@ -71,9 +72,7 @@ export async function withSessionLock<T>(work: () => Promise<T>): Promise<T> {
         error instanceof DOMException &&
         ["AbortError", "TimeoutError"].includes(error.name)
       )
-        throw new Error(
-          "Phiên đang được cập nhật ở tab khác. Hãy chờ rồi thử lại.",
-        );
+        throw new SessionLockTimeoutError();
       throw error;
     }
   }

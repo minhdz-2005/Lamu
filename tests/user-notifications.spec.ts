@@ -37,7 +37,12 @@ describe("GET/POST /api/users/me/notifications", () => {
       },
       "gateway",
     );
-    const app = await createGatewayApp(config, undefined, undefined, notificationUrl);
+    const app = await createGatewayApp(
+      config,
+      undefined,
+      undefined,
+      notificationUrl,
+    );
     await app.init();
     return app;
   }
@@ -60,7 +65,9 @@ describe("GET/POST /api/users/me/notifications", () => {
         }),
       );
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
     upstream = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
   });
 

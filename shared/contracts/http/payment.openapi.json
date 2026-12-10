@@ -1,0 +1,446 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Lamu Payment Service Internal HTTP API",
+    "version": "1.0.0",
+    "description": "Internal-only HTTP API for Lamu Payment Service (`payment_db`). Not exposed through public Gateway routes. Implements DEC-01..DEC-10 (ADR-0009)."
+  },
+  "servers": [
+    {
+      "url": "http://payment-service:8080"
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "getHealthz",
+        "tags": ["Operations"],
+        "responses": {
+          "200": {
+            "description": "Service process is alive",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ProbeResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "getReadyz",
+        "tags": ["Operations"],
+        "responses": {
+          "200": {
+            "description": "Database and RabbitMQ broker are ready",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ProbeResponse" }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/payments/{paymentId}": {
+      "get": {
+        "operationId": "getPaymentById",
+        "tags": ["Internal Payments"],
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestIdHeader" },
+          { "$ref": "#/components/parameters/PaymentIdPath" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Payment state",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaymentDetail" }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/payments/by-reservation/{reservationId}": {
+      "get": {
+        "operationId": "getPaymentByReservationId",
+        "tags": ["Internal Payments"],
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestIdHeader" },
+          { "$ref": "#/components/parameters/ReservationIdPath" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Payment linked to reservation",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaymentSummary" }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/payments/{paymentId}/simulate": {
+      "post": {
+        "operationId": "simulatePayment",
+        "tags": ["Internal Payments"],
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestIdHeader" },
+          { "$ref": "#/components/parameters/PaymentIdPath" },
+          { "$ref": "#/components/parameters/LamuTimestampHeader" },
+          { "$ref": "#/components/parameters/LamuSignatureHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SimulatePaymentRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Payment settled",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SimulatePaymentResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED (missing/expired timestamp or invalid HMAC signature)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT (payment already finalized)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/payments/{paymentId}/refund": {
+      "post": {
+        "operationId": "refundPayment",
+        "tags": ["Internal Payments"],
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestIdHeader" },
+          { "$ref": "#/components/parameters/ActorUserIdHeader" },
+          { "$ref": "#/components/parameters/PaymentIdPath" }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefundPaymentRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Refund recorded (full remaining balance when amount omitted)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RefundResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (missing payment.refund permission on EVENT scope)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT (payment not SUCCEEDED, remaining <= 0, or amount exceeds remaining)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE (Identity authorization check failed)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "RequestIdHeader": {
+        "name": "X-Request-Id",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "ActorUserIdHeader": {
+        "name": "X-User-Id",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" },
+        "description": "Required actor UUID verified against Identity payment.refund permission (DEC-09, DEC-10)."
+      },
+      "LamuTimestampHeader": {
+        "name": "X-Lamu-Timestamp",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^\\d+$" },
+        "description": "Unix epoch seconds within +/-300s replay window (DEC-05)."
+      },
+      "LamuSignatureHeader": {
+        "name": "X-Lamu-Signature",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^sha256=[0-9a-f]{64}$" },
+        "description": "HMAC-SHA256 over '${timestamp}.${paymentId}.${outcome}' (DEC-05)."
+      },
+      "PaymentIdPath": {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "ReservationIdPath": {
+        "name": "reservationId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      }
+    },
+    "schemas": {
+      "ProbeResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "enum": ["OK"] }
+        }
+      },
+      "PaymentStatus": {
+        "type": "string",
+        "enum": ["PENDING", "SUCCEEDED", "FAILED"]
+      },
+      "RefundStatus": {
+        "type": "string",
+        "enum": ["SUCCEEDED", "FAILED"]
+      },
+      "PaymentDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payment_id",
+          "reservation_id",
+          "event_id",
+          "organization_id",
+          "status",
+          "amount",
+          "currency",
+          "provider_reference",
+          "expires_at",
+          "settlement_due_at",
+          "refunded_amount",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "payment_id": { "type": "string", "format": "uuid" },
+          "reservation_id": { "type": "string", "format": "uuid" },
+          "event_id": { "type": "string", "format": "uuid" },
+          "organization_id": { "type": "string", "format": "uuid" },
+          "status": { "$ref": "#/components/schemas/PaymentStatus" },
+          "amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "provider_reference": { "type": "string", "nullable": true },
+          "expires_at": { "type": "string", "format": "date-time" },
+          "settlement_due_at": { "type": "string", "format": "date-time", "nullable": true },
+          "refunded_amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PaymentSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payment_id",
+          "reservation_id",
+          "status",
+          "amount",
+          "currency",
+          "provider_reference",
+          "refunded_amount",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "payment_id": { "type": "string", "format": "uuid" },
+          "reservation_id": { "type": "string", "format": "uuid" },
+          "status": { "$ref": "#/components/schemas/PaymentStatus" },
+          "amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "provider_reference": { "type": "string", "nullable": true },
+          "refunded_amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SimulatePaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["outcome"],
+        "properties": {
+          "outcome": { "type": "string", "enum": ["SUCCESS", "FAILURE"] }
+        }
+      },
+      "SimulatePaymentResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["payment_id", "status", "provider_reference"],
+        "properties": {
+          "payment_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["SUCCEEDED", "FAILED"] },
+          "provider_reference": { "type": "string" }
+        }
+      },
+      "RefundPaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d{2}$",
+            "description": "Optional decimal string; omits to refund full remaining amount (DEC-04)."
+          },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 300 }
+        }
+      },
+      "RefundResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["refund_id", "payment_id", "status", "amount", "currency"],
+        "properties": {
+          "refund_id": { "type": "string", "format": "uuid" },
+          "payment_id": { "type": "string", "format": "uuid" },
+          "status": { "$ref": "#/components/schemas/RefundStatus" },
+          "amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "currency": { "type": "string", "minLength": 3, "maxLength": 3 }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "message", "request_id"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "request_id": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

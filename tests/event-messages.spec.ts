@@ -14,7 +14,11 @@ import {
 const ajv = new Ajv({ strict: true });
 formats(ajv);
 const schema = (file: string) =>
-  ajv.compile(JSON.parse(fs.readFileSync(`shared/contracts/events/${file}.v1.schema.json`, "utf8")));
+  ajv.compile(
+    JSON.parse(
+      fs.readFileSync(`shared/contracts/events/${file}.v1.schema.json`, "utf8"),
+    ),
+  );
 const wire = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 const row = {
@@ -44,15 +48,24 @@ describe("Event message builders", () => {
 
   it("EventCancelled carries the reason", () => {
     const message = wire(
-      eventCancelled({ ...row, status: "CANCELLED", cancelled_reason: "Diễn giả ốm" }, at),
+      eventCancelled(
+        { ...row, status: "CANCELLED", cancelled_reason: "Diễn giả ốm" },
+        at,
+      ),
     );
     expect(schema("event-cancelled")(message)).toBe(true);
     expect(message.payload.cancelled_reason).toBe("Diễn giả ốm");
   });
 
   it("every message type has a routing key and a fresh event_id", () => {
-    expect(Object.keys(ROUTES).sort()).toEqual(["EventCancelled", "EventPublished", "EventUpdated"]);
-    expect(eventPublished(row, at).event_id).not.toBe(eventPublished(row, at).event_id);
+    expect(Object.keys(ROUTES).sort()).toEqual([
+      "EventCancelled",
+      "EventPublished",
+      "EventUpdated",
+    ]);
+    expect(eventPublished(row, at).event_id).not.toBe(
+      eventPublished(row, at).event_id,
+    );
   });
 
   it("topology follows docs/api/messaging.md §1–§3", () => {

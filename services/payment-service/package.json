@@ -1,0 +1,32 @@
+{
+  "name": "@lamu/payment",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "npm run db:generate && tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:deploy": "prisma migrate deploy",
+    "worker": "node dist/messaging/worker.main.js"
+  },
+  "dependencies": {
+    "@lamu/runtime": "0.1.0",
+    "@nestjs/common": "11.2.10",
+    "@nestjs/core": "11.2.10",
+    "@nestjs/platform-express": "11.2.10",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "amqplib": "2.3.1",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.14.3",
+    "pg": "8.16.3",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "prisma": "7.10.1"
+  }
+}

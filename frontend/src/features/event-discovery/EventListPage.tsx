@@ -7,6 +7,7 @@ import { EventCard } from "@/components/EventCard";
 import { Button, Chips, EmptyState, ErrorState, PageSizePicker, Pager, SkeletonList } from "@/components/ui";
 import { request } from "@/lib/apiClient";
 import { describeError } from "@/lib/errors";
+import { localDateOffset } from "@/lib/format";
 import type { Paged, PublicEventListItem } from "@/lib/types";
 
 const CACHE_MS = 10_000;
@@ -130,19 +131,18 @@ export function EventListPage() {
     writeUrl({ q: "", from: "", page: 1 });
   };
 
-  const minFrom = new Date(Date.now() - 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const minFrom = localDateOffset(-365);
   const booting = loading && !result;
   const total = result?.total ?? 0;
   const hasFilter = Boolean(q || from);
 
   // Chip ngày = một click thay vì mở ô date rồi bấm Lọc (02 §2 vẫn giữ nguyên tham số from).
-  const dayOffset = (days: number) => new Date(Date.now() + days * 24 * 3600 * 1000).toISOString().slice(0, 10);
   const setDateFrom = (days: number | null) => {
-    const next = days === null ? "" : dayOffset(days);
+    const next = days === null ? "" : localDateOffset(days);
     setFromDraft(next);
     writeUrl({ from: next, page: 1 });
   };
-  const dateChip = !from ? "all" : from === dayOffset(0) ? "soon" : from === dayOffset(7) ? "week" : "none";
+  const dateChip = !from ? "all" : from === localDateOffset(0) ? "soon" : from === localDateOffset(7) ? "week" : "none";
 
   return (
     <div className="stack events-page">

@@ -1,4 +1,7 @@
-import { OutboxWorker, retryDelay } from "../services/event-service/src/messaging/outbox.worker";
+import {
+  OutboxWorker,
+  retryDelay,
+} from "../services/event-service/src/messaging/outbox.worker";
 import { DeliveryError } from "../services/event-service/src/messaging/confirm.publisher";
 import type {
   Claim,
@@ -34,7 +37,10 @@ const claim = (overrides: Partial<Claim> = {}): Claim => ({
 
 function setup(claims: Claim[], publish: () => Promise<void> = async () => {}) {
   const finish = jest.fn(async () => true);
-  const repository = { claim: jest.fn(async () => claims), finish } as unknown as OutboxRepository;
+  const repository = {
+    claim: jest.fn(async () => claims),
+    finish,
+  } as unknown as OutboxRepository;
   const publisher = {
     ready: true,
     ensure: async () => {},
@@ -65,11 +71,19 @@ describe("Event outbox worker", () => {
   });
 
   it("failure on the last allowed attempt -> PARKED", async () => {
-    const { worker, finish } = setup([claim({ attempt_count: 20 })], async () => {
-      throw new Error("down");
-    });
+    const { worker, finish } = setup(
+      [claim({ attempt_count: 20 })],
+      async () => {
+        throw new Error("down");
+      },
+    );
     await worker.runOnce();
-    expect(finish).toHaveBeenCalledWith(expect.anything(), "PARKED", "PUBLISH_FAILED", 0);
+    expect(finish).toHaveBeenCalledWith(
+      expect.anything(),
+      "PARKED",
+      "PUBLISH_FAILED",
+      0,
+    );
   });
 
   it("an envelope that breaks the schema is PARKED and never published", async () => {
@@ -79,16 +93,27 @@ describe("Event outbox worker", () => {
     const { worker, finish, publisher } = setup([broken]);
     await worker.runOnce();
     expect(publisher.publish).not.toHaveBeenCalled();
-    expect(finish).toHaveBeenCalledWith(expect.anything(), "PARKED", "INVALID_SCHEMA");
+    expect(finish).toHaveBeenCalledWith(
+      expect.anything(),
+      "PARKED",
+      "INVALID_SCHEMA",
+    );
   });
 
   it("aggregate_id must equal payload.event_id", async () => {
     const mismatched = claim({
-      envelope: { ...envelope, aggregate_id: "50000000-0000-4000-8000-000000000002" },
+      envelope: {
+        ...envelope,
+        aggregate_id: "50000000-0000-4000-8000-000000000002",
+      },
     });
     const { worker, finish } = setup([mismatched]);
     await worker.runOnce();
-    expect(finish).toHaveBeenCalledWith(expect.anything(), "PARKED", "INVALID_SCHEMA");
+    expect(finish).toHaveBeenCalledWith(
+      expect.anything(),
+      "PARKED",
+      "INVALID_SCHEMA",
+    );
   });
 
   it("retry delay grows exponentially, capped at five minutes, with jitter", () => {

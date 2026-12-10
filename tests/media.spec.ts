@@ -376,15 +376,18 @@ describe("Gateway media with authoritative metadata and durable cleanup", () => 
         .auth(token, { type: "bearer" })
         .send({ intent_id: b.intent_id })
         .expect(504);
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      const deadline = Date.now() + settings.timeoutMs;
+      let persisted = await db.mediaUploadIntent.findUniqueOrThrow({
+        where: { id: b.intent_id },
+      });
+      while (persisted.state !== "COMMITTED" && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        persisted = await db.mediaUploadIntent.findUniqueOrThrow({
+          where: { id: b.intent_id },
+        });
+      }
       providerDelay = 0;
-      expect(
-        (
-          await db.mediaUploadIntent.findUniqueOrThrow({
-            where: { id: b.intent_id },
-          })
-        ).state,
-      ).toBe("COMMITTED");
+      expect(persisted.state).toBe("COMMITTED");
       await commit(avatar, b.intent_id).expect(200);
     } finally {
       providerDelay = 0;

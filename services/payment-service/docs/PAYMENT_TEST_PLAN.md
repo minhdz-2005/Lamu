@@ -1,0 +1,460 @@
+# Kế hoạch kiểm thử Payment Service
+
+## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
+
+**Checkpoint PAY-05 — 2026-12-10: IMPLEMENTED / SCOPED VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** ReservationCreated hợp lệ tạo đúng một payment PENDING (hoặc FAILED `EVENT_CANCELLED` khi tombstone đã tồn tại) trong một transaction READ COMMITTED: event advisory lock → marker `processed_messages` → so sánh immutable payload → insert; consumer chỉ ACK sau commit. Worker opt-in chỉ subscribe `payment.checkout`. [Evidence PAY-05](PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10). Chưa đóng Stage 2: chưa PAY-06/10/15/17 đầy đủ, settlement, refund, Outbox relay hoặc handler `EventCancelled`; các cancellation race tests chỉ là SQL fixture. Banner PAY-04 ngay dưới là snapshot lịch sử.
+
+PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
+
+Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật: 2026-11-30. Chỉ cập nhật tài liệu, chưa triển khai code. Giữ ID theo Excel/Word. ADR-0009 DEC-01..11 ACCEPTED; DEC-12..21 đã ACCEPTED theo ADR-0010. Approval quyết định đã được ghi nhận; PAY-02 đã được cho phép riêng; chưa mở phạm vi nghiệp vụ.
+
+## Phê duyệt DEC-12 đến DEC-21 — 2026-11-30
+
+Người dùng đã phê duyệt trực tiếp trong chat: “Tôi phê duyệt DEC-12 đến DEC-21 theo khuyến nghị, chọn A cho DEC-15 và các lựa chọn cụ thể đã nêu ở DEC-16/17.” Nguồn quyết định hiện hành: [ADR-0010 — Payment reliability và data decisions](../../../docs/adr/0010-payment-reliability-and-data-decisions.md). Owner quyết định: người dùng/phụ trách Payment; approval evidence là chỉ thị trên, không suy thành review của các service owner chưa thực hiện. DEC-12..DEC-21 là **ACCEPTED**. Các lần mô tả PROPOSED trước đó là lịch sử đề xuất.
+
+Chấp thuận thiết kế trước đây không cấp quyền implementation; chỉ thị sau đó cho phép riêng PAY-02. Schema/migration, canonical API/event artifacts và nghiệp vụ vẫn chưa được yêu cầu triển khai. Business runtime Payment vẫn SPECIFICATION ONLY; tests/migration/concurrency/recovery/E2E chưa chạy vẫn NOT RUN. Test cases 33..48, file/harness chưa có và STRETCH vẫn giữ nhãn kế hoạch/PROPOSED khi phù hợp. Gates cần bằng chứng thực thi vẫn bắt buộc.
+
+## 1. Evidence và data
+
+Excel Tests A2:F33 dùng TC-PAY-01..32; Word §7 dùng TC-01..32. Giữ aliases; tests 33..48 PROPOSED, không sửa input. Tất cả 48 runtime cases: NOT RUN, chưa có acceptance evidence.
+
+Baseline phiên phân tích 2026-11-30: contracts:check PASS và focused payment-runtime-contracts.spec.ts PASS1suite/4tests; helpers/static artifacts only; không coverage/runtime. Focused Jest là kết quả lịch sử, không rerun đợt docs. Parent chạy lại npm run contracts:check trong đợt cập nhật docs: PASS.
+
+Data D: UUID hợp lệ độc lập cho orgA/orgB,eventE/eventF,reservationR,paymentP,OWNER/ADMIN/ATTENDEE; payment 100.00 VND, partial 30.00, remaining 70.00; clock T0, expiry T0+120s, delay 5s. PostgreSQL/RabbitMQ test biệt lập, không production/demo. Hai-session barriers; deterministic clock thay sleep mơ hồ.
+
+Levels: U unit/fakes; C contract; D real PostgreSQL; M real RabbitMQ; H Payment HTTP; E real services E2E. Mock adapter không thay DB/broker/Identity thật. Process-kill phải dùng process thật. Evidence cần command,exit code,commit/schema/package/broker versions,sanitized logs,message IDs,row counts và assertions; không secret/signature/token.
+
+## 2. Catalog nguồn
+
+Mỗi row kế thừa data D, status NOT RUN,evidence chưa có. BR/AC ở Traceability. Assert state/rows/event identity và absence of forbidden effects.
+
+| Excel / Word ID   | Level | Preconditions                                                             | Steps                                                                                                                           | Expected                                                                                   | PAY   |
+| ----------------- | ----- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----- |
+| TC-PAY-01 / TC-01 | D/M   | Empty DB; paid payload                                                    | Deliver ReservationCreated                                                                                                      | Một payment PENDING                                                                        | 05    |
+| TC-PAY-02 / TC-02 | D/M   | Message đã commit                                                         | Redeliver same ID                                                                                                               | Không tạo payment mới                                                                      | 05,17 |
+| TC-PAY-03 / TC-03 | D/M   | Hai message IDs cùng reservation; thêm variant amount/org/event khác nhau | Deliver concurrently; payload lệch phải giữ dữ liệu gốc, không overwrite; quarantine/manual review qua DLQ theo DEC-13 ACCEPTED | Chỉ một payment                                                                            | 05    |
+| TC-PAY-04 / TC-04 | D     | PENDING due còn hạn                                                       | Advance clock/run worker                                                                                                        | SUCCEEDED; PaymentSucceeded                                                                | 07,08 |
+| TC-PAY-05 / TC-05 | H/D   | PENDING; valid HMAC                                                       | POST simulate FAILURE                                                                                                           | FAILED; PaymentFailed                                                                      | 09,11 |
+| TC-PAY-06 / TC-06 | H/D   | Terminal payment                                                          | POST simulate again                                                                                                             | Lần sau 409                                                                                | 11    |
+| TC-PAY-07 / TC-07 | H/D   | PENDING; bad signature                                                    | POST tampered HMAC                                                                                                              | 401, không mutation                                                                        | 11    |
+| TC-PAY-08 / TC-08 | D     | Hai contenders; barrier                                                   | Run worker and API                                                                                                              | Một kết quả cuối                                                                           | 06,11 |
+| TC-PAY-09 / TC-09 | D     | Decision clock > expiry                                                   | Settle SUCCESS                                                                                                                  | Refund 100%, không PaymentSucceeded                                                        | 14    |
+| TC-PAY-10 / TC-10 | D/M   | SUCCEEDED100 eventE                                                       | Consume EventCancelled                                                                                                          | Tổng refund 100%                                                                           | 15    |
+| TC-PAY-11 / TC-11 | D/M   | PENDING eventE                                                            | Consume EventCancelled                                                                                                          | FAILED; không PaymentFailed                                                                | 15    |
+| TC-PAY-12 / TC-12 | D/M   | Cancel đã commit                                                          | Replay cancel                                                                                                                   | Không refund trùng                                                                         | 15,17 |
+| TC-PAY-13 / TC-13 | D     | SUCCEEDED100                                                              | Refund30.00                                                                                                                     | Số tiền chính xác                                                                          | 13    |
+| TC-PAY-14 / TC-14 | H/D   | Remaining70/request71                                                     | Refund71.00                                                                                                                     | 409                                                                                        | 13,16 |
+| TC-PAY-15 / TC-15 | H/D   | PENDING/FAILED                                                            | POST refund                                                                                                                     | 409                                                                                        | 16    |
+| TC-PAY-16 / TC-16 | D     | Requests70+70/payment100                                                  | Run two DB sessions                                                                                                             | Không vượt tiền thu                                                                        | 13    |
+| TC-PAY-17 / TC-17 | H/D   | ADMINorgB/eventA                                                          | Refund actorB                                                                                                                   | 403 FORBIDDEN, không mutation                                                              | 16    |
+| TC-PAY-18 / TC-18 | H/D   | Identity down/timeout                                                     | Refund during fault                                                                                                             | 502 UPSTREAM_UNAVAILABLE, không mutation                                                   | 16    |
+| TC-PAY-19 / TC-19 | D/M   | Broker down/domain commit                                                 | Settle with broker down                                                                                                         | Outbox còn dữ liệu                                                                         | 10    |
+| TC-PAY-20 / TC-20 | D/M   | Unpublished outbox                                                        | Restore broker/run relay                                                                                                        | Publish lại cùng event_id                                                                  | 10    |
+| TC-PAY-21 / TC-21 | D/M   | Persistent handler failure                                                | Deliver until retry exhaustion                                                                                                  | DLQ                                                                                        | 17    |
+| TC-PAY-22 / TC-22 | D/M   | Processed message ID                                                      | Manual DLQ replay same ID                                                                                                       | Không nhân đôi                                                                             | 17    |
+| TC-PAY-23 / TC-23 | D/M   | Durable PENDING/due                                                       | Kill/restart before and after due                                                                                               | Phục hồi an toàn                                                                           | 07    |
+| TC-PAY-24 / TC-24 | E     | Real paid reservation                                                     | Checkout Gateway                                                                                                                | Registration confirm và xuất vé                                                            | 20    |
+| TC-PAY-25 / TC-25 | E     | Real paid reservation                                                     | Force approved failure                                                                                                          | Registration giải phóng chỗ                                                                | 20    |
+| TC-PAY-26 / TC-26 | E     | Free amount 0.00                                                          | Create free booking                                                                                                             | Không tạo payment                                                                          | 20    |
+| TC-PAY-27 / TC-27 | E     | Cancel/settle barrier                                                     | Exercise both winning orders                                                                                                    | Không over-refund; Registration chặn confirm sai                                           | 15,20 |
+| TC-PAY-28 / TC-28 | E     | Public Gateway                                                            | Request internal Payment path                                                                                                   | Không truy cập được                                                                        | 18,20 |
+| TC-PAY-29 / TC-29 | H/D   | UUID hợp lệ chưa có record                                                | GET both lookups                                                                                                                | 404                                                                                        | 12    |
+| TC-PAY-30 / TC-30 | E     | Early release/emitted success                                             | Release early after success                                                                                                     | Không xuất vé sai; ops refund                                                              | 16,20 |
+| TC-PAY-31 / TC-31 | D/M   | Cancel before create                                                      | Deliver cancel then reservation                                                                                                 | Theo quyết định được duyệt; không thu tiền sai                                             | 01,15 |
+| TC-PAY-32 / TC-32 | D     | Decision clock == expiry                                                  | Settle at boundary                                                                                                              | Theo quy tắc biên đã thống nhất; strict >; equality không late; Registration recheck riêng | 01,14 |
+
+## 3. Bổ sung PROPOSED
+
+Mỗi record kế thừa data D, status NOT RUN,evidence chưa có. Case phụ thuộc DEC-12..21 phải theo ADR-0010 ACCEPTED; vẫn cần runtime verification.
+
+| ID        | Level       | Preconditions/data                                                                                           | Steps → Expected                                                                          | PAY         |
+| --------- | ----------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ----------- |
+| TC-PAY-33 | U/D         | 0.01,max9999999999.99,overflow,negative,exponent,scale                                                       | Parse/format/persist → exact hoặc reject trước DB; không dùng floating-point              | 03,06,13    |
+| TC-PAY-34 | U/H         | HMAC known vectors,±300s,duplicate/malformed headers                                                         | Tamper secret/id/outcome/time →401/no mutation; exact boundary đúng DEC05                 | 11          |
+| TC-PAY-35 | D           | Hai sessions; chưa payment/tombstone                                                                         | Create/cancel barrier → không lọt PENDING; lock statement/snapshot sau wait               | 05,15       |
+| TC-PAY-36 | D           | TX bắt đầu trước expiry, chờ lock qua hạn                                                                    | Clock sau lock → late branch; không transaction now                                       | 14          |
+| TC-PAY-37 | D/M/E       | Settle trước expiry, broker down                                                                             | Expire reservation,restore broker → no wrong ticket; ops compensation; no auto queue      | 10,16,20    |
+| TC-PAY-38 | D/M/process | Consumer commit                                                                                              | Kill trước ACK,restart → dedupe/no duplicate effect                                       | 17,19       |
+| TC-PAY-39 | D/M/process | Broker confirm                                                                                               | Kill trước published mark → same ID republish/consumer dedupe                             | 10,19       |
+| TC-PAY-40 | H/D         | Partial refund commit,response lost                                                                          | Ambiguous response → không claim intent idempotency; reconcile trước retry                | 13,16       |
+| TC-PAY-41 | C/D/M       | Unknown field/version,bad UUID/time,mismatched IDs/routing; duplicate reservation với immutable payload khác | Deliver → no mutation; schema+semantic reject; correct retry/DLQ                          | 04,17       |
+| TC-PAY-42 | M/D         | Mandatory return,nack,timeout,channel close,backpressure                                                     | Relay → không mark published sai; stable ID; RefundCompleted mandatory false              | 10          |
+| TC-PAY-43 | D/M         | Valid cancelled_reason300 ký tự                                                                              | Cancel → no VARCHAR overflow; full reason ở tombstone                                     | 15          |
+| TC-PAY-44 | D/H         | Partial30/payment100                                                                                         | Omit amount →70; race auto/manual sum<=100; exhausted409                                  | 13,15,16    |
+| TC-PAY-45 | D/toolchain | Empty DB/upgrade fixture; Payment test/source                                                                | Migrate/check constraints/indexes/listTests/coverage → actual inclusion; không reset demo | 02,03,19    |
+| TC-PAY-46 | M/D/process | Inflight work/pending publish                                                                                | SIGTERM/restart/rollout → bounded shutdown/recovery/no relay overlap ngoài policy         | 10,18       |
+| TC-PAY-47 | D/M         | Old occurred_at,delayed delivery                                                                             | Consume → due persist once theo approved clock; duplicate không reset                     | 05,07       |
+| TC-PAY-48 | D           | Fail giữa domain/marker/outbox writes                                                                        | Inject failure → rollback all; redelivery safely succeeds                                 | 05,10,13,17 |
+
+## 4. Snapshot suites, commands và gates trước PAY-02 (lịch sử)
+
+Root Jest chỉ discovery root `tests/**/*.spec.ts` và `tests/**/*.spec.cjs`. Service-local tests không tự chạy. collectCoverageFrom, tsconfig.tests include, workspace/build và formatting chưa cover Payment. Foundation phải wire, listTests/report có Payment source. Không hạ 80% branches/functions/lines/statements hoặc xóa/skip tests.
+
+Proposed root files: tests/payment-domain.spec.ts, payment-http.spec.ts, payment-database.spec.ts, payment-messaging.spec.ts, payment-recovery.spec.ts, payment-saga.spec.ts. Chưa tạo.
+
+| Existing command                                                                                                                             | Side effects/use                          | Status                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------- |
+| npm run contracts:check                                                                                                                      | Read-only artifacts                       | Fresh docs-update PASS; không runtime |
+| node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --no-cache --runTestsByPath tests/payment-runtime-contracts.spec.ts | 4 helper/static tests                     | Historical PASS; no coverage          |
+| npm run typecheck                                                                                                                            | Build ghi dist                            | NOT RUN đợt docs                      |
+| npm test                                                                                                                                     | Full tests tạo/ghi DB                     | NOT RUN; isolated env required        |
+| npm run test:coverage                                                                                                                        | Tests và coverage artifacts               | NOT RUN; Payment chưa source set      |
+| npm run format:check                                                                                                                         | Prettier check; chưa cover Payment source | NOT RUN đợt docs                      |
+| npm run test:m1 / test:m3 / test:compose / test:security                                                                                     | Docker/DB/migration/seed/reports          | Không phải read-only                  |
+| npm --prefix frontend run typecheck; npm --prefix frontend test; npm --prefix frontend run build                                             | Frontend conventions; build ghi.next      | NOT RUN; không thay Payment E2E       |
+
+Chưa có test:payment/test:payment:integration/test:payment:e2e; wrapper mới đều PROPOSED. Không install Testcontainers chỉ vì backlog nêu ví dụ.
+
+Mỗi slice RED→GREEN→refactor. Contract gate: positive/negative/semantic. DB gate: uniqueness/check/localFK/rollback/upgrade/two-connection locks. Broker gate: durable bindings,confirm/return,retry/DLQ/replay/crash. Security gate: actor/HMAC/Identity EVENT/fail closed/sanitized errors. E2E: actual producer/consumer và inventory/ticket/payment invariants. Release: coverage/review/runbook/evidence tái lập.
+
+Known limitations: expiry guard không chặn mọi delayed success delivery; không exactly-once/FIFO từ BIGSERIAL/prefetch=1; partial refund không HTTP intent-idempotent; chỉ retry known-aborted TX, không ambiguous commit. PAY-14 trước success acceptance; PAY-22 vẫn STRETCH.
+
+## Variants nghiệm thu authorization và lookup
+
+- TC-PAY-17 / TC-17 giữ case nguồn ADMIN khác org trả 403, không mutation; bổ sung real Identity variants OWNER/ADMIN đúng org allow200, ATTENDEE cùng org/locked actor deny403 theo policy. Không dùng role matrix local để thay Identity.
+- TC-PAY-18 / TC-18 bổ sung actor-header boundary: thiếu, malformed hoặc duplicate X-User-Id trả401, không mutation; Identity timeout/down trả502. Không coi header giả là identity đã xác thực ngoài trusted internal boundary.
+- TC-PAY-29 / TC-29 dùng UUID hợp lệ nhưng không có record để assert404. UUID sai cú pháp là case riêng400, không gọi chung missing UUID.
+- Discovery hiện hành phải khớp chính xác `tests/**/*.spec.ts` và `tests/**/*.spec.cjs`; test dưới service chưa tự được discover. Tất cả variants trên NOT RUN.
+
+## Assertions bổ sung theo approval DEC-16/17/21
+
+- TC-PAY-45: schema có idempotency_key UNIQUE bằng reservation_id; provider_reference của refunds nullable; correlation_id TEXT; origin_message_id UUID NOT NULL; invalid equality/duplicate key bị reject theo implementation được kiểm chứng. Request reason omitted vẫn hợp lệ, server default theo ops/system; updated_at đổi theo mutation.
+- TC-PAY-23/38/39/47: restart và republish giữ origin_message_id, FULL envelope JSONB, event identity/payload/occurred_at; kiểm numeric AMQP timestamp và custom causation header. Không thêm JSON fields trái schema.
+- TC-PAY-36: DB clock_timestamp() sau lock là quyết định duy nhất cho expiry, không dùng application clock làm alternative đã chọn.
+- TC-PAY-21: đúng 4 attempts tổng cộng rồi NACK requeue=false; retry delay nằm ngoài transaction. TC-PAY-40 giữ current contract không operation key, đối soát trước retry partial refund ambiguous outcome.
+- TC-PAY-43: failure_reason EVENT_CANCELLED, giữ full reason300 ở tombstone; volume test là gate chưa đo/chưa đặt threshold số và batching chưa được triển khai.
+  Tất cả assertions trên: NOT RUN.
+
+## Lịch sử phê duyệt
+
+- 2026-11-30: Người dùng phê duyệt DEC-12..DEC-21 theo khuyến nghị, chọn A cho DEC-15 và chi tiết DEC-16/17; đồng bộ ADR-0010 và ACCEPTED. Không code/migration/contract change hoặc runtime verification.
+
+## Evidence PAY-02 — 2026-11-30
+
+Snapshot trước yêu cầu chuẩn bị hạ tầng test biệt lập. Kết quả mới được ghi ở phần tái kiểm tra bên dưới; các lỗi/NOT RUN trong bảng này không mô tả trạng thái hiện hành.
+
+Chỉ foundation; 32 business source cases và proposed reliability cases không tự chuyển PASS từ kết quả này.
+
+| Check                             | Evidence                                                                          | Giới hạn                                                                                                                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TDD RED                           | config/bootstrap/readiness imports chưa tồn tại; focused suites FAIL trước source | Sau đó thêm regression RED cho lỗi cleanup broker/DB, sửa GREEN                                                                                                                    |
+| npm run test:payment              | PASS 4 suites / 46 tests                                                          | Config, real Nest HTTP, fake dependency success/error, real stalled TCP transports, compiled production child startup/invalid config/stop                                          |
+| Payment coverage                  | Statements98.31%, branches 96.22%, functions 96.29%, lines 98.09%; tất cả >=80%   | Entry main.ts excluded theo convention root; entrypoint được child-process smoke test riêng                                                                                        |
+| npm run typecheck                 | PASS sau workspace wiring                                                         | Root build/runtime/Identity/Gateway/Payment và test types                                                                                                                          |
+| npm run contracts:check           | PASS                                                                              | Artifacts không đổi                                                                                                                                                                |
+| npm run format:check              | PASS                                                                              | Payment source đã trong glob                                                                                                                                                       |
+| Full npm test                     | FAIL:22 suites failed, 13 passed,2 skipped;125 failed,79 passed,25 skipped        | Chạy với explicit synthetic test URL127.0.0.1:1 vì không có test DB; các integration failures báo DB unreachable/ECONNREFUSED. Không production DB, không hạ gates/skip thêm tests |
+| Real PostgreSQL+RabbitMQ ready200 | NOT RUN / BLOCKED                                                                 | Docker daemon không truy cập được; không thay mock thành evidence thật                                                                                                             |
+
+Command test:payment build runtime và Payment bằng tsc rồi chạy bốn file tests/payment-config.spec.ts, payment-bootstrap.spec.ts, payment-readiness.spec.ts, payment-startup.spec.cjs kèm coverage Payment; command đã hiện hữu, không còn PROPOSED. Root Jest thêm source-specific threshold80 cho Payment và giữ global80. Không đổi discovery để bỏ baseline tests.
+
+Regression bổ sung: 4 suites / 12 tests PASS qua root npm test scoped (p1-infra, p4-env, p0-contract, payment-runtime-contracts), kiểm shared HTTP/config/contracts của Identity/Gateway; không thay bằng full DB regression.
+
+## Tái kiểm tra PAY-02 trên hạ tầng biệt lập — 2026-11-30
+
+Phạm vi nghiệm thu là HTTP foundation PAY-02. Không suy kết quả này thành PASS cho PAY-03, các business cases TC-PAY-01..44, schema/upgrade/lock assertions của TC-PAY-45, worker shutdown của TC-PAY-46 hoặc toàn Stage 1.
+
+| Gate                                         | Kết quả hiện hành                                                        | Evidence và giới hạn                                                                                                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| npm run contracts:check                      | PASS                                                                     | OpenAPI, Gateway projection và 5 Payment event schemas/fixtures; artifacts không đổi                                                                                               |
+| npm run typecheck                            | PASS                                                                     | Build runtime, Identity, Gateway, Payment và test types                                                                                                                            |
+| npm run format:check                         | PASS                                                                     | Gồm Payment source và scripts/test-payment-infra.cjs                                                                                                                               |
+| npm run test:payment                         | PASS: 4 suites / 46 tests                                                | Config, Nest HTTP, readiness failure/timeout/cleanup, compiled startup                                                                                                             |
+| Payment coverage                             | PASS: statements 98.31%, branches 96.22%, functions 96.29%, lines 98.09% | Bốn metric đều >=80%; main.ts có process smoke riêng theo convention hiện hữu                                                                                                      |
+| npm run test:payment:integration             | PASS trên harness đã sửa fixtures                                        | PostgreSQL 16.16 và RabbitMQ 4.4 thật; chi tiết bên dưới                                                                                                                           |
+| npm run test:m1                              | PASS: 36 suites / 226 tests, 0 fail                                      | 1 suite và 3 optional provider tests skip theo baseline; 37 suites / 229 tests tổng; 206.727s; cleanup DB/Mailpit PASS                                                             |
+| Frontend typecheck / test / production build | PASS / 45 tests PASS / PASS                                              | Build 11/11 trang tĩnh; không thay business UI                                                                                                                                     |
+| Independent code/security review             | PASS, không có blocking finding ở harness                                | Review isolation, cleanup, secrets và assertions; không thay execution evidence                                                                                                    |
+| npm audit --audit-level=high --omit=dev      | FAIL: 4 HIGH                                                             | effect 3.20.0 ReDoS Schema.TemplateLiteral (GHSA-7589-6fvf-x4pw), chuỗi @prisma/config → prisma → @prisma/client 7.10.1; inherited baseline, audit chưa tìm fix cho chuỗi hiện tại |
+
+Harness có command chạy lại từ root: npm run test:payment:integration. Command build runtime/Payment bằng tsc trước khi gọi scripts/test-payment-infra.cjs. Docker Desktop/Linux engine cần sẵn sàng.
+
+- Mỗi lần chạy tạo network/container tên riêng tiền tố lamu-pay02-test; PostgreSQL tmpfs, RabbitMQ dùng image pin 4.4.0 theo repository; credentials ngẫu nhiên chỉ trong bộ nhớ, không đọc .env. Cổng chỉ bind 127.0.0.1; port được chọn trước rồi bind cố định để kiểm restart trên cùng Payment app.
+- Healthy: GET /readyz 200 và /healthz 200 với driver PostgreSQL SELECT 1 và AMQP thật.
+- Dừng PostgreSQL: /readyz 503, /healthz 200; khởi động lại cùng dependency: /readyz phục hồi 200. Lặp tương tự với RabbitMQ.
+- Sai password DB hoặc broker: /readyz 503 có canonical SERVICE_UNAVAILABLE, message tổng quát và UUID request ID; /healthz vẫn 200; response không chứa credentials.
+- DB Payment có 0 bảng public trước/sau probes; không tạo schema/migration hoặc topology nghiệp vụ. Finally đã đóng apps và xóa toàn bộ owned containers/volumes/network.
+
+Lịch sử chạy hạ tầng: lần test:m1 đầu báo Test database startup failed và đã cleanup; probe chẩn đoán disposable tiếp theo xác nhận pg_isready và SELECT 1 thật. Harness readiness ban đầu lộ hai lỗi fixture: request ID không phải UUID nên shared HTTP tạo ID mới, và Docker đổi dynamic host port qua stop/start. Đã sửa fixture thành UUID hợp lệ và bind port cố định; lần chạy cuối PASS toàn bộ assertions trên. Không thay source Payment hoặc hạ assertion để vượt gate.
+
+Snapshot security PAY-02 trước Prisma ownership (2026-11-30, không phải risk assessment hiện hành PAY-03): lock entries ở HEAD và working copy cùng effect 3.20.0, @prisma/config, prisma và @prisma/client 7.10.1; PAY-02 không đưa advisory vào mới. Payment/shared runtime không import Prisma/effect, không thấy TemplateLiteral usage trong app hoặc @prisma/config đã cài; chưa chứng minh exploitability qua Payment. [Advisory upstream](https://github.com/Effect-TS/effect/security/advisories/GHSA-7589-6fvf-x4pw) đã có patch effect 3.22.1; npm audit vẫn báo không có fix tự động cho dependency chain đang pin. Đây là inherited risk, không phải kết luận vulnerability-free. Không upgrade hoặc suppress advisory trong PAY-02. Audit không có trong bảng gates bắt buộc của CONSTRAINTS, nhưng được báo riêng để không che kết quả FAIL.
+
+Snapshot frontend coverage trước timeout fix: npm --prefix frontend run test:coverage PASS 45 tests; statements/lines 89.26%, branches 86.46%, functions 87.70%, tất cả >=80%. Metrics hiện hành sau fix ở phần nghiệm thu cuối bên dưới.
+
+### Prerequisite cho full root browser regression
+
+Chạy từ repository root với Docker Desktop/Linux engine đang hoạt động:
+
+```powershell
+$env:NEXT_PUBLIC_AUTH_MODE = "real"
+npm --prefix frontend run build
+npm run test:m1
+```
+
+NEXT_PUBLIC_AUTH_MODE phải có ở bước build vì Next thay public environment vào client bundle. Chỉ đặt giá trị real trong environment của Next server lúc start không đổi bundle client đã build ở chế độ mock. Runner test:m1 tự tạo Identity PostgreSQL/Mailpit disposable, deploy 10 migrations Identity hiện hữu, kiểm schema diff, seed hai lần, rồi chạy full root Jest và coverage; finally cleanup tài nguyên riêng. Không dùng runner này để migrate Payment.
+
+Lịch sử regression bổ sung: lần chạy trước có frontend-auth-browser suite FAIL sau 592.858s; parent dừng owned Jest khi toàn bộ run còn tiếp tục, nên không có overall test summary cho lần đó. Runner đã cleanup DB/Mailpit. Một browser case chẩn đoán FAIL sau 30s ở login navigation. Nguyên nhân đã xác nhận trong compiled client: authMode đọc process.env qua browser polyfill env={} nên rơi về mock khi build thiếu NEXT_PUBLIC_AUTH_MODE, dù Next server runtime đặt real. Đã rebuild với NEXT_PUBLIC_AUTH_MODE=real, PASS 11/11 trang; compiled fallback client không còn unresolved environment. Không đổi source/test để khắc phục environment. Lần full test:m1 mới đang chạy, chưa kết luận PASS hoặc Done.
+
+Real dependency harness đã chạy lại lần nữa sau các thay đổi tài liệu/command: toàn bộ healthy, outage/recovery, credential-negative, empty DB và cleanup tiếp tục PASS.
+
+### Lịch sử: regression sau build frontend real — kết quả chưa đạt
+
+Lần full npm run test:m1 sau explicit NEXT_PUBLIC_AUTH_MODE=real hoàn tất trong 237.478s: 35 suites PASS, 1 failed, 1 skipped (36/37 suites được chạy); 225 tests PASS, 1 failed, 3 skipped trên 229 tests. Global coverage statements 90.64%, branches 86.79%, functions 90.36%, lines 91.62%, tất cả >=80%; Payment metrics không đổi. Runner đã cleanup toàn bộ test containers trong finally.
+
+Sole failure là frontend-auth-browser F02 tại line920: expected copy cho bounded session-lock timeout không render. Diagnostic ME password case trước đó nay PASS 11.128s, xác nhận build-mode environment đã được khắc phục. Root cause mới: frontend withSessionLock throw plain Error khi timeout, formatIdentityError sanitize plain Error thành generic message nên mất expected timeout copy. Đang thực hiện sửa tối thiểu theo TDD cho trusted typed timeout và phải chạy lại full regression; chưa chuyển PAY-02 sang VERIFIED/Done. Không triển khai nghiệp vụ Payment/PAY-03.
+
+### Lịch sử: TDD fix browser session-lock timeout — chờ full regression
+
+Đã sửa tối thiểu bốn file frontend/src/lib/auth.ts, frontend/src/lib/errors.ts, frontend/tests/auth.test.ts và frontend/tests/client.test.ts. Trusted SessionLockTimeoutError mang loại lỗi riêng; formatter chỉ dùng instanceof để trả copy hằng đã định, không hiển thị Error.message tùy ý. Arbitrary errors và lỗi giả name vẫn nhận generic message. Fixture browser F02 hiện hữu không thay đổi.
+
+TDD RED đã quan sát unit nhận generic copy thay vì timeout copy; focused GREEN 2/2. Sau fix, frontend typecheck PASS, unit45/45 PASS; coverage mới statements/lines 89.34%, branches 86.62%, functions 87.89%; explicit real frontend build PASS 11/11 trang. Independent code review PASS, không có blocking finding.
+
+Lần full root npm run test:m1 mới đang chạy trên PostgreSQL/Mailpit disposable sau fix; 10 migrations Identity hiện hữu đã PASS. Chưa có overall result nên chưa chuyển PAY-02 sang VERIFIED. Parent cũng đang chạy lại contracts/typecheck/format. Không triển khai PAY-03 hoặc nghiệp vụ Payment.
+
+### Kết quả nghiệm thu cuối PAY-02 foundation — 2026-11-30
+
+**VERIFIED PAY-02 foundation; mandatory CONSTRAINTS gates PASS.** Lần npm run test:m1 cuối exit 0 trong 206.727s: 36 suites PASS, 1 existing provider suite skipped trên 37 suites; 226 tests PASS, 3 existing optional provider tests skipped trên 229 tests; 0 failure. Không thêm skip hoặc sửa browser fixture F02; F02 nay PASS sau trusted typed timeout fix.
+
+| Coverage hiện hành | Statements | Branches | Functions | Lines  |
+| ------------------ | ---------- | -------- | --------- | ------ |
+| Root toàn bộ       | 90.69%     | 86.94%   | 90.36%    | 91.67% |
+| Payment            | 98.31%     | 96.22%   | 96.29%    | 98.09% |
+| Frontend           | 89.34%     | 86.62%   | 87.89%    | 89.34% |
+
+Tất cả metric trên >=80%. Test runner đã deploy 10 migrations Identity hiện hữu trên DB disposable, schema diff PASS, seed hai lần PASS và finally xóa owned DB/Mailpit. Không có migration Payment. Lần real PostgreSQL/RabbitMQ harness cuối PASS healthy/outage/recovery/sai credentials/empty DB/cleanup.
+
+Sau frontend fix, contracts:check, typecheck (4 workspace builds và test types) và format:check chạy lại đều PASS. Frontend typecheck, 45 unit tests, coverage và explicit NEXT_PUBLIC_AUTH_MODE=real production build 11/11 trang đều PASS. Independent code review không có blocking finding; docs Prettier và diff check PASS.
+
+Audit bổ sung vẫn FAIL 4 HIGH kế thừa baseline effect/Prisma như security review ở trên; không nâng dependency hoặc suppress finding trong PAY-02, không kết luận toàn repository sạch lỗ hổng. Đây là risk được báo riêng ngoài danh sách mandatory CONSTRAINTS gates. PAY-02 được VERIFIED ở phạm vi foundation đã cho phép; PAY-03 và phần còn lại của Stage 1 chưa triển khai/nghiệm thu. Chưa commit hoặc push.
+
+## Evidence PAY-03 — 2026-12-01
+
+Snapshot nghiệm thu PAY-03 trước pre-commit security patch: **schema/migrations IMPLEMENTED / VERIFIED; Stage 1 technical foundation gates PASS**. Snapshot trước commit/push sau cross-spawn patch: actual hook phải PASS trước remote update; kết quả vận hành cuối báo trong chat, xem phần security cuối tài liệu. Người dùng cho phép schema/migrations theo TDD trên PostgreSQL biệt lập; chưa PAY-04, nghiệp vụ, commit/push. Historical PAY-02 PASS không thay gates của slice này.
+
+| Check                      | Evidence hiện có                                                                                                                                     | Trạng thái / giới hạn                                                                                                                     |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| TDD RED                    | DB tests fail khi module/migration chưa tồn tại                                                                                                      | Đã quan sát trước implementation                                                                                                          |
+| Owned schema/DDL           | Năm Prisma 7.10.1 models, core + hardening migrations, config/generated client/factory                                                               | Schema/migrations IMPLEMENTED / VERIFIED; mandatory gates PASS                                                                            |
+| Prior DB run               | 13/15 DB tests PASS, hai failures còn lại do schema-diff predicate normalization                                                                     | Lịch sử: canonical raw casts đã sửa, latest focused 62 PASS; không bỏ diff gate                                                           |
+| Test corrections           | Unique indexes đọc pg_index; origin immutable UPDATE kỳ vọng 23514, NOT NULL catalog check riêng giữ nguyên                                          | Không coi metadata test sai hoặc trigger-before-NOT-NULL thành lỗi production                                                             |
+| npm run test:payment:db    | PASS sau cleanup fix: 6 suites / 62 tests, 50.35s; Payment coverage statements 98.37%, branches 96.22%, functions 96.42%, lines 98.16%; factory 100% | Real PostgreSQL schema/migration/transaction scope, không thay full-root regression                                                       |
+| Root/full quality gates    | PASS cuối: 38 suites / 242 tests, 0 fail; 314.632s                                                                                                   | Existing provider skips 1 suite / 3 tests trên 39 suites / 245 tests; global coverage mọi metric >=80%; owned infrastructure cleanup PASS |
+| Initial independent review | Chưa có blocking finding ở lượt đầu                                                                                                                  | Helper re-review PASS; final full root PASS                                                                                               |
+
+Harness dùng PostgreSQL 16 tmpfs, credentials synthetic memory-only, localhost/test-db-name guards; không đọc .env, không migrate demo/service database và finally cleanup exact owned container/sub-databases. PAY-03 DB suite không cần RabbitMQ; real DB/broker readiness riêng vẫn là gate PAY-02 khi source liên quan thay đổi.
+
+TC-PAY-33 chỉ persisted bounds/exact decimal/overflow/NaN/status/VND constraints; không chứng minh request scale/exponent parser vì raw NUMERIC có thể round. TC-PAY-45 gồm deploy empty, populated fixture upgrade/redeploy/no drift, index predicates, required durable fields. Upgrade fixture chính là migration core đầu tiên có đủ final columns/origin; áp baseline SQL + migrate resolve --applied, rồi CLI deploy hardening; không legacy backfill. Invalid existing financial row làm CHECK installation fail/rollback, không sửa fixture âm thầm.
+
+TC-PAY-48 slice này kiểm real SQL failure rollback trên cả năm owned tables và generated Prisma transaction. Unique reservation race được test ở DB index boundary, chưa thay domain idempotency/payload mismatch/consumer ACK protocol. Cross-row refund SUM, terminal transitions, use cases/payment repository và consumers chưa triển khai/nghiệm thu.
+
+Nguồn toolchain: [Prisma v7 partial indexes](https://www.prisma.io/docs/orm/v7/prisma-schema/data-model/indexes#configuring-partial-indexes-with-where). partialIndexes preview và due predicate raw normalized ((status)::text = 'PENDING'::text) giữ schema khớp PostgreSQL, không relax actual diff hoặc threshold.
+
+### Lịch sử verification PAY-03 và cleanup fix — 2026-12-01
+
+Sau canonical predicate fix, focused DB+foundation run PASS 6 suites/62 tests trong39.472s. 62 gồm thêm một case so với run61 trước: custom CHECK negatives và real CLI upgrade failure xác minh second ALTER failure rollback CHECK đã cài ở statement trước, giữ nguyên dữ liệu. Payment coverage statements 98.37%, branches 96.22%, functions 96.42%, lines 98.16%; factory 100% mọi metric.
+
+Lần full root PAY-03 đầu FAIL: 37 suites PASS, 1 failed, 1 skipped trên 39 suites;241 tests PASS, 1 failed, 3 skipped trên 245 tests;270.25s. Global coverage statements 90.66%, branches 86.79%, functions 90.38%, lines 91.64%, đều>=80%. Schema functional assertions đã PASS; sole failure trong payment-migrations.spec.ts cleanup báo 57P01 admin termination. Pool.end() trả trước backend disconnect thực tế, DROP DATABASE WITH(FORCE) giết idle connection đang đóng và phát unhandled error.
+
+Đã sửa helper chờ pg_stat_activity cho đúng owned database về0 bằng bounded5s rồi DROP DATABASE thường, không FORCE; created flag chỉ cho cleanup database thực sự tạo thành công. Không ignore errors hoặc đổi DDL để vượt test. Fixture Outbox dùng producer Payment canonical và full business payload lấy từ owned row; đây là fixture correctness, không PAY-04 runtime validation. Focused rerun sau helper/fixture update đang PENDING, sau đó phải full root rerun.
+
+Contracts/typecheck/format đã chạy PASS sau implementation; root format bao gồm Payment prisma.config.ts, tests tsc --noEmit cũng PASS sau test updates. Frontend typecheck,45 unit tests và explicit real build11/11 trang PASS. Readiness integration sau Prisma build PASS healthy/outage/recovery/sai credentials/empty DB/cleanup; DB rỗng ở harness này là intentional vì không chạy migrations, không phải proof deploy schema PAY-03.
+
+Security review PAY-03 hiện hành: Payment nay sở hữu/dùng Prisma 7.10.1 và effect 3.20.0 trong dependency chain, không còn mô tả Prisma-free như snapshot PAY-02. Version không đổi so với baseline. Factory dùng PrismaClient/Pg với internal explicit URL, Prisma config chỉ Schema.Struct primitives, không thấy TemplateLiteral path mới reachable; app/main chưa wire factory vào business runtime. Review chưa xác định reachable advisory path mới; không chứng minh hết lỗ hổng. Fresh npm audit --omit=dev vẫn exit1 cùng4 HIGH effect/Prisma; không upgrade/suppress, audit risk vẫn báo riêng.
+
+### Lịch sử: focused schema PASS sau cleanup fix; full browser regression còn fail — 2026-12-01
+
+Lần focused mới nhất sau helper cleanup fix PASS 6 suites/62 tests trong 50.35s; Payment coverage statements 98.37%, branches 96.22%, functions 96.42%, lines 98.16%, factory 100% mọi metric. Re-review cleanup ownership/wait PASS, không có blocking finding. Poll drain 5s có giả định PostgreSQL responsive; không tuyên bố absolute outage bound cho từng query. Test types và root format sau helper changes PASS.
+
+Compiled CommonJS smoke riêng cũng PASS: tạo owned PostgreSQL container, áp cả hai migrations, require dist/infrastructure/database.js, gọi createPaymentDatabase(url), thực thi db.payment.count()==0 và SELECT1==1; disconnect và remove container. Không sửa source để chạy smoke. Readiness integration riêng tiếp tục PASS healthy/outage/recovery/sai credentials/empty DB/cleanup.
+
+Full root sau cleanup fix: 37 suites PASS, 1 failed, 1 skipped trên 39;241 tests PASS, 1 failed, 3 skipped trên 245;356.674s. Global coverage statements 90.66%, branches 86.79%, functions 90.38%, lines 91.69%, đều>=80%. Payment DB/migration/upgrade/cleanup đều PASS, không tái hiện 57P01. Sole failure mới là frontend browser T01/T02/T10 recovery flow tại line530, timeout 30s khi chờ exact success copy. Chưa xác định root cause; đang targeted browser diagnosis với instrumentation an toàn, chưa product change. Không suy full gate PASS từ focused Payment PASS.
+
+Frontend, Identity, Gateway và contracts không đổi so với HEAD 41e6d26 trong PAY-03; SHA Excel/Word giữ nguyên, không commit/push. Đây là full regression failure đang mở, không tự gọi flaky hoặc bỏ case. Stage 1 gồm PAY-02/PAY-03 technical foundation; schema focused VERIFIED nhưng tổng thể exit gates chưa đạt, PAY-04 vẫn Stage 2 và chưa được triển khai.
+
+### Lịch sử: tightened DB assertions và browser diagnosis — 2026-12-01
+
+DB-only rerun mới nhất PASS 2 suites/16 tests trong 58.604s sau khi siết assertion: transaction rollback phải thấy refunds_amount_check hoặc current transaction is aborted (Prisma 7 explicit transaction có thể bọc original 23514 thành 25P02 sau DB failure), không chấp nhận lỗi CLI bất kỳ. Failed hardening history phải có finished_at NULL; financial snapshots không đổi và payments CHECK không còn sau rollback. Test types sau update PASS; versions Prisma/npm không đổi. Prior full Payment focused 62 PASS, compiled CJS client smoke và real readiness vẫn là các evidence riêng.
+
+Operational boundary: hardening từ chối invalid existing financial data và rollback schema transaction; không tự sửa/reset/backfill dữ liệu. Prisma vẫn lưu failed migration history, nên trước deploy retry cần reviewed repair/resolve workflow; không tự mutate migration history hoặc cung cấp automatic financial-repair commands. Baseline migrate resolve mô tả trong upgrade test chỉ áp owned initial-schema fixture, không phải recovery recipe cho database vận hành.
+
+Browser diagnosis sau lần full-root failure: targeted recovery case PASS 1/1; 22 tests khác bị filter theo tên, 30.41s; tiếp đó toàn browser file PASS 21 tests, 2 existing optional provider skips, 110.76s trên fresh DB/Mailpit. Cả hai lần cleanup PASS. Failure chưa tái hiện, chưa tìm root cause và không có product fix/frontend source change. Transient diagnostic edits đã restore, git diff test file exit 0. Không gọi case flaky hoặc coi rerun targeted là full-root PASS.
+
+Fresh full-root regression đang chạy lại với failure-only safe diagnostics (HTTP path/status và field IDs), không tăng timeout hoặc thêm skip; diagnostics sẽ restore sau kết quả. Canonical full gate hiện vẫn chưa đạt cho đến khi có final overall result, dù DB/schema focused đã VERIFIED.
+
+## Nghiệm thu cuối PAY-03 và Stage 1 technical foundation — 2026-12-01
+
+Snapshot trước pre-commit cross-spawn security patch; các test/coverage dưới đây vẫn là evidence hợp lệ của source PAY-03 tại thời điểm chạy. User sau đó đã cho phép commit/push; trạng thái pre-push hiện hành ở phần security cuối, không còn diễn giải các câu “chưa commit/push” lịch sử thành thiếu quyền.
+
+**PAY-03 IMPLEMENTED / VERIFIED trong phạm vi owned schema/migrations. Stage 1 technical foundation PAY-02 + PAY-03 đạt required exit gates; không release business flows.**
+
+| Gate / evidence cuối                   | Kết quả                                                 | Giới hạn                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| npm run test:m1                        | PASS, exit 0;38 suites / 242 tests PASS,0 fail;314.632s | Tổng39 suites/245 tests;1 existing optional provider suite và 3 existing optional provider tests skipped, không thêm skip |
+| Payment focused DB + foundation        | PASS 6 suites/62 tests, 50.35s                          | Factory100% coverage; schema/transaction scope, không consumer/domain protocol                                            |
+| Strict DB-only verification            | PASS 2 suites/16 tests, 58.604s                         | Exact real DB error/cause-aware assertions, failed Prisma history và data/schema rollback                                 |
+| Prisma validation / actual schema diff | PASS                                                    | Empty deploy, redeploy, populated initial-core hardening; không legacy backfill                                           |
+| Contracts / typecheck / format         | PASS                                                    | Payment generate + 4 workspace builds và test types; format có Payment prisma.config.ts                                   |
+| Compiled CommonJS factory smoke        | PASS                                                    | Owned migrated PostgreSQL: payment.count()==0,SELECT1==1,disconnect/cleanup                                               |
+| Real readiness integration             | PASS                                                    | Healthy200/outage503/liveness200/recovery200, wrong credentials sanitized, empty DB intentional, cleanup                  |
+| Frontend types / unit / real build     | PASS / 45 tests PASS / 11 pages PASS                    | Không product source changes trong PAY-03                                                                                 |
+| Independent code/security review       | PASS, không blocking finding mới                        | Audit inherited risk vẫn unresolved; không vulnerability-free claim                                                       |
+| npm audit --omit=dev                   | FAIL 4 HIGH, inherited effect/Prisma chain              | Versions không đổi; không upgrade/suppress, không chứng minh hết reachable risks                                          |
+
+| Coverage cuối   | Statements | Branches | Functions | Lines  |
+| --------------- | ---------- | -------- | --------- | ------ |
+| Global root     | 90.66%     | 86.79%   | 90.38%    | 91.64% |
+| Payment         | 98.37%     | 96.22%   | 96.42%    | 98.16% |
+| Payment factory | 100%       | 100%     | 100%      | 100%   |
+
+Tất cả metrics trên >=80%. Root runner áp 10 migrations Identity hiện hữu, schema diff và seed hai lần PASS; Payment tests chạy riêng UUID sub-databases, không ghi Identity schema. Finally cleanup owned DB/Mailpit đã xác nhận container IDs không còn. Compiled-client/readiness harness cũng cleanup tài nguyên riêng.
+
+Historical recovery-flow timeout không tái hiện trong targeted case, full browser file và final full-root run. Không xác định root cause hoặc product fix, không gọi flaky và không tăng timeout/bỏ case để nghiệm thu. Failure-only temporary instrumentation không phát diagnostics trong final run; agent đã restore tất cả transient frontend edits, git diff --exit-code test file PASS. Các lần FAIL/PENDING phía trên là lịch sử, được giữ để giải thích rerun.
+
+Stage 1 gồm PAY-02/PAY-03 (8 SP) technical foundation: runtime/schema blocker và mandatory gate exit đã được giải quyết. PAY-04 là Stage 2 NOT STARTED; wire money scale/exponent validation, cross-row refund SUM/terminal transitions, repository/use cases/consumers và business saga chưa được hiện thực/nghiệm thu. Accepted DEC IDs/status không đổi, Excel/Word hashes không đổi. Audit4 HIGH inherited được báo riêng ngoài CONSTRAINTS gates; không thay bằng kết luận security-clean. Không commit/push; HEAD 41e6d26.
+
+## Pre-commit security review và lockfile patch — 2026-12-01
+
+Snapshot trước commit/push; PAY-03 scoped VERIFIED giữ nguyên. Actual pre-push hook chạy sau final commit và chặn remote update nếu full tests/build chưa PASS. Final hook/push outcome được báo trong chat; phần này không khẳng định hook hoặc push đã hoàn tất và không cần sửa tài liệu/push thêm chỉ để ghi operational outcome.
+
+User đã cho phép commit và push PAY-03. Trước commit, fresh npm audit cập nhật registry báo 9 findings: 3 HIGH +6 CRITICAL, gồm cross-spawn GHSA-ghv9-86vm-4v8m. HEAD baseline và working copy đều resolve cross-spawn 7.0.6 qua semver ranges cross-env/foreground-child ^7.0.6; finding đã tồn tại trong dependency chain, không do Payment schema đưa vào. Parent dừng để security review trước khi tiếp tục.
+
+Minimal patch: npm update cross-spawn --ignore-scripts --no-audit --no-fund chỉ đổi một package resolution sang 7.1.2, tương thích ranges hiện hữu; không sửa Prisma/argon2 versions, không override hoặc audit suppression. [Official advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) mô tả Windows command injection qua batch forwarders, patched 7.1.0; 7.1.1 có follow-up security fix theo upstream release review, và [release 7.1.2](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.2) sửa batch PATH resolution.
+
+Benign Windows batch-forwarder probe đã có actual RED ở 7.0.6: injectionObserved=true, argumentPreserved=false. Sau 7.1.2 GREEN: injectionObserved=false, argumentPreserved=true. Probe chỉ dùng temporary marker riêng, toàn bộ fixture/marker đã cleanup, không payload ngoài phạm vi. Đây là regression/security proof cho dependency patch, không đổi nghiệp vụ Payment hoặc test fixture browser.
+
+| Check hiện hành                | Kết quả                               | Giới hạn                                                                                                                          |
+| ------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Fresh root audit sau patch     | FAIL 3 HIGH / 0 CRITICAL              | effect 3.20.0/Prisma 7.10.1 inherited chain còn tồn tại; không vulnerability-free claim                                           |
+| Windows safe argument probe    | RED 7.0.6 → GREEN 7.1.2               | Injection không quan sát sau patch, argument giữ nguyên; fixtures cleanup                                                         |
+| Pre-push full tests/build hook | Snapshot trước commit/push: CHƯA CHẠY | Actual hook sau final commit bắt buộc PASS trước remote update; final outcome báo trong chat, không mở lại scoped PAY-03 VERIFIED |
+| Commit/push approval           | AUTHORIZED                            | Chưa ghi commit IDs hoặc push success khi chưa có kết quả thực tế                                                                 |
+
+Audit --force đề nghị Prisma 6.12 downgrade đã bị từ chối, không chạy. Các audit 4 HIGH trước đó và9 findings trước patch là snapshots theo thời điểm registry; current root audit là3 HIGH/ 0 CRITICAL. Source schema/business không đổi từ security patch. Commit split đã chuẩn bị: security dependency fix, core schema, constraints, client/tests, DB gate, design docs, acceptance docs. Snapshot này không xác nhận remote push; actual commit IDs/hook/push outcome được báo trong chat.
+
+### Follow-up pre-push: media timeout observation
+
+Lượt pre-push đầu sau dependency patch bị hook chặn: 37 suites PASS, 1 FAIL, 1 provider suite skip; 241 tests PASS, 1 FAIL, 3 provider tests skip, 268.674s. Failure nằm ở `tests/media.spec.ts`: sau Gateway504, fixed sleep250ms quan sát intent còn PENDING thay vì COMMITTED. Không có remote update; owned PostgreSQL/Mailpit đã cleanup.
+
+Test được đổi sang poll chính intent đó đến COMMITTED trong `settings.timeoutMs=4000` hiện hữu, mỗi25ms. Giữ nguyên assertions Gateway504, durable COMMITTED trước replay và replay cùng intent200; không retry mutation trong polling, không catch DB errors, không đổi production code, global timeout hoặc skip tests. Review chấp nhận đây là condition barrier cho outcome sau response timeout, không phải latency SLA250ms.
+
+Focused regression trên disposable PostgreSQL/Mailpit PASS1 test (7 cases khác được name-filtered), 9.766s; migration/seed và cleanup PASS. Test types và Prettier PASS. Bản sửa test và evidence này được tách commit riêng. Snapshot trước lần push tiếp theo: hook đầy đủ vẫn phải PASS; kết quả cuối được báo trong chat. Chưa triển khai PAY-04.
+
+## Evidence PAY-04 — 2026-12-01
+
+Snapshot lịch sử trước merge main và trước chỉ thị commit/push PAY-04; checkpoint ngày 2026-12-02 phía dưới là trạng thái hiện hành.
+
+**PAY-04 technical messaging foundation IMPLEMENTED / VERIFIED.** Catalog-backed five-schema validation, semantic aggregate/route checks, transport mapping, durable topology và injected-handler consumer đã đạt scoped gates. Stage 2 chưa hoàn tất; không runtime worker startup/domain handlers, DB dedupe hoặc Outbox relay, không PAY-05/commit/push. HEAD b2add83 không đổi.
+
+TDD wire-limit regression có actual RED cho 256 ASCII bytes, 128 é (256 UTF-8 bytes) và present inbound null causation; fix GREEN giữ 255-byte boundaries, reject oversize/no truncate, DB correlation TEXT không đổi. Isolated copied-source mutation NACK requeue=false→true làm existing consumer assertion fail (1 FAIL/7 PASS, line 87); temp copy cleanup, production source untouched. Review P2 đã đóng, không blocking finding.
+
+| Gate / evidence                                   | Kết quả                                                                     | Phạm vi / giới hạn                                                                                                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| npm run test:payment:messaging                    | PASS 4 suites / 67 tests: 49 contracts + 8 consumer + 2 topology + 8 broker | Messaging coverage St 95.36%, Br 93.10%, Fn 96.29%, Ln 97.14%                                                                                                             |
+| Actual RabbitMQ                                   | PASS 8 cases, pinned 4.4.0 disposable broker                                | Actual 31s malformed retry→DLQ, restart persistent envelope/topology, 255 ASCII correlation boundary; multibyte 255/256 boundaries là unit-only                           |
+| npm run test:payment                              | PASS 7 suites/105 tests                                                     | Selected Payment coverage St 94.89%, Br 92.85%, Fn 94.54%, Ln 95.58%                                                                                                      |
+| npm run test:payment:db                           | PASS 9 suites/121 tests, 82.902s                                            | Prisma validate/generate/build PASS; DB+foundation+3 messaging unit specs; coverage St 96.35%, Br 92.85%, Fn 96.36%, Ln 97.18%; không source exclusions/threshold changes |
+| npm run test:m1                                   | PASS 42/43 suites, 309/312 tests; 450.181s; 0 fail                          | 1 existing optional provider suite/3 existing provider tests skipped; root coverage St 91.02%, Br 87.33%, Fn 90.77%, Ln 92.06%                                            |
+| Root DB setup                                     | PASS 10 Identity migrations/schema diff/seed                                | Payment tests dùng owned sub-databases, không ghi Identity schema                                                                                                         |
+| npm run typecheck                                 | PASS full 4 workspace builds + test TypeScript                              | Bao gồm Payment generate/build; earlier mock-tuple type failure đã sửa, không production suppression                                                                      |
+| contracts:check / format:check / git diff --check | PASS                                                                        | Five canonical event schemas giữ nguyên; formatter/checks không bị hạ                                                                                                     |
+| Frontend production build                         | PASS 11/11 pages với explicit real auth mode                                | Không frontend product changes trong PAY-04                                                                                                                               |
+| Compiled CommonJS smoke                           | PASS cả 5 fixtures với cwd ngoài repository                                 | Dist catalog/schema resolution theo module path                                                                                                                           |
+| Readiness                                         | Selected Payment unit/HTTP readiness tests PASS                             | PAY-02 real readiness là historical evidence; source readiness không đổi và không rerun real readiness trong PAY-04                                                       |
+| Review / mutation                                 | PASS review, P2 closed; mutant bị assertion bắt                             | Không claim domain idempotency/transaction correctness từ technical seam                                                                                                  |
+| Owned infrastructure cleanup                      | PASS                                                                        | Root PG/Mailpit, PAY-03 DB runner và PAY-04 brokers đã cleanup; final read-only Docker filters trả empty                                                                  |
+| Fresh audit                                       | 22 findings: 3 HIGH inherited effect/Prisma, 18 MODERATE, 1 LOW, 0 CRITICAL | Không AJV finding hoặc package-version change; audit vẫn báo riêng, không vulnerability-free claim                                                                        |
+
+Các coverage metrics đều >=80%. Correlation wire limit 255 UTF-8 bytes tách biệt DB TEXT; actual broker boundary chỉ 255 ASCII, multibyte kiểm bằng unit. Consumer retry bốn attempts tổng với 1s/5s/25s áp cả malformed input, exhaustion NACK requeue=false; ACK transport failure không rerun successful handler trong cùng delivery.
+
+TC-PAY-41 chỉ schema/semantic transport boundary; domain duplicate-reservation mismatch chưa làm. TC-PAY-21 chỉ transport retry/DLQ với injected handler; handler resolve chưa là proof domain commit/dedupe. TC-PAY-42 chỉ properties mapping, không product confirm/return/backpressure/mark-published lifecycle. Broker redelivery vẫn cần later processed_messages transaction; không exactly-once claim. PAY-04 chưa đóng toàn Stage 2 hoặc cho phép PAY-05.
+
+## Checkpoint commit/push PAY-04 — 2026-12-02
+
+Người dùng cho phép commit và push riêng PAY-04 theo Conventional Commits; PAY-05 chưa triển khai. Base cb01f2b đã merge main@19d8530 từ PR #12. Canonical EventCancelled schema/fixture trên main dùng producer `event-service`; Payment catalog và discriminated type đã đồng bộ, aggregate_type vẫn `event`. Không nới schema hoặc đổi ACCEPTED decisions. Evidence ngày 2026-12-01 là snapshot trước merge, không dùng để suy final push success.
+
+| Check trên bản merge                       | Kết quả / giới hạn                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full root `npm run test:m1`                | PASS 48 suites / 343 tests; 1 existing provider suite và 3 existing provider tests skipped; 296.974s; root coverage St 88.66%, Br 84.45%, Fn 85.07%, Ln 89.74%, đều >=80%                                                                                                                                                                                                                                       |
+| Typecheck/build                            | PASS 5 workspace builds và test TypeScript                                                                                                                                                                                                                                                                                                                                                                      |
+| Frontend                                   | PASS 49 tests, typecheck và explicit real-mode production build 11/11 pages                                                                                                                                                                                                                                                                                                                                     |
+| Contracts/format/review                    | Contracts, event contracts, root formatting và diff checks PASS; merge review closed array/Paged compatibility finding, không còn blocking finding                                                                                                                                                                                                                                                              |
+| Dependency audit                           | 25 findings: 4 HIGH, 19 MODERATE, 2 LOW, 0 CRITICAL; inherited effect/Prisma chain, gồm @prisma/client propagation; không AJV version change, không security-clean claim                                                                                                                                                                                                                                        |
+| Focused messaging trước compatibility fix  | PASS 4 suites / 67 tests, 62.956s; coverage St 95.36%, Br 93.10%, Fn 96.29%, Ln 97.14%                                                                                                                                                                                                                                                                                                                          |
+| Publisher/consumer transport compatibility | FIXED / PASS theo TDD: actual Event publisher → Payment decoder regression RED với INVALID_METADATA trước fix, sau fix PASS 4 suites / 61 tests; test types/Prettier/diff checks PASS. Producer bỏ causation header khi không có causal event thay vì gửi chuỗi rỗng; không nới UUID boundary. docs/api/messaging.md ghi AMQP timestamp numeric Unix seconds theo DEC-17; compatibility fix riêng, không PAY-05 |
+| Final pre-push / push                      | Snapshot trước push: PENDING; actual hook/push outcome được báo trong chat sau remote verification. Không cần doc-only follow-up push chỉ để cập nhật operational outcome                                                                                                                                                                                                                                       |
+
+Scoped technical seams không chứng minh business idempotency, runtime startup, transactional dedupe hoặc relay. Chưa PAY-05; việc authorise commit/push không mở thêm phạm vi nghiệp vụ.
+
+## Evidence PAY-05 — 2026-12-10
+
+**PAY-05 scoped acceptance: IMPLEMENTED / VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** Base `feature/payment@2432247`; evidence được đo trên working tree ngay trước commit. Mọi kết quả dưới đây được quan sát trực tiếp ngày 2026-12-10 trên PostgreSQL `postgres:16-alpine` và RabbitMQ `4.4.0-management-alpine` (digest pin trong `tests/payment-broker-helpers.ts`) biệt lập, synthetic credentials chỉ trong RAM. Không dùng số liệu PAY-04 hoặc coverage artifact ngày 02/12 làm bằng chứng.
+
+### Hành vi đã triển khai
+
+- `createPaymentHandler` (application): chỉ nhận `ReservationCreated` đã qua strict validation PAY-04, `messageId` phải bằng `event_id`; chuẩn hóa UUID lowercase; tiền xử lý bằng BigInt/string (không Number), tối đa `9999999999.99`, chỉ `VND`; correlation ≤255 UTF-8 bytes.
+- `PostgresPaymentRepository.createReservation` (infrastructure): một `$transaction` READ COMMITTED trên connection pinned. Thứ tự: `pg_advisory_xact_lock(eventLockKey)` (statement riêng) → `INSERT processed_messages ... ON CONFLICT DO NOTHING` → nếu đã có payment cùng reservation thì so event/org/user/amount/currency/expiry (`timestamptz(6)`) → `0.00` không tạo payment → đọc tombstone → `INSERT payments ... ON CONFLICT(reservation_id) DO NOTHING` với `clock_timestamp()` sau lock làm decision clock; conflict được đọc lại bằng statement mới.
+- Mock: `settlement_due_at = processing time + PAYMENT_MOCK_DELAY_SECONDS`; manual: due NULL. Tombstone sẵn có → FAILED `EVENT_CANCELLED`, due NULL, không Outbox event. Payload immutable mâu thuẫn → `IMMUTABLE_RESERVATION_MISMATCH`, rollback marker, consumer retry 1s/5s/25s rồi NACK `requeue=false` → DLQ (DEC-13/18).
+- `startPaymentCheckoutWorker` + `worker.main.ts` (`npm run worker -w @lamu/payment`): opt-in, chỉ `payment.checkout`, prefetch 1, drain → channel → connection → database khi stop; transport loss/cancel fail-closed; startup lỗi dọn tài nguyên một phần và stderr đã sanitize.
+
+### TDD và sửa lỗi trong lượt nghiệm thu này
+
+| Thay đổi | Bằng chứng |
+| --- | --- |
+| `consumer.stop()` vẫn drain handler đang chạy khi `channel.cancel` lỗi (trước đây bỏ qua drain, có thể đóng database dưới một transaction đang mở) | RED quan sát: test mới `still drains an in-flight handler when cancelling the consumer fails` fail tại `expect(settled).toBe(false)`; sau sửa tối thiểu trong `src/messaging/consumer.ts` GREEN; consumer + worker specs PASS 22/22. Lỗi cancel vẫn được rethrow sau drain nên worker báo `cleanup-failed` như cũ |
+| Helper `launch()` trong test kill/restart process chờ cả `exit` lẫn `error` | Kiểm chứng hành vi Node: spawn executable không tồn tại chỉ phát `error,close`, không `exit` → helper cũ treo, helper mới kết thúc. Chỉ terminate đúng child do test tạo |
+| Bổ sung test cancellation fixture **rollback** dưới shared event lock (trước chỉ có biến thể commit) | Characterization test, PASS ngay (không phải RED): payment PENDING có due, không tombstone còn lại |
+
+### Review lượt 2 theo yêu cầu người dùng — 2026-12-10
+
+| Lỗi | Bằng chứng / sửa |
+| --- | --- |
+| **HIGH — rò event advisory lock.** `database.ts` chỉ có `query_timeout` phía client. Khi event lock bị giữ lâu hơn, client bỏ cuộc nhưng backend PostgreSQL vẫn chờ, rồi chiếm lock và nằm `idle in transaction`, chặn mọi writer khác của cùng event và có thể bị tái dùng giữa transaction dở dang | Probe tạm trên PG thật (đã xóa): sau khi blocker commit vẫn còn 1 advisory lock và 1 session idle in transaction. Test `aborts a long event-lock wait server-side so no orphan session keeps the lock` RED (`locks: 1, idle: 1`). Sửa: `statement_timeout: 2500` (server hủy trước `query_timeout: 3000`, cùng mẫu với readiness) → GREEN, DB spec 20/20 |
+| **LOW — thông điệp kết thúc sai.** Khi shutdown lỗi, `worker.main` in thêm "transport failed"; logic entrypoint không được kiểm in-process | Logic chuyển sang `src/messaging/worker-process.ts` (`worker.main.ts` chỉ còn wiring). Missing-module RED, rồi behavioral RED với logic cũ (in thừa "transport failed"); sửa để mỗi outcome có đúng một thông điệp tĩnh → `payment-worker-process.spec.ts` 5/5 PASS, coverage file 100% |
+
+### Gates (chạy tuần tự, 2026-12-10)
+
+| Gate | Kết quả |
+| --- | --- |
+| `npm run test:payment:checkout` lượt đầu (trước mọi sửa đổi) | Exit 0; 14 suites / 181 tests PASS; 150s |
+| `npm run test:payment:checkout` sau lượt 1 | Exit 0; 14 suites / 183 tests PASS; Payment coverage St 92.62%, Br 92.92%, Fn 93.02%, Ln 92.80% (lịch sử) |
+| `npm run test:payment:checkout` **sau review lượt 2 (hiện hành)** | Exit 0; 15 suites / 189 tests PASS; 125s. Payment coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81% |
+| `npm run test:payment:db` | Exit 0; 14 suites / 181 tests PASS; coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81% |
+| `npm run test:payment:messaging` | Exit 0; 7 suites / 88 tests PASS; messaging coverage St 93.82%, Br 94.39%, Fn 90.00%, Ln 94.69% |
+| `contracts:check`, `contracts:events`, `typecheck`, `format:check`, `git diff --check` | Tất cả exit 0 |
+| Frontend production build, `NEXT_PUBLIC_AUTH_MODE=real` | Exit 0; 11/11 pages; không có thay đổi frontend |
+| `npm run test:m1` (full root regression) | Exit 0; 55 suites / 412 tests PASS; 1 provider suite / 3 provider tests skip sẵn có; 0 fail; 355s; root coverage St 88.94%, Br 84.93%, Fn 85.30%, Ln 89.94% |
+| Cleanup | Sau mỗi gate, `docker ps -a --filter name=lamu` rỗng |
+| `npm audit` | 22 findings: 0 CRITICAL, 3 HIGH, 18 MODERATE, 1 LOW; chuỗi `prisma` → `@prisma/config` → `effect` kế thừa. Không `audit fix --force`/override; không tuyên bố vulnerability-free |
+
+### Mapping test cases
+
+| TC | Bằng chứng PAY-05 |
+| --- | --- |
+| TC-PAY-01 | DB: lưu đủ context/origin/expiry microseconds, due theo processing clock; broker: ACK chỉ sau commit, giữ unacked khi lock bị chiếm |
+| TC-PAY-02 | DB: same ID concurrent ×8 → 1 payment/1 marker; broker: same ID ×3 và sau restart worker object/compiled process không reset context |
+| TC-PAY-03 | DB: different ID ×8 → 1 payment; 5 biến thể immutable mismatch không mutate; broker: mismatch thật vào DLQ sau ~31s, marker không lưu |
+| TC-PAY-47 (phần PAY-05) | DB: `occurred_at` cũ/expiry quá khứ vẫn PENDING, due = processing clock sau lock (+5s), duplicate/restart không reset due; quyết định settlement/late branch thuộc PAY-07/14 |
+| TC-PAY-31 / TC-PAY-35 | Chỉ SQL fixture tombstone (sẵn có, commit và rollback trong lúc chờ lock); **không** phải runtime PAY-15 |
+| TC-PAY-48 | DB: deferred commit failure rollback cả marker và payment rồi redelivery thành công; broker: trigger lỗi rollback trước retry delay, lock đã nhả |
+
+### Giới hạn còn lại
+
+- `worker.main.ts` (11 dòng wiring) chỉ được kiểm qua process con, nên coverage in-process báo 0%; logic nằm ở `worker-process.ts` (100%). Không loại trừ khỏi coverage.
+- Mỗi statement bị server hủy sau 2.5s: nếu event lock bị giữ lâu hơn ở cả bốn attempts (~31s), message hợp lệ vào DLQ để xử lý thủ công (không mất, không rò lock). Lock holders hiện chỉ là transaction ngắn; cần xem lại khi làm PAY-15/PAY-18.
+- Reservation free (`0.00`) không tạo row nên không phát hiện mâu thuẫn nếu sau đó cùng reservation đến với số tiền > 0.
+- Số chữ số `total_amount` chỉ bị giới hạn sau `BigInt` (schema chấp nhận `^\d+\.\d{2}$`); kích thước bị chặn bởi broker frame. Chưa có bằng chứng khai thác; ghi nhận để hardening.
+- Chưa có Compose/rollout production worker (PAY-18), settlement/expiry (PAY-07/08/14), Outbox relay (PAY-10), handler EventCancelled (PAY-15).
+
+### Merge main vào feature/payment cho PR #18 — 2026-12-10
+
+PR #18 conflict với `origin/main` (13 commit mới, tới `fd0fd49`). Merge commit `f42e669` giải 6 file. Frontend mock/route/store, MyTicketsPage và SellTab lấy main; mock store giữ cả `reservationIdempotency` lẫn `notificationRead`. `EventsTab` lấy main nhưng đọc `availability` dạng mảng theo `gateway-registration.openapi.json`. `check-contracts.cjs` giữ kiểm tra Payment và thêm `gateway-notification`. Không file PAY-05 nào bị conflict.
+
+Merge làm lộ 3 lỗi đến từ main, đã sửa:
+
+| Lỗi | Bằng chứng / sửa |
+| --- | --- |
+| Main đổi `producer` của `EventCancelled` thành `event` (nhóm chốt tên ngắn theo messaging §5), catalog/type Payment còn `event-service` → `contracts:check` fail | Thêm test `declares the canonical %s producer from its schema` vào `payment-event-contracts.spec.ts`: RED (`Expected "event", Received "event-service"`). Đồng bộ `payment.catalog.v1.json` và `event-types.ts` → GREEN 54/54, `contracts:check` PASS |
+| Main đổi đích mặc định sau đăng nhập thành `/events` (`fd0fd49`, `docs/ui/01-auth.md`) nhưng không cập nhật `tests/frontend-auth-browser.spec.ts` → 6 test fail trên chính main | Test kiểm phiên trên `/me` giờ mở `/auth?next=%2Fme`; hai lần đăng nhập không có `next` kỳ vọng `/events` theo spec. Không bỏ assertion nào. Suite PASS 21, 2 skip theo điều kiện Cloudinary vốn có |
+| 3 file trên main chưa format → `format:check` fail | Commit `style` chỉ chạy Prettier |
+
+Gates trên tree cuối (`9a15779`): `test:payment:checkout` 15 suites / 194 tests PASS (Payment coverage 95.42 / 94.00 / 93.25 / 95.81 %); contracts, contracts:events, typecheck, format:check PASS; frontend typecheck, 56 tests và real build 11/11 pages PASS; `test:m1` 59 suites / 435 tests PASS, 1 suite / 3 tests provider skip vốn có, coverage 88.35 / 83.95 / 84.20 / 89.34 %. Không còn container nào sót lại.

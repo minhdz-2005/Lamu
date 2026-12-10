@@ -1,0 +1,407 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { resolve } from "node:path";
+import type { ConfirmChannel } from "amqplib";
+import { paymentConfig } from "../services/payment-service/src/config";
+import { startPaymentCheckoutWorker } from "../services/payment-service/src/messaging/checkout-worker";
+import { createPaymentDatabase } from "../services/payment-service/src/infrastructure/database";
+import { PostgresPaymentRepository } from "../services/payment-service/src/infrastructure/payment.repository";
+import { eventLockKey } from "../services/payment-service/src/infrastructure/event-lock";
+import { createPaymentHandler } from "../services/payment-service/src/application/create-payment";
+import { consumePaymentQueue } from "../services/payment-service/src/messaging/consumer";
+import { eventFixture } from "./payment-event-fixtures";
+import { isolatedDatabase, prisma } from "./payment-database-helpers";
+import {
+  eventually,
+  getEventually,
+  IsolatedPaymentBroker,
+} from "./payment-broker-helpers";
+
+const fresh = () => {
+  const original = eventFixture("ReservationCreated");
+  const reservation = randomUUID();
+  return {
+    ...original,
+    event_id: randomUUID(),
+    aggregate_id: reservation,
+    payload: {
+      ...original.payload,
+      reservation_id: reservation,
+      event_id: randomUUID(),
+    },
+  };
+};
+type Reservation = ReturnType<typeof fresh>;
+
+describe("PAY-05 real PostgreSQL/RabbitMQ checkout", () => {
+  const db = isolatedDatabase();
+  const broker = new IsolatedPaymentBroker();
+  let channel: ConfirmChannel;
+  let worker:
+    | Awaited<ReturnType<typeof startPaymentCheckoutWorker>>
+    | undefined;
+  const config = () =>
+    paymentConfig({
+      DATABASE_URL: db.url,
+      RABBITMQ_URL: broker.url,
+      IDENTITY_URL: "http://127.0.0.1:1",
+      PAYMENT_SIMULATE_HMAC_SECRET: randomBytes(32).toString("hex"),
+    });
+  const send = (event: Reservation) =>
+    new Promise<void>((resolve, reject) => {
+      channel.publish(
+        "luma.registration",
+        "reservation.created.v1",
+        Buffer.from(JSON.stringify(event)),
+        {
+          persistent: true,
+          contentType: "application/json",
+          messageId: event.event_id,
+          type: event.event_type,
+          timestamp: Math.floor(Date.parse(event.occurred_at) / 1000),
+          correlationId: "checkout-context",
+        },
+        (error) => (error ? reject(error) : resolve()),
+      );
+    });
+  const count = async (
+    table: "payments" | "processed_messages" | "outbox_events",
+  ) =>
+    Number(
+      (await db.pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count,
+    );
+  const waitCount = (
+    table: "payments" | "processed_messages",
+    expected: number,
+  ) =>
+    eventually(async () =>
+      (await count(table)) === expected ? true : undefined,
+    );
+  const snapshot = async () =>
+    (
+      await db.pool.query(
+        "SELECT id,amount::text,status,origin_message_id,correlation_id,expires_at::text,settlement_due_at::text FROM payments",
+      )
+    ).rows;
+  const locksReleased = async () => {
+    const locks = await db.pool.query(
+      "SELECT count(*)::int AS n FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())",
+    );
+    expect(locks.rows[0].n).toBe(0);
+  };
+  beforeAll(async () => {
+    await db.create();
+    prisma(db.url, ["migrate", "deploy"]);
+    await broker.start();
+    channel = await (await broker.connection()).createConfirmChannel();
+    worker = await startPaymentCheckoutWorker(config());
+    await worker.stop();
+    worker = undefined;
+  }, 120000);
+  beforeEach(async () => {
+    await db.pool.query(
+      "TRUNCATE refunds,payments,processed_messages,outbox_events,cancelled_events",
+    );
+    await channel.purgeQueue("payment.checkout");
+    await channel.purgeQueue("payment.checkout.dlq");
+  });
+  afterEach(async () => {
+    await worker?.stop();
+    worker = undefined;
+  });
+  afterAll(async () => {
+    await worker?.stop();
+    try {
+      await broker.dispose();
+    } finally {
+      await db.close();
+    }
+  }, 30000);
+
+  it("holds an unacked delivery behind the event lock and ACKs only durable creation", async () => {
+    const event = fresh(),
+      blocker = await db.pool.connect();
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+      eventLockKey(event.payload.event_id).toString(),
+    ]);
+    try {
+      worker = await startPaymentCheckoutWorker(config());
+      await send(event);
+      await eventually(async () => {
+        const waiting = await db.pool.query(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'",
+        );
+        return waiting.rows[0].n > 0 ? true : undefined;
+      });
+      expect(await count("payments")).toBe(0);
+      expect(await count("processed_messages")).toBe(0);
+      expect(await channel.get("payment.checkout")).toBe(false);
+      await blocker.query("COMMIT");
+      await waitCount("payments", 1);
+      await worker.stop();
+      worker = undefined;
+      expect(await count("processed_messages")).toBe(1);
+      expect(await channel.get("payment.checkout")).toBe(false);
+      expect(await count("outbox_events")).toBe(0);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+  });
+
+  it("deduplicates same/new message IDs across worker restart without resetting durable context", async () => {
+    const event = fresh();
+    worker = await startPaymentCheckoutWorker(config());
+    await Promise.all([send(event), send(event), send(event)]);
+    await waitCount("payments", 1);
+    await worker.stop();
+    worker = undefined;
+    const original = await snapshot();
+    worker = await startPaymentCheckoutWorker(config());
+    await Promise.all([
+      send(event),
+      send({ ...event, event_id: randomUUID() }),
+    ]);
+    await waitCount("processed_messages", 2);
+    await worker.stop();
+    worker = undefined;
+    expect(await snapshot()).toEqual(original);
+    expect(await count("payments")).toBe(1);
+    expect(await channel.get("payment.checkout")).toBe(false);
+  });
+
+  it("quarantines conflicting reservation context after four attempts without persisting its marker", async () => {
+    const event = fresh();
+    worker = await startPaymentCheckoutWorker(config());
+    await send(event);
+    await waitCount("payments", 1);
+    const original = await snapshot();
+    const conflict = {
+      ...event,
+      event_id: randomUUID(),
+      payload: { ...event.payload, total_amount: "1.00" },
+    };
+    await send(conflict);
+    const dead = await getEventually(channel, "payment.checkout.dlq", 45000);
+    expect(JSON.parse(dead.content.toString())).toEqual(conflict);
+    expect(dead.properties.messageId).toBe(conflict.event_id);
+    expect(dead.properties.headers?.["x-death"]?.[0]?.reason).toBe("rejected");
+    expect(await snapshot()).toEqual(original);
+    expect(await count("processed_messages")).toBe(1);
+    await locksReleased();
+    channel.ack(dead);
+  }, 60000);
+
+  it("rolls back domain and marker before retry delay, then can commit successfully", async () => {
+    const event = fresh(),
+      database = createPaymentDatabase(db.url);
+    await db.pool.query(
+      "CREATE FUNCTION checkout_test_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected checkout fault'; END $$",
+    );
+    await db.pool.query(
+      "CREATE TRIGGER checkout_test_fault AFTER INSERT ON payments FOR EACH ROW EXECUTE FUNCTION checkout_test_fault()",
+    );
+    const attempts: number[] = [];
+    const consumerChannel = await (await broker.connection()).createChannel();
+    const subscription = await consumePaymentQueue(
+      consumerChannel,
+      "payment.checkout",
+      createPaymentHandler(new PostgresPaymentRepository(database), config()),
+      {
+        sleep: async (milliseconds) => {
+          attempts.push(milliseconds);
+          expect(await count("payments")).toBe(0);
+          expect(await count("processed_messages")).toBe(0);
+          await locksReleased();
+          await db.pool.query("DROP TRIGGER checkout_test_fault ON payments");
+        },
+        report: () => {},
+      },
+    );
+    try {
+      await send(event);
+      await waitCount("payments", 1);
+      await subscription.stop();
+      expect(attempts).toEqual([1000]);
+      expect(await count("processed_messages")).toBe(1);
+      expect(await channel.get("payment.checkout")).toBe(false);
+    } finally {
+      await subscription.stop();
+      await consumerChannel.close();
+      await database.$disconnect();
+      await db.pool.query(
+        "DROP TRIGGER IF EXISTS checkout_test_fault ON payments; DROP FUNCTION checkout_test_fault()",
+      );
+    }
+  });
+
+  it("recovers a lost handler result after commit using the durable marker", async () => {
+    const event = fresh(),
+      database = createPaymentDatabase(db.url);
+    const handler = createPaymentHandler(
+      new PostgresPaymentRepository(database),
+      config(),
+    );
+    let calls = 0;
+    let original: Awaited<ReturnType<typeof snapshot>> | undefined;
+    const consumerChannel = await (await broker.connection()).createChannel();
+    const subscription = await consumePaymentQueue(
+      consumerChannel,
+      "payment.checkout",
+      async (delivery) => {
+        await handler(delivery);
+        calls++;
+        if (calls === 1) {
+          original = await snapshot();
+          throw new Error("simulated lost outcome after commit");
+        }
+      },
+      {
+        sleep: async () => {
+          expect(await count("processed_messages")).toBe(1);
+          await locksReleased();
+        },
+        report: () => {},
+      },
+    );
+    try {
+      await send(event);
+      await eventually(async () => (calls === 2 ? true : undefined));
+      await subscription.stop();
+      expect(await snapshot()).toEqual(original);
+      expect(await count("payments")).toBe(1);
+      expect(await count("processed_messages")).toBe(1);
+      expect(await channel.get("payment.checkout")).toBe(false);
+    } finally {
+      await subscription.stop();
+      await consumerChannel.close();
+      await database.$disconnect();
+    }
+  });
+
+  it("acknowledges a free reservation without creating financial rows", async () => {
+    const event = fresh();
+    worker = await startPaymentCheckoutWorker(config());
+    await send({
+      ...event,
+      payload: { ...event.payload, total_amount: "0.00" },
+    });
+    await waitCount("processed_messages", 1);
+    await worker.stop();
+    worker = undefined;
+    expect(await count("payments")).toBe(0);
+    expect(await count("outbox_events")).toBe(0);
+    expect(await channel.get("payment.checkout")).toBe(false);
+  });
+
+  it("keeps the same payment and due after killing and restarting the compiled worker process", async () => {
+    const event = fresh();
+    const launch = async () => {
+      const child = spawn(
+        process.execPath,
+        [resolve("services/payment-service/dist/messaging/worker.main.js")],
+        {
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: {
+            ...process.env,
+            DATABASE_URL: db.url,
+            RABBITMQ_URL: broker.url,
+            IDENTITY_URL: "http://127.0.0.1:1",
+            PAYMENT_SIMULATE_HMAC_SECRET: randomBytes(32).toString("hex"),
+            PAYMENT_PROVIDER_MODE: "mock",
+            PAYMENT_MOCK_DELAY_SECONDS: "5",
+            RESERVATION_HOLD_TTL_SECONDS: "120",
+          },
+        },
+      );
+      // A failed spawn emits "error" without "exit"; either ends this child.
+      const exited = new Promise<void>((done) => {
+        child.once("exit", () => done());
+        child.once("error", () => done());
+      });
+      const stop = async () => {
+        if (child.exitCode === null && child.signalCode === null)
+          child.kill("SIGKILL");
+        await exited;
+      };
+      try {
+        await new Promise<void>((ready, reject) => {
+          const deadline = setTimeout(
+            () =>
+              reject(new Error("Compiled checkout worker readiness timed out")),
+            10000,
+          );
+          let output = "";
+          child.stdout.on("data", (bytes) => {
+            output += bytes.toString();
+            if (output.includes("Payment checkout worker ready")) {
+              clearTimeout(deadline);
+              ready();
+            }
+          });
+          child.once("error", () => {
+            clearTimeout(deadline);
+            reject(new Error("Compiled checkout worker failed to start"));
+          });
+          child.once("exit", () => {
+            clearTimeout(deadline);
+            reject(
+              new Error("Compiled checkout worker exited before readiness"),
+            );
+          });
+          // Drain static worker diagnostics without exposing environment values.
+          child.stderr.resume();
+        });
+      } catch (error) {
+        await stop();
+        throw error;
+      }
+      return { stop };
+    };
+    const first = await launch();
+    let original: Awaited<ReturnType<typeof snapshot>>;
+    try {
+      await send(event);
+      await waitCount("payments", 1);
+      original = await snapshot();
+    } finally {
+      await first.stop();
+    }
+    const second = await launch();
+    try {
+      await send({ ...event, event_id: randomUUID() });
+      await waitCount("processed_messages", 2);
+      expect(await snapshot()).toEqual(original!);
+      expect(await count("payments")).toBe(1);
+    } finally {
+      await second.stop();
+    }
+  });
+
+  it("honors a pre-existing cancellation tombstone without emitting PaymentFailed", async () => {
+    const event = fresh();
+    await db.pool.query(
+      "INSERT INTO cancelled_events(event_id,organization_id,cancelled_reason,cancelled_at) VALUES($1,$2,'cancelled fixture',clock_timestamp())",
+      [event.payload.event_id, event.payload.organization_id],
+    );
+    worker = await startPaymentCheckoutWorker(config());
+    await send(event);
+    await waitCount("payments", 1);
+    await worker.stop();
+    worker = undefined;
+    const row = (
+      await db.pool.query(
+        "SELECT status,failure_reason,settlement_due_at FROM payments",
+      )
+    ).rows[0];
+    expect(row).toEqual({
+      status: "FAILED",
+      failure_reason: "EVENT_CANCELLED",
+      settlement_due_at: null,
+    });
+    expect(await count("processed_messages")).toBe(1);
+    expect(await count("outbox_events")).toBe(0);
+  });
+});

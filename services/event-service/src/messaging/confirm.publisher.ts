@@ -250,9 +250,8 @@ export class ConfirmPublisher {
             ...(claim.correlation_id ? { correlationId: claim.correlation_id } : {}),
             timestamp: Math.floor(Date.parse(envelope.occurred_at) / 1000),
             headers: {
-              // Empty: Event messages are caused by a user request, not by
-              // another message.
-              causation_id: "",
+              // User-caused Event messages have no causal message ID.
+              // Omit causation_id instead of sending a non-UUID placeholder.
               schema_version: envelope.version,
               "x-publish-attempt-id": claim.claim_token,
             },

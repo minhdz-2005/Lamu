@@ -6,6 +6,7 @@ import {
   formatIdentityError,
   isNetworkError,
   ApiException,
+  SessionLockTimeoutError,
 } from "../src/lib/errors";
 import { setSession, readSession, clearSession } from "../src/lib/auth";
 const data = new Map<string, string>();
@@ -30,6 +31,18 @@ test("error copy exposes only a readable message and preserves the request ID on
     /kiểm tra kết nối mạng/,
   );
   assert.doesNotMatch(describeError(new Error(id)).message, new RegExp(id));
+  const lockTimeout = new SessionLockTimeoutError();
+  lockTimeout.message = id;
+  assert.equal(
+    describeError(lockTimeout).message,
+    "Phiên đang được cập nhật ở tab khác. Hãy chờ rồi thử lại.",
+  );
+  assert.equal(
+    describeError(
+      Object.assign(new Error(id), { name: "SessionLockTimeoutError" }),
+    ).message,
+    "Không thể hoàn tất yêu cầu. Vui lòng thử lại.",
+  );
 });
 beforeEach(() => {
   data.clear();

@@ -54,16 +54,13 @@ export class ProxyService {
       media ? (this.config.mediaTimeoutMs ?? 8000) : this.config.timeoutMs,
     );
     try {
-      const upstream = await fetch(
-        target.url.replace(/\/$/, "") + path,
-        {
-          method: req.method,
-          headers,
-          body: req.method === "GET" ? undefined : JSON.stringify(req.body),
-          signal,
-          redirect: "error",
-        },
-      );
+      const upstream = await fetch(target.url.replace(/\/$/, "") + path, {
+        method: req.method,
+        headers,
+        body: req.method === "GET" ? undefined : JSON.stringify(req.body),
+        signal,
+        redirect: "error",
+      });
       const body = (await upstream.json()) as {
         error?: { code?: string; message?: string };
       };

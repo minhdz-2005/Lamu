@@ -158,6 +158,10 @@ interface Store {
   avatarIntents: Map<string, AvatarIntent>;
   passwordAttempts: Map<string, { window: number; count: number }>;
   idempotency: Record<string, string>;
+  reservationIdempotency: Record<
+    string,
+    { reservation_id: string; user_id: string; event_id: string; payload_hash: string }
+  >;
   /** Trạng thái đã đọc của hộp thư giả lập: notification id -> ISO time. */
   notificationRead: Record<string, string>;
 }
@@ -296,6 +300,7 @@ function seed(): Store {
     avatarIntents: new Map(),
     passwordAttempts: new Map(),
     idempotency: {},
+    reservationIdempotency: {},
     notificationRead: {},
   };
 

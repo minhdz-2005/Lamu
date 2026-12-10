@@ -157,7 +157,19 @@ export function headerValues(req: Request, name: string): string[] {
       values.push(req.rawHeaders[i + 1]);
   return values;
 }
-export function setupHttp(app: INestApplication, config: Config) {
+export * from "./contracts.js";
+export {
+  extractVerifiedIdentity,
+  readHeaderValues,
+  resolveRequestId,
+  UUID_REGEX,
+  type RawHeaderCarrier,
+  type VerifiedIdentity,
+} from "./identity-headers.js";
+export function setupHttp(
+  app: INestApplication,
+  config: Pick<Config, "rateLimit" | "authRateLimit">,
+) {
   app.use(helmet());
   app.use((req: Request, res: Response, next: NextFunction) => {
     const ids = headerValues(req, "x-request-id");

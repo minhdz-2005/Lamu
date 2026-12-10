@@ -10,7 +10,7 @@ import { copyText } from "@/lib/clipboard";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, isValidSlug, slugify, toInputValue, toRfc3339 } from "@/lib/format";
 import { useRetryAfter } from "./useRetryAfter";
-import type { AvailabilityItem, ManageableEventDetail, OrganizerEvent, Paged } from "@/lib/types";
+import type { AvailabilityItem, ManageableEventDetail, OrganizerEvent } from "@/lib/types";
 import type { Right } from "./rights";
 
 // 00 §6 / BR-FMT-08: fixed at MUST, no field to choose it.
@@ -674,8 +674,8 @@ function PublishDialog({
 
   // 05 §3.3 bước 2: kiểm tra kho vé trước, chỉ cảnh báo, API không chặn publish.
   useEffect(() => {
-    request<Paged<AvailabilityItem>>(`/events/${event.id}/availability`)
-      .then((data) => setNoTicketType(data.items.length === 0))
+    request<AvailabilityItem[]>(`/events/${event.id}/availability`)
+      .then((items) => setNoTicketType(items.length === 0))
       .catch(() => setNoTicketType(true));
   }, [event.id]);
 

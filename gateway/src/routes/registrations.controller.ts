@@ -35,7 +35,11 @@ export class RegistrationsController {
     @Req() req: VerifiedRequest,
     @Res() res: Response,
   ) {
-    return this.forward("/events/" + encodeURIComponent(id) + "/reservations", req, res);
+    return this.forward(
+      "/events/" + encodeURIComponent(id) + "/reservations",
+      req,
+      res,
+    );
   }
   @Get("reservations/:reservationId") get(
     @Param("reservationId") id: string,
@@ -51,7 +55,10 @@ export class RegistrationsController {
   ) {
     return this.forward("/reservations/" + encodeURIComponent(id), req, res);
   }
-  @Get("users/me/tickets") myTickets(@Req() req: VerifiedRequest, @Res() res: Response) {
+  @Get("users/me/tickets") myTickets(
+    @Req() req: VerifiedRequest,
+    @Res() res: Response,
+  ) {
     return this.forward("/users/me/tickets" + queryOf(req), req, res);
   }
   @Get("events/:eventId/tickets") board(
@@ -65,7 +72,10 @@ export class RegistrationsController {
       res,
     );
   }
-  @Post("tickets/check-in") checkIn(@Req() req: VerifiedRequest, @Res() res: Response) {
+  @Post("tickets/check-in") checkIn(
+    @Req() req: VerifiedRequest,
+    @Res() res: Response,
+  ) {
     return this.forward("/tickets/check-in", req, res);
   }
   @Post("events/:eventId/ticket-types") createType(
@@ -73,7 +83,11 @@ export class RegistrationsController {
     @Req() req: VerifiedRequest,
     @Res() res: Response,
   ) {
-    return this.forward("/events/" + encodeURIComponent(id) + "/ticket-types", req, res);
+    return this.forward(
+      "/events/" + encodeURIComponent(id) + "/ticket-types",
+      req,
+      res,
+    );
   }
   @Patch("ticket-types/:ticketTypeId") patchType(
     @Param("ticketTypeId") id: string,
@@ -108,14 +122,22 @@ export class PublicTicketCatalogController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    return this.forward("/events/" + encodeURIComponent(id) + "/ticket-types", req, res);
+    return this.forward(
+      "/events/" + encodeURIComponent(id) + "/ticket-types",
+      req,
+      res,
+    );
   }
   @Get("availability") availability(
     @Param("eventId") id: string,
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    return this.forward("/events/" + encodeURIComponent(id) + "/availability", req, res);
+    return this.forward(
+      "/events/" + encodeURIComponent(id) + "/availability",
+      req,
+      res,
+    );
   }
 
   private forward(path: string, req: Request, res: Response) {

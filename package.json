@@ -6,30 +6,36 @@
   "workspaces": [
     "gateway",
     "services/identity-service",
-    "services/event-service",
-    "shared/libraries/runtime"
+    "shared/libraries/runtime",
+    "services/payment-service",
+    "services/event-service"
   ],
   "engines": {
     "node": ">=24.11 <25"
   },
   "scripts": {
     "check:media-recovery-env": "node scripts/check-media-recovery-env.cjs",
-    "build": "npm run build -w @lamu/runtime && npm run build -w @lamu/identity && npm run build -w @lamu/gateway",
+    "build": "npm run build -w @lamu/runtime && npm run build -w @lamu/identity && npm run build -w @lamu/gateway && npm run build -w @lamu/payment && npm run build -w @lamu/event",
     "typecheck": "npm run build && tsc --noEmit -p tsconfig.tests.json",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage",
-    "generate:contracts": "openapi-typescript shared/contracts/http/identity.openapi.json -o shared/contracts/http/generated/identity.d.ts && openapi-typescript shared/contracts/http/event.openapi.json -o shared/contracts/http/generated/event.d.ts",
+    "generate:contracts": "openapi-typescript shared/contracts/http/identity.openapi.json -o shared/contracts/http/generated/identity.d.ts && openapi-typescript shared/contracts/http/payment.openapi.json -o shared/contracts/http/generated/payment.d.ts && openapi-typescript shared/contracts/http/event.openapi.json -o shared/contracts/http/generated/event.d.ts",
     "contracts:check": "node scripts/check-contracts.cjs",
     "contracts:events": "node scripts/check-event-messages.cjs",
     "test:event": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand tests/event-",
     "test:m1": "node scripts/test-db.cjs --migrate --seed --schema-check --security --coverage",
     "test:compose": "node scripts/compose-smoke.cjs",
     "test:m3": "node scripts/test-m3.cjs",
-    "format:check": "prettier --check \"gateway/src/**/*.ts\" services/identity-service/src/app.ts services/identity-service/src/database.ts services/identity-service/src/main.ts \"services/identity-service/src/common/**/*.ts\" \"services/identity-service/src/modules/**/*.ts\" \"services/identity-service/src/messaging/**/*.ts\" \"shared/libraries/runtime/src/*.ts\" \"tests/**/*.ts\" \"tests/**/*.cjs\" \"scripts/*.cjs\" \"services/identity-service/src/security/**/*.ts\" \"services/identity-service/src/media/**/*.ts\"",
+    "format:check": "prettier --check \"gateway/src/**/*.ts\" services/identity-service/src/app.ts services/identity-service/src/database.ts services/identity-service/src/main.ts \"services/identity-service/src/common/**/*.ts\" \"services/identity-service/src/modules/**/*.ts\" \"services/identity-service/src/messaging/**/*.ts\" \"shared/libraries/runtime/src/*.ts\" \"tests/**/*.ts\" \"tests/**/*.cjs\" \"scripts/*.cjs\" \"services/identity-service/src/security/**/*.ts\" \"services/identity-service/src/media/**/*.ts\" \"services/payment-service/src/**/*.ts\" services/payment-service/prisma.config.ts",
     "test:security": "node scripts/test-db.cjs --migrate --seed --schema-check --security --runTestsByPath tests/recovery.spec.ts tests/media.spec.ts tests/media-recovery-upgrade.spec.ts tests/security-adapters.spec.ts",
     "test:security:compose": "node scripts/test-security-compose.cjs",
     "smoke:cloudinary": "node scripts/test-db.cjs --migrate --cloudinary-smoke --runTestsByPath tests/cloudinary-real.spec.ts",
-    "smoke:gmail": "node scripts/provider-smoke.cjs gmail"
+    "smoke:gmail": "node scripts/provider-smoke.cjs gmail",
+    "test:payment": "node scripts/test-payment-checkout.cjs",
+    "test:payment:integration": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node scripts/test-payment-infra.cjs",
+    "test:payment:db": "node scripts/test-payment-db.cjs",
+    "test:payment:messaging": "node scripts/test-payment-messaging.cjs",
+    "test:payment:checkout": "node scripts/test-payment-checkout.cjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "12.1.0",

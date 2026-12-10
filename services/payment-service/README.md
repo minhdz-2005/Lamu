@@ -1,5 +1,89 @@
 # Payment Service
 
+## Stage 2 PAY-05 hiện tại — 2026-12-10
+
+**PAY-05 IMPLEMENTED / SCOPED VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** `ReservationCreated` có phí tạo đúng một payment PENDING (mock: due = thời điểm xử lý + delay; manual: due NULL), vé miễn phí không tạo payment, tombstone có sẵn tạo FAILED `EVENT_CANCELLED`; marker `processed_messages` và payment cùng một transaction dưới event advisory lock; ACK chỉ sau commit; payload immutable mâu thuẫn → DLQ sau 4 attempts. [Evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10).
+
+```powershell
+npm run test:payment:checkout
+```
+
+Gate comprehensive (cũng là `npm run test:payment`): build runtime/Payment, cấp PostgreSQL disposable qua `scripts/test-db.cjs`, các broker specs tự cấp RabbitMQ disposable; **cần Docker**. Gồm kill/restart compiled worker process. `test:payment:db` và `test:payment:messaging` vẫn chạy riêng với source mới.
+
+Worker opt-in (không tự start trong HTTP `main.ts`), chỉ subscribe `payment.checkout`, dùng chung `paymentConfig` (DATABASE_URL, RABBITMQ_URL, IDENTITY_URL, PAYMENT_SIMULATE_HMAC_SECRET, scheduling):
+
+```powershell
+npm run build -w @lamu/payment
+npm run worker -w @lamu/payment
+```
+
+Chưa có settlement/refund, Outbox relay, handler EventCancelled (PAY-15) hay Compose/rollout worker (PAY-18). Mục PAY-04 bên dưới là lịch sử.
+
+## Stage 2 PAY-04 — 2026-12-02 (lịch sử)
+
+**PAY-04 technical messaging foundation IMPLEMENTED / VERIFIED.** Catalog/schema validation, metadata/properties, durable topology và manual-ACK injected-handler consumer đã qua scoped gates. Base cb01f2b đã merge main@19d8530 (PR #12); EventCancelled giữ canonical producer event-service, schema vẫn strict. Người dùng đã cho phép commit/push PAY-04, chưa triển khai PAY-05. Snapshot trước push: final pre-push/push outcome PENDING; actual hook và remote outcome báo trong chat; [checkpoint hiện hành](docs/PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) và [evidence lịch sử](docs/PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01) tách rõ phạm vi. Audit 25 findings (4 HIGH inherited, 19 MODERATE, 2 LOW, 0 CRITICAL), không vulnerability-free claim.
+
+```powershell
+npm run test:payment:messaging
+```
+
+Runner build rồi chạy units và 8 actual disposable RabbitMQ cases; gồm actual 31s malformed DLQ, restart persistence và 255 ASCII wire boundary. Correlation wire <=255 UTF-8 bytes, DB TEXT không đổi; multibyte boundaries là unit-only. Command test không start production worker hoặc tạo payment/refund. Canonical JSON/schema artifacts cần được giữ tại module-relative runtime path khi packaging sau này.
+
+## Stage 1 — snapshot trước PAY-04
+
+**PAY-03 schema/migrations IMPLEMENTED / VERIFIED.** Stage 1 technical foundation có evidence gates PASS; user đã cho phép commit/push. Snapshot trước commit/push sau lockfile-only cross-spawn 7.1.2 security patch: actual pre-push hook chặn remote nếu full tests/build chưa PASS; kết quả vận hành cuối được báo trong chat. Current audit còn 3 HIGH / 0 CRITICAL effect/Prisma inherited; không security-clean claim. PAY-04 Stage 2 NOT STARTED. [Pre-commit security evidence](docs/PAYMENT_TEST_PLAN.md#pre-commit-security-review-và-lockfile-patch--2026-12-01).
+
+```powershell
+npm run test:payment:db
+```
+
+Command tự tạo PostgreSQL 16 tmpfs riêng, credentials chỉ trong memory, validate/build, chạy DB/migration + foundation suites và cleanup; không đọc .env, không cần RabbitMQ hoặc migrate DB demo. Populated upgrade test harden chính initial schema đã có đủ columns, không giả định legacy backfill.
+
+Hardening từ chối invalid financial rows và rollback schema, nhưng Prisma failed migration history vẫn cần reviewed repair/resolve workflow trước deploy retry. Không tự sửa/reset/backfill dữ liệu hoặc mutate migration history.
+
+## PAY-02 — evidence foundation 2026-11-30
+
+**VERIFIED foundation; mandatory CONSTRAINTS gates PASS.** Full root regression: 36 suites / 226 tests PASS, 0 fail; baseline optional provider skips còn 1 suite / 3 tests. Real dependency readiness/outage/recovery PASS. Audit bổ sung vẫn FAIL 4 HIGH kế thừa effect/Prisma; [evidence và giới hạn](docs/PAYMENT_TEST_PLAN.md#kết-quả-nghiệm-thu-cuối-pay-02-foundation--2026-11-30). Đây là evidence PAY-02 trước khi mở riêng PAY-03; không suy thành toàn Stage 1 Done.
+
+Đã có NestJS HTTP bootstrap, validated config, `/healthz` liveness và `/readyz` kiểm PostgreSQL + RabbitMQ. PAY-03 schema/migrations hiện IMPLEMENTED và focused verified; business endpoints, consumer/topology, mock settlement hoặc refund chưa có. Phần nghiệp vụ bên dưới mô tả target, chưa triển khai.
+
+Từ repository root:
+
+```powershell
+npm run build -w @lamu/runtime
+npm run build -w @lamu/payment
+npm run start -w @lamu/payment
+npm run test:payment
+npm run test:payment:integration
+```
+
+Nghiệm thu real dependency: `npm run test:payment:integration` tự tạo PostgreSQL/RabbitMQ disposable, kiểm healthy/outage/recovery/sai credentials và dọn tài nguyên. Cần Docker Desktop/Linux engine. Credentials chỉ trong bộ nhớ, không đọc `.env`, không tạo bảng Payment. [Evidence hiện hành](docs/PAYMENT_TEST_PLAN.md#tái-kiểm-tra-pay-02-trên-hạ-tầng-biệt-lập--2026-11-30).
+
+Full root regression có browser tests qua Next → Gateway → Identity. Build frontend với auth mode thật trước khi chạy disposable runner; Next thay giá trị public env ở build time, đặt env chỉ lúc start không đủ:
+
+```powershell
+$env:NEXT_PUBLIC_AUTH_MODE = "real"
+npm --prefix frontend run build
+npm run test:m1
+```
+
+Trước start, cung cấp environment riêng cho Payment; không dùng nhầm Identity DATABASE_URL. Không tự đọc file `.env` hoặc có credential fallback. Liveness vẫn200 khi dependency down; readiness503 sanitized. Chưa tích hợp Payment container vào Compose trong PAY-02.
+
+| Environment                          | Quy định                                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------- |
+| DATABASE_URL                         | Bắt buộc postgres/postgresql URL tới payment_db, có database path             |
+| RABBITMQ_URL                         | Bắt buộc amqp/amqps URL, credentials lấy từ môi trường                        |
+| IDENTITY_URL                         | Bắt buộc HTTP(S) base URL, không credentials/query/hash                       |
+| PAYMENT_SIMULATE_HMAC_SECRET         | Bắt buộc >=32bytes, không placeholder; chỉ validate config, chưa simulate API |
+| PORT                                 | Default8080;1..65535                                                          |
+| PAYMENT_PROBE_TIMEOUT_MS             | Default3000;1..60000ms; timeout và abort transport                            |
+| RATE_LIMIT_MAX / AUTH_RATE_LIMIT_MAX | Default100/20;1..100000                                                       |
+| PAYMENT_PROVIDER_MODE                | mock hoặc manual; defaultmock, chưa có provider runtime                       |
+| PAYMENT_MOCK_DELAY_SECONDS           | Default5; positive integer, nhỏ hơn TTL                                       |
+| RESERVATION_HOLD_TTL_SECONDS         | Default120; positive integer                                                  |
+
+Readiness chỉ SELECT1 qua pg và handshake/close AMQP, không domain writes/assert queue/exchange. Shared runtime setup cung cấp request ID, Helmet, rate limiting, validation/error filter và shutdown hooks. Unit/HTTP/transport-failure/built-startup tests PASS; healthy real DB+broker và full regression PAY-02 đã có evidence; thay đổi PAY-03 vẫn cần các gate cuối riêng. Xem [evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-02--2026-11-30).
+
 Một câu: ghi nhận **một lượt giữ chỗ có phí đã trả hay chưa**, và hoàn tiền khi sự kiện bị hủy. Database: `payment_db`.
 
 `reservation_id`, `user_id`, `event_id`, `organization_id` ở đây là ID tham chiếu, không có FK chéo.
@@ -23,13 +107,13 @@ Một câu: ghi nhận **một lượt giữ chỗ có phí đã trả hay chưa
 
 Nguồn hợp đồng là [docs/api/catalog.md](../../docs/api/catalog.md). Bảng này không định nghĩa API mới.
 
-| API | Dùng để làm gì | Ai gọi | Quyền |
-|---|---|---|---|
-| `GET /internal/payments/{paymentId}` | Trạng thái một giao dịch | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ |
-| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát | Lời gọi trong network nội bộ | Nội bộ |
-| `POST /internal/payments/{paymentId}/simulate` | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm | Người vận hành demo | Nội bộ |
-| `POST /internal/payments/{paymentId}/refund` | Hoàn tiền toàn phần hoặc một phần; bản MUST chỉ dùng cho luồng tự động khi sự kiện bị hủy | Lời gọi trong network nội bộ | `payment.refund` |
-| `GET /healthz` | Cho Docker biết service đã sẵn sàng | Docker Compose | Không qua cổng vào |
+| API                                                     | Dùng để làm gì                                                                            | Ai gọi                                                   | Quyền              |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
+| `GET /internal/payments/{paymentId}`                    | Trạng thái một giao dịch                                                                  | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ             |
+| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát                                 | Lời gọi trong network nội bộ                             | Nội bộ             |
+| `POST /internal/payments/{paymentId}/simulate`          | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm              | Người vận hành demo                                      | Nội bộ             |
+| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền toàn phần hoặc một phần; bản MUST chỉ dùng cho luồng tự động khi sự kiện bị hủy | Lời gọi trong network nội bộ                             | `payment.refund`   |
+| `GET /healthz`                                          | Liveness: process còn sống; không kiểm dependency                                         | Docker Compose                                           | Không qua cổng vào |
 
 Bốn API trên là toàn bộ phần cổng của service này; frontend không gọi bất kỳ API nào trong số đó trực tiếp.
 
@@ -37,20 +121,33 @@ Chưa làm trong 4 tuần (STRETCH): tạo giao dịch bằng lệnh gọi trự
 
 ## Nhận tin đến
 
-| Thông báo | Từ ai | Phần này làm gì |
-|---|---|---|
-| `ReservationCreated` | Vé & chỗ ngồi | Tạo giao dịch ở trạng thái chờ, nhớ cả `event_id` và `organization_id` từ tin, rồi cho cổng giả lập trả kết quả |
-| `EventCancelled` | Sự kiện | Hoàn 100% mọi giao dịch thành công của sự kiện đó; giao dịch còn chờ thì chuyển sang thất bại và không thu tiền nữa |
+| Thông báo            | Từ ai         | Phần này làm gì                                                                                                     |
+| -------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ReservationCreated` | Vé & chỗ ngồi | Tạo giao dịch ở trạng thái chờ, nhớ cả `event_id` và `organization_id` từ tin, rồi cho cổng giả lập trả kết quả     |
+| `EventCancelled`     | Sự kiện       | Hoàn 100% mọi giao dịch thành công của sự kiện đó; giao dịch còn chờ thì chuyển sang thất bại và không thu tiền nữa |
 
 ## Báo tin đi
 
-| Thông báo | Khi nào | Ai nghe trong bản MUST |
-|---|---|---|
-| `PaymentSucceeded` | Giao dịch thành công **và lượt giữ chỗ còn hạn**. Hết hạn thì không phát tin này, mà phát `RefundCompleted` | Vé & chỗ ngồi |
-| `PaymentFailed` | Giao dịch thất bại | Vé & chỗ ngồi |
-| `RefundCompleted` | Đã hoàn tiền: tự hoàn khi sự kiện bị hủy, hoặc hoàn theo lệnh ops ở endpoint nội bộ | chưa có |
+| Thông báo          | Khi nào                                                                                                     | Ai nghe trong bản MUST |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `PaymentSucceeded` | Giao dịch thành công **và lượt giữ chỗ còn hạn**. Hết hạn thì không phát tin này, mà phát `RefundCompleted` | Vé & chỗ ngồi          |
+| `PaymentFailed`    | Giao dịch thất bại                                                                                          | Vé & chỗ ngồi          |
+| `RefundCompleted`  | Đã hoàn tiền: tự hoàn khi sự kiện bị hủy, hoặc hoàn theo lệnh ops ở endpoint nội bộ                         | chưa có                |
 
 `ReservationCreated` mang `expires_at`, nên phần này biết hạn giữ chỗ mà không phải hỏi lại. Hai quy tắc chốt ở [docs/architecture.md §4.2](../../docs/architecture.md):
 
 - Chuẩn bị chốt thành công mà `now > expires_at` → ghi `SUCCEEDED`, tự tạo một `refunds` toàn phần, phát `RefundCompleted`, **không** phát `PaymentSucceeded`.
-- Nhận `EventCancelled` mà giao dịch còn `PENDING` → chuyển thẳng `FAILED`, **không** phát `PaymentSucceeded`. Đang hủy thì đừng thu tiền nữa.
+- Nhận `EventCancelled` mà giao dịch còn `PENDING` → chuyển thẳng `FAILED`, **không** phát `PaymentSucceeded` hay `PaymentFailed` (`DEC-08`). Đang hủy thì đừng thu tiền nữa.
+
+## Bộ tài liệu thiết kế & triển khai (`Stage 0`)
+
+- [Phân tích hiện trạng Repository](docs/PAYMENT_REPOSITORY_ANALYSIS.md)
+- [Phân tích Yêu cầu Nghiệp vụ & Phi nghiệp vụ](docs/PAYMENT_REQUIREMENTS_ANALYSIS.md)
+- [Product Backlog đã tinh chỉnh (`PAY-01` – `PAY-29`)](docs/PAYMENT_PRODUCT_BACKLOG_REFINED.md)
+- [Thiết kế Kiến trúc](docs/PAYMENT_ARCHITECTURE_DESIGN.md)
+- [Đặc tả Kỹ thuật Chi tiết](docs/PAYMENT_TECHNICAL_SPECIFICATION.md)
+- [Kế hoạch Triển khai (`Stage 0` – `Stage 6`)](docs/PAYMENT_IMPLEMENTATION_PLAN.md)
+- [Kế hoạch Kiểm thử](docs/PAYMENT_TEST_PLAN.md)
+- [Sổ Quyết định Kỹ thuật (`DEC-01` – `DEC-11`)](docs/PAYMENT_DECISION_REGISTER.md)
+- [Tiêu chuẩn Kỹ thuật & Clean Code](docs/PAYMENT_ENGINEERING_STANDARDS.md)
+- [Ma trận Truy vết Yêu cầu](docs/PAYMENT_TRACEABILITY_MATRIX.md)

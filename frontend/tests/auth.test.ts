@@ -1,5 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { formatIdentityError } from "../src/lib/errors";
 import {
   sanitizeNext,
   setSession,
@@ -184,7 +185,13 @@ test("F02: writers use exclusive Web Lock with deadline and localize lock timeou
         },
       },
     });
-    await assert.rejects(clearSession(), /Phiên đang được cập nhật/);
+    await assert.rejects(clearSession(), (error) => {
+      assert.equal(
+        formatIdentityError(error),
+        "Phiên đang được cập nhật ở tab khác. Hãy chờ rồi thử lại.",
+      );
+      return true;
+    });
     assert.equal(getAccessToken(), "a");
   } finally {
     if (prior) Object.defineProperty(navigator, "locks", prior);

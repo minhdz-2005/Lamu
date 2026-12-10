@@ -698,15 +698,27 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     if (!event) throw new HttpError(404, "NOT_FOUND", "Không tìm thấy event.");
     const key = req.headers.get("idempotency-key");
     if (!key) throw new HttpError(400, "IDEMPOTENCY_KEY_REQUIRED", "Thiếu header Idempotency-Key.");
-    const existing = store.reservations.find((r) => r.idempotency_key === key);
-    if (existing) {
-      settleReservation(existing);
-      return json(viewOfCreateResult(existing), 200, requestId);
-    }
-    if (event.status !== "PUBLISHED") throw new HttpError(409, "SALES_CLOSED", "Sự kiện chưa mở bán hoặc đã đóng bán.");
-
     const body = await readBody(req);
     const rawItems = Array.isArray(body.items) ? (body.items as { ticket_type_id?: string; quantity?: number }[]) : [];
+    const payloadHash = createHash("sha256")
+      .update(JSON.stringify(rawItems.map((i) => ({ id: asString(i.ticket_type_id), qty: asNumber(i.quantity) }))))
+      .digest("hex");
+    const existingRecord = store.reservationIdempotency[key];
+    if (existingRecord) {
+      if (
+        existingRecord.user_id !== user.id ||
+        existingRecord.event_id !== event.id ||
+        existingRecord.payload_hash !== payloadHash
+      ) {
+        throw new HttpError(409, "CONFLICT", "Idempotency-Key đã dùng cho yêu cầu khác.");
+      }
+      const existing = store.reservations.find((r) => r.id === existingRecord.reservation_id);
+      if (existing) {
+        settleReservation(existing);
+        return json(viewOfCreateResult(existing), 200, requestId);
+      }
+    }
+    if (event.status !== "PUBLISHED") throw new HttpError(409, "SALES_CLOSED", "Sự kiện chưa mở bán hoặc đã đóng bán.");
     if (!rawItems.length) throw new HttpError(400, "VALIDATION_FAILED", "Chọn ít nhất một loại vé.");
 
     const items = rawItems.map((item) => {
@@ -736,7 +748,12 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
       payment_ready_at: iso(new Date(Date.now() + PAYMENT_DELAY_SECONDS * 1000)), registration_id: null,
     };
     store.reservations.push(reservation);
-    store.idempotency[key] = reservation.id;
+    store.reservationIdempotency[key] = {
+      reservation_id: reservation.id,
+      user_id: user.id,
+      event_id: event.id,
+      payload_hash: payloadHash,
+    };
 
     if (Number(total) === 0) {
       // Quyết định 2: vé miễn phí confirm ngay trong cùng "transaction".
@@ -819,7 +836,7 @@ async function handle(req: NextRequest, path: string[]): Promise<Response> {
     }
     if (ticket.status === "VOIDED") throw new HttpError(409, "TICKET_VOIDED", "Vé đã bị hủy vì sự kiện bị hủy.");
     if (ticket.status === "USED") {
-      throw new HttpError(409, "ALREADY_CHECKED_IN", `Mã vé đã được check-in lúc ${hhmm(ticket.checked_in_at)}.`);
+      throw new HttpError(409, "ALREADY_CHECKED_IN", `Mã vé đã được check-in lúc ${ticket.checked_in_at ?? "—"}.`);
     }
     ticket.status = "USED";
     ticket.checked_in_at = iso(new Date());

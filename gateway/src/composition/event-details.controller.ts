@@ -24,15 +24,23 @@ export class EventDetailsController {
   constructor(
     @Inject(GATEWAY_CONFIG) private readonly config: Config,
     @Inject(EVENT_URL) private readonly eventUrl: string | undefined,
-    @Inject(REGISTRATION_URL) private readonly registrationUrl: string | undefined,
+    @Inject(REGISTRATION_URL)
+    private readonly registrationUrl: string | undefined,
   ) {}
 
-  @Get(":slug/details") async details(@Param("slug") slug: string, @Res() res: Response) {
+  @Get(":slug/details") async details(
+    @Param("slug") slug: string,
+    @Res() res: Response,
+  ) {
     const requestId = String(res.getHeader("X-Request-Id"));
     const degraded: Source[] = [];
 
     const fetched = this.eventUrl
-      ? await this.get(this.eventUrl, "/public/events/" + encodeURIComponent(slug), requestId)
+      ? await this.get(
+          this.eventUrl,
+          "/public/events/" + encodeURIComponent(slug),
+          requestId,
+        )
       : null;
     // A slug that does not exist (or a DRAFT) is an answer, not an outage.
     if (fetched?.status === 404) fail(404, "NOT_FOUND", "Event not found");
@@ -83,7 +91,11 @@ export class EventDetailsController {
     return res?.status === 200 && Array.isArray(res.body) ? res.body : null;
   }
 
-  private async get(base: string, path: string, requestId: string): Promise<Fetched> {
+  private async get(
+    base: string,
+    path: string,
+    requestId: string,
+  ): Promise<Fetched> {
     try {
       const res = await fetch(base.replace(/\/$/, "") + path, {
         headers: { "x-request-id": requestId },

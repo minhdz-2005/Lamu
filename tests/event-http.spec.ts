@@ -23,7 +23,8 @@ const untouched = new Proxy(allowed, {
   get(target, prop) {
     if (prop in target) return target[prop as keyof typeof target];
     // Nest probes providers for lifecycle hooks; only data access is an error.
-    if (dataAccess.includes(String(prop))) throw new Error(`database touched: ${String(prop)}`);
+    if (dataAccess.includes(String(prop)))
+      throw new Error(`database touched: ${String(prop)}`);
     return undefined;
   },
 }) as unknown as Database;
@@ -61,7 +62,10 @@ describe("Event Service HTTP boundary", () => {
   it("protected routes need exactly one UUID X-User-Id (401)", async () => {
     const missing = await api().post("/events").send(body).expect(401);
     expect(code(missing)).toBe("UNAUTHENTICATED");
-    await api().get(`/organizations/${org}/events`).set("X-User-Id", "abc").expect(401);
+    await api()
+      .get(`/organizations/${org}/events`)
+      .set("X-User-Id", "abc")
+      .expect(401);
   });
 
   it("body, unknown fields and time offsets are validated (400)", async () => {
@@ -80,7 +84,11 @@ describe("Event Service HTTP boundary", () => {
 
   it("PATCH needs a numeric If-Match", async () => {
     const id = "44444444-4444-4444-8444-444444444444";
-    await api().patch(`/events/${id}`).set("X-User-Id", user).send({ title: "x" }).expect(400);
+    await api()
+      .patch(`/events/${id}`)
+      .set("X-User-Id", user)
+      .send({ title: "x" })
+      .expect(400);
     await api()
       .patch(`/events/${id}`)
       .set("X-User-Id", user)
@@ -91,20 +99,31 @@ describe("Event Service HTTP boundary", () => {
 
   it("malformed ids and slugs answer 404 like unknown ones", async () => {
     await api().get("/events/abc").set("X-User-Id", user).expect(404);
-    await api().get("/organizations/abc/events").set("X-User-Id", user).expect(404);
+    await api()
+      .get("/organizations/abc/events")
+      .set("X-User-Id", user)
+      .expect(404);
     await api().get("/public/events/A_B").expect(404);
   });
 
   it("query parameters are whitelisted and bounded", async () => {
-    await api().get(`/organizations/${org}/events?page=1`).set("X-User-Id", user).expect(400);
-    await api().get(`/organizations/${org}/events?limit=101`).set("X-User-Id", user).expect(400);
+    await api()
+      .get(`/organizations/${org}/events?page=1`)
+      .set("X-User-Id", user)
+      .expect(400);
+    await api()
+      .get(`/organizations/${org}/events?limit=101`)
+      .set("X-User-Id", user)
+      .expect(400);
     await api().get("/public/events?status=DRAFT").expect(400);
     await api().get("/public/events?from=2026-12-01T00:00:00").expect(400);
     await api().get("/public/events?organization=acme").expect(400);
   });
 
   it("internal D09 context rejects a malformed id with 400 (service caller)", async () => {
-    const res = await api().get("/internal/events/abc/authorization-context").expect(400);
+    const res = await api()
+      .get("/internal/events/abc/authorization-context")
+      .expect(400);
     expect(code(res)).toBe("VALIDATION_FAILED");
   });
 

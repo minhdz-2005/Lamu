@@ -41,7 +41,9 @@ const failure = (work: () => unknown) => {
 
 describe("Public event list organization filter", () => {
   it("accepts a UUID and normalizes its case", () => {
-    expect(parsePublicQuery({ organization: org.toUpperCase() }).organization).toBe(org);
+    expect(
+      parsePublicQuery({ organization: org.toUpperCase() }).organization,
+    ).toBe(org);
     expect(parsePublicQuery({}).organization).toBeUndefined();
   });
 
@@ -49,9 +51,9 @@ describe("Public event list organization filter", () => {
     expect(failure(() => parsePublicQuery({ organization: "acme" }))).toBe(
       "400 VALIDATION_FAILED",
     );
-    expect(failure(() => parsePublicQuery({ organization: org.slice(0, -1) }))).toBe(
-      "400 VALIDATION_FAILED",
-    );
+    expect(
+      failure(() => parsePublicQuery({ organization: org.slice(0, -1) })),
+    ).toBe("400 VALIDATION_FAILED");
     expect(failure(() => parsePublicQuery({ organization: [org, org] }))).toBe(
       "400 VALIDATION_FAILED",
     );
@@ -63,7 +65,10 @@ describe("Public event list organization filter", () => {
     await events.publicList(parsePublicQuery({ q: "Hội" }));
     expect(clauses[0]).not.toHaveProperty("organization_id");
     await events.publicList(parsePublicQuery({ organization: org }));
-    expect(clauses[1]).toMatchObject({ status: "PUBLISHED", organization_id: org });
+    expect(clauses[1]).toMatchObject({
+      status: "PUBLISHED",
+      organization_id: org,
+    });
     expect(clauses[1]).not.toHaveProperty("OR");
   });
 

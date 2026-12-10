@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RefundCompleted v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "version", "occurred_at", "aggregate_type", "aggregate_id", "producer", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "RefundCompleted" },
+    "version": { "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "aggregate_type": { "const": "refund" },
+    "aggregate_id": { "type": "string", "format": "uuid" },
+    "producer": { "const": "payment" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["refund_id", "payment_id", "reservation_id", "event_id", "organization_id", "amount", "currency"],
+      "properties": {
+        "refund_id": { "type": "string", "format": "uuid" },
+        "payment_id": { "type": "string", "format": "uuid" },
+        "reservation_id": { "type": "string", "format": "uuid" },
+        "event_id": { "type": "string", "format": "uuid" },
+        "organization_id": { "type": "string", "format": "uuid" },
+        "amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 }
+      }
+    }
+  }
+}

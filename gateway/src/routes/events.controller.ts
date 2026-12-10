@@ -73,14 +73,22 @@ export class EventsController {
     @Req() req: VerifiedRequest,
     @Res() res: Response,
   ) {
-    return this.forward("/events/" + encodeURIComponent(id) + "/publish", req, res);
+    return this.forward(
+      "/events/" + encodeURIComponent(id) + "/publish",
+      req,
+      res,
+    );
   }
   @Post("events/:eventId/cancel") cancel(
     @Param("eventId") id: string,
     @Req() req: VerifiedRequest,
     @Res() res: Response,
   ) {
-    return this.forward("/events/" + encodeURIComponent(id) + "/cancel", req, res);
+    return this.forward(
+      "/events/" + encodeURIComponent(id) + "/cancel",
+      req,
+      res,
+    );
   }
   @Get("organizations/:orgId/events") list(
     @Param("orgId") org: string,
