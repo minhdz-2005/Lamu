@@ -165,14 +165,16 @@ export function decodePaymentDelivery(
   });
 }
 
-export function paymentPublication(
-  event: PaymentEnvelope,
-  context: TransportContext = {},
-): Readonly<{
+export type Publication = Readonly<{
   exchange: string;
   routingKey: string;
   options: Options.Publish;
-}> {
+}>;
+
+export function paymentPublication(
+  event: PaymentEnvelope,
+  context: TransportContext = {},
+): Publication {
   if (!validatePaymentEvent(event))
     throw new PaymentContractError("INVALID_EVENT");
   if (event.producer !== "payment")
