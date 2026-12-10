@@ -37,17 +37,17 @@ export function Modal({
       }}
     >
       <div className="card modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={panel}>
-        <div className="spread" style={{ marginBottom: 12 }}>
+        <div className="spread" style={{ marginBottom: 16, paddingBottom: 12, borderBottom: "1px solid var(--border)" }}>
           <h2 id="modal-title" style={{ margin: 0 }}>
             {title}
           </h2>
-          <Button size="sm" onClick={onClose} aria-label="Đóng">
+          <Button size="sm" className="btn-ghost" onClick={onClose} aria-label="Đóng">
             ✕
           </Button>
         </div>
         {children}
         {footer && (
-          <div className="row" style={{ justifyContent: "flex-end", marginTop: 16 }}>
+          <div className="row" style={{ justifyContent: "flex-end", marginTop: 20, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
             {footer}
           </div>
         )}

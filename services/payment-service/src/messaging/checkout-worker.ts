@@ -8,6 +8,15 @@ import { PostgresPaymentRepository } from "../infrastructure/payment.repository"
 import { createPaymentHandler } from "../application/create-payment";
 import { declarePaymentTopology } from "./topology";
 import { consumePaymentQueue } from "./consumer";
+import { PostgresSettlementRepository } from "../infrastructure/settlement.repository";
+import {
+  startMockSettlementPoller,
+  type MockSettlementPoller,
+} from "./mock-settlement.worker";
+
+// PAY-07: due payments are found within a second of settlement_due_at.
+const MOCK_POLL_INTERVAL_MS = 1000;
+const MOCK_BATCH_SIZE = 50;
 
 type Outcome = "stopped" | "transport" | "cleanup-failed";
 export interface CheckoutWorker {
@@ -22,6 +31,7 @@ export async function startPaymentCheckoutWorker(
   let connection: ChannelModel | undefined;
   let channel: Channel | undefined;
   let subscription: Awaited<ReturnType<typeof consumePaymentQueue>> | undefined;
+  let poller: MockSettlementPoller | undefined;
   let started = false;
   let closing = false;
   let transportFailed = false;
@@ -34,6 +44,7 @@ export async function startPaymentCheckoutWorker(
   async function release(): Promise<void> {
     let failed = false;
     const operations = [
+      () => poller?.stop(),
       () => subscription?.stop(),
       () => channel?.close(),
       () => connection?.close(),
@@ -99,6 +110,17 @@ export async function startPaymentCheckoutWorker(
       },
     );
     requireTransport();
+    if (config.providerMode === "mock")
+      poller = startMockSettlementPoller(
+        new PostgresSettlementRepository(database),
+        {
+          intervalMs: MOCK_POLL_INTERVAL_MS,
+          batchSize: MOCK_BATCH_SIZE,
+          report(failure) {
+            console.error(JSON.stringify(failure));
+          },
+        },
+      );
     started = true;
     return {
       completion,

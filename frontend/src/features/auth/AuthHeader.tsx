@@ -49,59 +49,16 @@ export function AuthHeader({ theme, onToggleTheme }: AuthHeaderProps) {
       </button>
       <style>{`
       .lamu-auth-theme {
-        --font-main: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        
-        /* Light theme tokens */
-        --bg: #FFFFFF;
-        --bg-subtle: #FAF9F6;
-        --surface-subtle: #F7F6F2;
-        --card-bg: #FFFFFF;
-        --border: #E9E7E0;
-        --border-input: #D4D1C7;
-        --text-main: #20201D;
-        --text-sub: #4F4F49;
-        --text-muted: #77766F;
-        --btn-primary-bg: #22221F;
-        --btn-primary-text: #FFFFFF;
-        --btn-primary-hover: #33332D;
-        --sage: #49735E;
-        --sage-soft: #E9F0E9;
-        --accent: #E9A45B;
-        --accent-soft: #FDF4E9;
-        --error-border: #D9534F;
-        --error-bg: #FDF2F2;
-        --error-text: #9E2B2B;
-        --card-shadow: 0 4px 20px -2px rgba(32, 32, 29, 0.05), 0 2px 6px -1px rgba(32, 32, 29, 0.03);
-        --card-radius: 22px;
-        --input-radius: 12px;
-        --tab-radius: 10px;
-      }
-      [data-theme="dark"] .lamu-auth-theme {
-        --bg: #171815;
-        --bg-subtle: #1C1D19;
-        --surface-subtle: #272823;
-        --card-bg: #20211D;
-        --border: #373831;
-        --border-input: #46483E;
-        --text-main: #F4F2EB;
-        --text-sub: #AAA99F;
-        --text-muted: #8E8D84;
-        --btn-primary-bg: #F3F1E9;
-        --btn-primary-text: #171815;
-        --btn-primary-hover: #E2DFD5;
-        --sage: #A3C4AA;
-        --sage-soft: #233127;
-        --accent: #EFB876;
-        --accent-soft: #382C1D;
-        --error-border: #E57373;
-        --error-bg: #2E1A1A;
-        --error-text: #FCA5A5;
-        --card-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+        --font-main: var(--font-sans);
+        --surface-subtle: var(--surface-2);
+        --text-main: var(--text);
+        --text-sub: var(--text-soft);
+        --sage: var(--secondary);
       }
       .lamu-auth-theme button { font-family: var(--font-main); cursor: pointer; }
       .lamu-auth-theme button:disabled { opacity: .65; cursor: not-allowed; }
       .lamu-auth-theme button:focus-visible, .lamu-auth-theme a:focus-visible, .lamu-auth-theme summary:focus-visible { outline: 2px solid var(--sage); outline-offset: 3px; }
-      .lamu-auth-header { max-width: 1200px; min-height: 108px; margin: 0 auto; padding: 24px 28px; display: flex; align-items: center; gap: 16px; background: var(--bg); color: var(--text-main); font: 13.5px/1.5 var(--font-main); }
+      .lamu-auth-header { position: sticky; top: 0; z-index: 40; max-width: 1320px; min-height: var(--header-h); margin: 0 auto; padding: 12px 28px; display: flex; align-items: center; gap: 16px; background: var(--glass-bg); backdrop-filter: blur(14px) saturate(150%); -webkit-backdrop-filter: blur(14px) saturate(150%); border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent); color: var(--text-main); font: 13.5px/1.5 var(--font-main); }
       .lamu-auth-logo { display: inline-flex; align-items: center; margin-right: auto; flex-shrink: 0; }
       .lamu-auth-logo img { display: block; max-width: 100%; height: auto; }
       .lamu-auth-logo .lamu-auth-darkLogo { display: none; }

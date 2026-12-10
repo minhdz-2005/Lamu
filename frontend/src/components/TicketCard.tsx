@@ -64,15 +64,15 @@ export function TicketCard({
       </div>
 
       <div className="row no-print">
-        <Button size="sm" onClick={copy}>
+        <Button size="sm" variant="primary" className="btn-pill" onClick={copy}>
           Sao chép mã
         </Button>
-        <Button size="sm" onClick={() => onPrint?.(ticket)}>
+        <Button size="sm" className="btn-pill" onClick={() => onPrint?.(ticket)}>
           In vé
         </Button>
         {slug ? (
-          <Link href={`/events/${slug}`} className="btn btn-sm" style={{ padding: "6px 10px" }}>
-            Xem sự kiện
+          <Link href={`/events/${slug}`} className="btn btn-ghost btn-sm btn-pill">
+            Xem sự kiện ↗
           </Link>
         ) : (
           <Badge tone="warn">chưa có link sự kiện</Badge>

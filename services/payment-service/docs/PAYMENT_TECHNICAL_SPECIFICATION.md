@@ -157,7 +157,9 @@ Outbox trong cùng TX domain, publish sau commit, không giữ row lock khi ch�
 
 Consumer marker+domain cùng TX, ACK sau commit. Retry in-process1s->5s->25s, rồi nack(requeue=false) sang DLQ, không requeue=true/hotloop. DEC-18 ACCEPTED: một initial attempt + 3 retries sau 1s/5s/25s = 4 attempts; mỗi failed transaction kết thúc trước thời gian chờ. Replay thủ công cùng message_id; không xóa marker để force effect lặp. Outbox retries khác consumer retry/DLQ; không nack outbox DB row.
 
-## 5. Transaction protocols (DEC-12..DEC-21 ACCEPTED; chưa implementation)
+## 5. Transaction protocols (DEC-12..DEC-21 ACCEPTED)
+
+> Triển khai 2026-12-10: Create (PAY-05), Poller và Settle cho mock success/failure (PAY-07/08/09, `src/infrastructure/settlement.repository.ts`). Late success (PAY-14), Refund, Cancel, Relay vẫn chưa triển khai; poller loại payment đã quá hạn khỏi candidate và để PENDING.
 
 DEC-13: READ COMMITTED, cùng pinned transaction; acquire event-scoped transaction advisory lock bằng statement riêng rồi read tombstone ở statement sau. Không session lock lưu qua pool. Key namespace/hash/mapping phải được review; hash collisions chỉ serialize thêm, mọi path phải dùng cùng mapping. Dùng event->dedupe->payment lock order thống nhất; cancel lock nhiều payments theo UUID order.
 

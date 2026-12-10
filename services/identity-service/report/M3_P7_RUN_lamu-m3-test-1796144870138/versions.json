@@ -1,0 +1,18 @@
+{
+  "project": "lamu-m3-test-1796144870138",
+  "mode": "full",
+  "recorded_at_utc": "2026-12-01T17:08:02.746Z",
+  "node": "v22.15.0",
+  "images": [
+    {
+      "service": "rabbitmq",
+      "image": "sha256:598b474e2511f37a7408f3fa580f002684638f4ad6401395102b51e3209a9a51"
+    },
+    {
+      "service": "identity-db",
+      "image": "sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e"
+    }
+  ],
+  "broker_version": "4.4.0",
+  "node_identity": "rabbit@rabbitmq"
+}

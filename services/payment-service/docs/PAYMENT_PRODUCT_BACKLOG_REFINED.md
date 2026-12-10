@@ -139,49 +139,49 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 
 ## PAY-06 — Quản lý vòng đời giao dịch
 
-| Trường                         | Nội dung                                                                                                                                                               |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PBI ID / Epic                  | PAY-06 / EP-02                                                                                                                                                         |
-| Loại                           | User Story                                                                                                                                                             |
-| Title                          | Quản lý vòng đời giao dịch                                                                                                                                             |
-| User Story nguồn               | Là Người vận hành, tôi muốn ngăn chuyển trạng thái sai và settlement trùng.                                                                                            |
-| Business Value                 | ngăn chuyển trạng thái sai và settlement trùng.                                                                                                                        |
-| Priority / Scope / Story Point | P0 / MUST / 3                                                                                                                                                          |
-| Sprint gốc / Stage đóng        | 2 / 2                                                                                                                                                                  |
-| Dependencies nguồn             | 03                                                                                                                                                                     |
-| Dependencies tinh chỉnh        | PAY-01 cho pure domain; PAY-03 cho persistence                                                                                                                         |
-| Business Rules / Source        | BR-PAY-03; BR-FMT-11; BR-PAY-03                                                                                                                                        |
-| Acceptance Criteria nguồn      | Chỉ PENDING → SUCCEEDED hoặc FAILED; trạng thái cuối bất biến; simulate lặp trả 409; cạnh tranh chỉ một kết quả; refund lưu bảng riêng, không tạo trạng thái REFUNDED. |
-| Acceptance Criteria tinh chỉnh | Given terminal payment; When settle lại; Then status bất biến, simulate409, worker no-op không outbox mới; không REFUNDED status.                                      |
-| Related Files                  | src/domain/money.ts; src/domain/payment.ts                                                                                                                             |
-| Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                    |
-| Test Cases                     | 06,08,33                                                                                                                                                               |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                                                                                   |
-| Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                            |
-| Definition of Done             | Kế thừa baseline                                                                                                                                                       |
+| Trường                         | Nội dung                                                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PBI ID / Epic                  | PAY-06 / EP-02                                                                                                                                                            |
+| Loại                           | User Story                                                                                                                                                                |
+| Title                          | Quản lý vòng đời giao dịch                                                                                                                                                |
+| User Story nguồn               | Là Người vận hành, tôi muốn ngăn chuyển trạng thái sai và settlement trùng.                                                                                               |
+| Business Value                 | ngăn chuyển trạng thái sai và settlement trùng.                                                                                                                           |
+| Priority / Scope / Story Point | P0 / MUST / 3                                                                                                                                                             |
+| Sprint gốc / Stage đóng        | 2 / 2                                                                                                                                                                     |
+| Dependencies nguồn             | 03                                                                                                                                                                        |
+| Dependencies tinh chỉnh        | PAY-01 cho pure domain; PAY-03 cho persistence                                                                                                                            |
+| Business Rules / Source        | BR-PAY-03; BR-FMT-11; BR-PAY-03                                                                                                                                           |
+| Acceptance Criteria nguồn      | Chỉ PENDING → SUCCEEDED hoặc FAILED; trạng thái cuối bất biến; simulate lặp trả 409; cạnh tranh chỉ một kết quả; refund lưu bảng riêng, không tạo trạng thái REFUNDED.    |
+| Acceptance Criteria tinh chỉnh | Given terminal payment; When settle lại; Then status bất biến, simulate409, worker no-op không outbox mới; không REFUNDED status.                                         |
+| Related Files                  | src/domain/money.ts; src/domain/payment.ts; src/infrastructure/payment-lifecycle.ts; prisma/migrations/202612100001_payment_final_status                                  |
+| Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                       |
+| Test Cases                     | 06,08,33                                                                                                                                                                  |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10 (xem Evidence PAY-06 trong PAYMENT_TEST_PLAN.md): domain + guard DB; simulate 409 thuộc PAY-11, settle/outbox thuộc PAY-07/08/09 |
+| Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                               |
+| Definition of Done             | Kế thừa baseline                                                                                                                                                          |
 
 ## PAY-07 — Mock Payment Provider
 
-| Trường                         | Nội dung                                                                                                                                                                      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PBI ID / Epic                  | PAY-07 / EP-03                                                                                                                                                                |
-| Loại                           | User Story                                                                                                                                                                    |
-| Title                          | Mock Payment Provider                                                                                                                                                         |
-| User Story nguồn               | Là Người mua vé, tôi muốn thanh toán tự động trong demo.                                                                                                                      |
-| Business Value                 | thanh toán tự động trong demo.                                                                                                                                                |
-| Priority / Scope / Story Point | P0 / MUST / 5                                                                                                                                                                 |
-| Sprint gốc / Stage đóng        | 2 / 3                                                                                                                                                                         |
-| Dependencies nguồn             | 05,06                                                                                                                                                                         |
-| Dependencies tinh chỉnh        | 05,06                                                                                                                                                                         |
-| Business Rules / Source        | BR-PAY-02; BR-RSV-03; BR-PAY-02; BR-RSV-03                                                                                                                                    |
-| Acceptance Criteria nguồn      | Mode mock; mặc định SUCCESS sau 5s; delay nhỏ hơn TTL 120s; không dữ liệu thẻ; idempotent; phục hồi PENDING sau restart theo thiết kế duyệt; không xử lý lại trạng thái cuối. |
-| Acceptance Criteria tinh chỉnh | Given durable PENDING; When due/restart; Then settle một lần và due không được reset bởi redelivery.                                                                          |
-| Related Files                  | src/messaging/mock-settlement.worker.ts; src/application/settle-payment.ts                                                                                                    |
-| Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                             |
-| Test Cases                     | 04,23,47                                                                                                                                                                      |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                                                                                          |
-| Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                   |
-| Definition of Done             | Kế thừa baseline                                                                                                                                                              |
+| Trường                         | Nội dung                                                                                                                                                                                                   |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PBI ID / Epic                  | PAY-07 / EP-03                                                                                                                                                                                             |
+| Loại                           | User Story                                                                                                                                                                                                 |
+| Title                          | Mock Payment Provider                                                                                                                                                                                      |
+| User Story nguồn               | Là Người mua vé, tôi muốn thanh toán tự động trong demo.                                                                                                                                                   |
+| Business Value                 | thanh toán tự động trong demo.                                                                                                                                                                             |
+| Priority / Scope / Story Point | P0 / MUST / 5                                                                                                                                                                                              |
+| Sprint gốc / Stage đóng        | 2 / 3                                                                                                                                                                                                      |
+| Dependencies nguồn             | 05,06                                                                                                                                                                                                      |
+| Dependencies tinh chỉnh        | 05,06                                                                                                                                                                                                      |
+| Business Rules / Source        | BR-PAY-02; BR-RSV-03; BR-PAY-02; BR-RSV-03                                                                                                                                                                 |
+| Acceptance Criteria nguồn      | Mode mock; mặc định SUCCESS sau 5s; delay nhỏ hơn TTL 120s; không dữ liệu thẻ; idempotent; phục hồi PENDING sau restart theo thiết kế duyệt; không xử lý lại trạng thái cuối.                              |
+| Acceptance Criteria tinh chỉnh | Given durable PENDING; When due/restart; Then settle một lần và due không được reset bởi redelivery.                                                                                                       |
+| Related Files                  | src/messaging/mock-settlement.worker.ts; src/application/settle-payment.ts                                                                                                                                 |
+| Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                                                          |
+| Test Cases                     | 04,23,47                                                                                                                                                                                                   |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10 (Evidence PAY-07/08/09 trong PAYMENT_TEST_PLAN.md): poller đọc due ngoài TX, event lock → row SKIP LOCKED → clock_timestamp(); success trễ giữ PENDING chờ PAY-14 |
+| Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                                                |
+| Definition of Done             | Kế thừa baseline                                                                                                                                                                                           |
 
 ## PAY-08 — Xử lý thanh toán thành công
 
@@ -202,7 +202,7 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Related Files                  | src/application/settle-payment.ts; src/infrastructure/payment.repository.ts                                                                                                         |
 | Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                                   |
 | Test Cases                     | 04,24,37                                                                                                                                                                            |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                                                                                                |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: SUCCEEDED + outbox PaymentSucceeded cùng TX, chỉ khi APPLIED; publish chờ PAY-10                                                          |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                         |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                                    |
 
@@ -225,7 +225,7 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Related Files                  | src/application/settle-payment.ts; src/infrastructure/payment.repository.ts                                                                                    |
 | Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                              |
 | Test Cases                     | 05,25,43                                                                                                                                                       |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                                                                           |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: FAILED + outbox PaymentFailed có reason cùng TX; trigger thật qua PAY-11, publish chờ PAY-10                         |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                    |
 | Definition of Done             | Kế thừa baseline                                                                                                                                               |
 

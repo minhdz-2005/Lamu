@@ -398,44 +398,44 @@ Scoped technical seams không chứng minh business idempotency, runtime startup
 
 ### TDD và sửa lỗi trong lượt nghiệm thu này
 
-| Thay đổi | Bằng chứng |
-| --- | --- |
+| Thay đổi                                                                                                                                           | Bằng chứng                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `consumer.stop()` vẫn drain handler đang chạy khi `channel.cancel` lỗi (trước đây bỏ qua drain, có thể đóng database dưới một transaction đang mở) | RED quan sát: test mới `still drains an in-flight handler when cancelling the consumer fails` fail tại `expect(settled).toBe(false)`; sau sửa tối thiểu trong `src/messaging/consumer.ts` GREEN; consumer + worker specs PASS 22/22. Lỗi cancel vẫn được rethrow sau drain nên worker báo `cleanup-failed` như cũ |
-| Helper `launch()` trong test kill/restart process chờ cả `exit` lẫn `error` | Kiểm chứng hành vi Node: spawn executable không tồn tại chỉ phát `error,close`, không `exit` → helper cũ treo, helper mới kết thúc. Chỉ terminate đúng child do test tạo |
-| Bổ sung test cancellation fixture **rollback** dưới shared event lock (trước chỉ có biến thể commit) | Characterization test, PASS ngay (không phải RED): payment PENDING có due, không tombstone còn lại |
+| Helper `launch()` trong test kill/restart process chờ cả `exit` lẫn `error`                                                                        | Kiểm chứng hành vi Node: spawn executable không tồn tại chỉ phát `error,close`, không `exit` → helper cũ treo, helper mới kết thúc. Chỉ terminate đúng child do test tạo                                                                                                                                          |
+| Bổ sung test cancellation fixture **rollback** dưới shared event lock (trước chỉ có biến thể commit)                                               | Characterization test, PASS ngay (không phải RED): payment PENDING có due, không tombstone còn lại                                                                                                                                                                                                                |
 
 ### Review lượt 2 theo yêu cầu người dùng — 2026-12-10
 
-| Lỗi | Bằng chứng / sửa |
-| --- | --- |
+| Lỗi                                                                                                                                                                                                                                                                                                  | Bằng chứng / sửa                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **HIGH — rò event advisory lock.** `database.ts` chỉ có `query_timeout` phía client. Khi event lock bị giữ lâu hơn, client bỏ cuộc nhưng backend PostgreSQL vẫn chờ, rồi chiếm lock và nằm `idle in transaction`, chặn mọi writer khác của cùng event và có thể bị tái dùng giữa transaction dở dang | Probe tạm trên PG thật (đã xóa): sau khi blocker commit vẫn còn 1 advisory lock và 1 session idle in transaction. Test `aborts a long event-lock wait server-side so no orphan session keeps the lock` RED (`locks: 1, idle: 1`). Sửa: `statement_timeout: 2500` (server hủy trước `query_timeout: 3000`, cùng mẫu với readiness) → GREEN, DB spec 20/20 |
-| **LOW — thông điệp kết thúc sai.** Khi shutdown lỗi, `worker.main` in thêm "transport failed"; logic entrypoint không được kiểm in-process | Logic chuyển sang `src/messaging/worker-process.ts` (`worker.main.ts` chỉ còn wiring). Missing-module RED, rồi behavioral RED với logic cũ (in thừa "transport failed"); sửa để mỗi outcome có đúng một thông điệp tĩnh → `payment-worker-process.spec.ts` 5/5 PASS, coverage file 100% |
+| **LOW — thông điệp kết thúc sai.** Khi shutdown lỗi, `worker.main` in thêm "transport failed"; logic entrypoint không được kiểm in-process                                                                                                                                                           | Logic chuyển sang `src/messaging/worker-process.ts` (`worker.main.ts` chỉ còn wiring). Missing-module RED, rồi behavioral RED với logic cũ (in thừa "transport failed"); sửa để mỗi outcome có đúng một thông điệp tĩnh → `payment-worker-process.spec.ts` 5/5 PASS, coverage file 100%                                                                  |
 
 ### Gates (chạy tuần tự, 2026-12-10)
 
-| Gate | Kết quả |
-| --- | --- |
-| `npm run test:payment:checkout` lượt đầu (trước mọi sửa đổi) | Exit 0; 14 suites / 181 tests PASS; 150s |
-| `npm run test:payment:checkout` sau lượt 1 | Exit 0; 14 suites / 183 tests PASS; Payment coverage St 92.62%, Br 92.92%, Fn 93.02%, Ln 92.80% (lịch sử) |
-| `npm run test:payment:checkout` **sau review lượt 2 (hiện hành)** | Exit 0; 15 suites / 189 tests PASS; 125s. Payment coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81% |
-| `npm run test:payment:db` | Exit 0; 14 suites / 181 tests PASS; coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81% |
-| `npm run test:payment:messaging` | Exit 0; 7 suites / 88 tests PASS; messaging coverage St 93.82%, Br 94.39%, Fn 90.00%, Ln 94.69% |
-| `contracts:check`, `contracts:events`, `typecheck`, `format:check`, `git diff --check` | Tất cả exit 0 |
-| Frontend production build, `NEXT_PUBLIC_AUTH_MODE=real` | Exit 0; 11/11 pages; không có thay đổi frontend |
-| `npm run test:m1` (full root regression) | Exit 0; 55 suites / 412 tests PASS; 1 provider suite / 3 provider tests skip sẵn có; 0 fail; 355s; root coverage St 88.94%, Br 84.93%, Fn 85.30%, Ln 89.94% |
-| Cleanup | Sau mỗi gate, `docker ps -a --filter name=lamu` rỗng |
-| `npm audit` | 22 findings: 0 CRITICAL, 3 HIGH, 18 MODERATE, 1 LOW; chuỗi `prisma` → `@prisma/config` → `effect` kế thừa. Không `audit fix --force`/override; không tuyên bố vulnerability-free |
+| Gate                                                                                   | Kết quả                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run test:payment:checkout` lượt đầu (trước mọi sửa đổi)                           | Exit 0; 14 suites / 181 tests PASS; 150s                                                                                                                                         |
+| `npm run test:payment:checkout` sau lượt 1                                             | Exit 0; 14 suites / 183 tests PASS; Payment coverage St 92.62%, Br 92.92%, Fn 93.02%, Ln 92.80% (lịch sử)                                                                        |
+| `npm run test:payment:checkout` **sau review lượt 2 (hiện hành)**                      | Exit 0; 15 suites / 189 tests PASS; 125s. Payment coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81%                                                                            |
+| `npm run test:payment:db`                                                              | Exit 0; 14 suites / 181 tests PASS; coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81%                                                                                          |
+| `npm run test:payment:messaging`                                                       | Exit 0; 7 suites / 88 tests PASS; messaging coverage St 93.82%, Br 94.39%, Fn 90.00%, Ln 94.69%                                                                                  |
+| `contracts:check`, `contracts:events`, `typecheck`, `format:check`, `git diff --check` | Tất cả exit 0                                                                                                                                                                    |
+| Frontend production build, `NEXT_PUBLIC_AUTH_MODE=real`                                | Exit 0; 11/11 pages; không có thay đổi frontend                                                                                                                                  |
+| `npm run test:m1` (full root regression)                                               | Exit 0; 55 suites / 412 tests PASS; 1 provider suite / 3 provider tests skip sẵn có; 0 fail; 355s; root coverage St 88.94%, Br 84.93%, Fn 85.30%, Ln 89.94%                      |
+| Cleanup                                                                                | Sau mỗi gate, `docker ps -a --filter name=lamu` rỗng                                                                                                                             |
+| `npm audit`                                                                            | 22 findings: 0 CRITICAL, 3 HIGH, 18 MODERATE, 1 LOW; chuỗi `prisma` → `@prisma/config` → `effect` kế thừa. Không `audit fix --force`/override; không tuyên bố vulnerability-free |
 
 ### Mapping test cases
 
-| TC | Bằng chứng PAY-05 |
-| --- | --- |
-| TC-PAY-01 | DB: lưu đủ context/origin/expiry microseconds, due theo processing clock; broker: ACK chỉ sau commit, giữ unacked khi lock bị chiếm |
-| TC-PAY-02 | DB: same ID concurrent ×8 → 1 payment/1 marker; broker: same ID ×3 và sau restart worker object/compiled process không reset context |
-| TC-PAY-03 | DB: different ID ×8 → 1 payment; 5 biến thể immutable mismatch không mutate; broker: mismatch thật vào DLQ sau ~31s, marker không lưu |
+| TC                      | Bằng chứng PAY-05                                                                                                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-01               | DB: lưu đủ context/origin/expiry microseconds, due theo processing clock; broker: ACK chỉ sau commit, giữ unacked khi lock bị chiếm                                          |
+| TC-PAY-02               | DB: same ID concurrent ×8 → 1 payment/1 marker; broker: same ID ×3 và sau restart worker object/compiled process không reset context                                         |
+| TC-PAY-03               | DB: different ID ×8 → 1 payment; 5 biến thể immutable mismatch không mutate; broker: mismatch thật vào DLQ sau ~31s, marker không lưu                                        |
 | TC-PAY-47 (phần PAY-05) | DB: `occurred_at` cũ/expiry quá khứ vẫn PENDING, due = processing clock sau lock (+5s), duplicate/restart không reset due; quyết định settlement/late branch thuộc PAY-07/14 |
-| TC-PAY-31 / TC-PAY-35 | Chỉ SQL fixture tombstone (sẵn có, commit và rollback trong lúc chờ lock); **không** phải runtime PAY-15 |
-| TC-PAY-48 | DB: deferred commit failure rollback cả marker và payment rồi redelivery thành công; broker: trigger lỗi rollback trước retry delay, lock đã nhả |
+| TC-PAY-31 / TC-PAY-35   | Chỉ SQL fixture tombstone (sẵn có, commit và rollback trong lúc chờ lock); **không** phải runtime PAY-15                                                                     |
+| TC-PAY-48               | DB: deferred commit failure rollback cả marker và payment rồi redelivery thành công; broker: trigger lỗi rollback trước retry delay, lock đã nhả                             |
 
 ### Giới hạn còn lại
 
@@ -451,10 +451,82 @@ PR #18 conflict với `origin/main` (13 commit mới, tới `fd0fd49`). Merge co
 
 Merge làm lộ 3 lỗi đến từ main, đã sửa:
 
-| Lỗi | Bằng chứng / sửa |
-| --- | --- |
-| Main đổi `producer` của `EventCancelled` thành `event` (nhóm chốt tên ngắn theo messaging §5), catalog/type Payment còn `event-service` → `contracts:check` fail | Thêm test `declares the canonical %s producer from its schema` vào `payment-event-contracts.spec.ts`: RED (`Expected "event", Received "event-service"`). Đồng bộ `payment.catalog.v1.json` và `event-types.ts` → GREEN 54/54, `contracts:check` PASS |
-| Main đổi đích mặc định sau đăng nhập thành `/events` (`fd0fd49`, `docs/ui/01-auth.md`) nhưng không cập nhật `tests/frontend-auth-browser.spec.ts` → 6 test fail trên chính main | Test kiểm phiên trên `/me` giờ mở `/auth?next=%2Fme`; hai lần đăng nhập không có `next` kỳ vọng `/events` theo spec. Không bỏ assertion nào. Suite PASS 21, 2 skip theo điều kiện Cloudinary vốn có |
-| 3 file trên main chưa format → `format:check` fail | Commit `style` chỉ chạy Prettier |
+| Lỗi                                                                                                                                                                             | Bằng chứng / sửa                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main đổi `producer` của `EventCancelled` thành `event` (nhóm chốt tên ngắn theo messaging §5), catalog/type Payment còn `event-service` → `contracts:check` fail                | Thêm test `declares the canonical %s producer from its schema` vào `payment-event-contracts.spec.ts`: RED (`Expected "event", Received "event-service"`). Đồng bộ `payment.catalog.v1.json` và `event-types.ts` → GREEN 54/54, `contracts:check` PASS |
+| Main đổi đích mặc định sau đăng nhập thành `/events` (`fd0fd49`, `docs/ui/01-auth.md`) nhưng không cập nhật `tests/frontend-auth-browser.spec.ts` → 6 test fail trên chính main | Test kiểm phiên trên `/me` giờ mở `/auth?next=%2Fme`; hai lần đăng nhập không có `next` kỳ vọng `/events` theo spec. Không bỏ assertion nào. Suite PASS 21, 2 skip theo điều kiện Cloudinary vốn có                                                   |
+| 3 file trên main chưa format → `format:check` fail                                                                                                                              | Commit `style` chỉ chạy Prettier                                                                                                                                                                                                                      |
 
 Gates trên tree cuối (`9a15779`): `test:payment:checkout` 15 suites / 194 tests PASS (Payment coverage 95.42 / 94.00 / 93.25 / 95.81 %); contracts, contracts:events, typecheck, format:check PASS; frontend typecheck, 56 tests và real build 11/11 pages PASS; `test:m1` 59 suites / 435 tests PASS, 1 suite / 3 tests provider skip vốn có, coverage 88.35 / 83.95 / 84.20 / 89.34 %. Không còn container nào sót lại.
+
+## Evidence PAY-06 — 2026-12-10
+
+Phạm vi: vòng đời giao dịch ở tầng domain và DB. Không gồm settle worker, outbox `PaymentSucceeded`/`PaymentFailed` (PAY-07/08/09) hay endpoint `simulate` trả 409 (PAY-11).
+
+| Thành phần                                    | Nội dung                                                                                                                                                                                                                                                        |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/money.ts`                         | Tiền VND theo đơn vị nhỏ nhất (`bigint`), không dùng số thực; chuỗi quá 32 chữ số bị từ chối trước khi gọi `BigInt`. PAY-05 dùng chung hàm này, gỡ giới hạn "độ dài `total_amount` chỉ bị chặn sau BigInt".                                                     |
+| `src/domain/payment.ts`                       | `PENDING → SUCCEEDED                                                                                                                                                                                                                                            | FAILED`đúng một lần; trạng thái cuối →`PAYMENT_ALREADY_FINAL`(PAY-11 ánh xạ 409, worker coi là no-op); trạng thái lạ (kể cả`REFUNDED`) → `INVALID_PAYMENT_STATUS`; `FAILED` bắt buộc mã lý do ngắn ổn định (DEC-19). |
+| `src/infrastructure/payment-lifecycle.ts`     | `finalizePayment`: `UPDATE … WHERE status='PENDING'` trong transaction của caller, trả `APPLIED`/`ALREADY_FINAL`/`NOT_FOUND`; chỉ caller nhận `APPLIED` mới được ghi outbox. Event lock (DEC-13) và decision clock (DEC-21) là trách nhiệm của use case settle. |
+| Migration `202612100001_payment_final_status` | Trigger `payments_preserve_final_status`: payment đã chốt không đổi được `status` hay `failure_reason` (SQLSTATE 23514). Chỉ thêm, không đổi schema Prisma.                                                                                                     |
+
+TDD:
+
+- Unit spec chạy RED vì chưa có module, rồi GREEN 41/41.
+- DB spec chạy RED 5/12: DB chấp nhận ghi đè trạng thái cuối, và migration nâng cấp chưa có guard. Sau khi thêm migration thì GREEN.
+- Test cạnh tranh (TC-PAY-08) chạy 10 vòng: hai transaction xếp hàng trên cùng row bị khóa, khi nhả ra thì đúng một bên `APPLIED` và trạng thái cuối khớp với bên thắng.
+
+| Gate                                           | Kết quả                                                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `test:payment:checkout`                        | 17 suites / 248 tests PASS; coverage Payment 95.74 / 94.39 / 93.87 / 96.06 %; `money.ts`, `payment.ts`, `payment-lifecycle.ts` 100 % |
+| `test:payment:db`                              | 16 suites / 240 tests PASS                                                                                                           |
+| `format:check`, `typecheck`, `contracts:check` | PASS                                                                                                                                 |
+| `test:m1`                                      | 61 suites / 489 tests PASS, 3 provider tests skip vốn có; coverage 88.56 / 84.14 / 84.47 / 89.52 %                                   |
+
+Migration được kiểm trên cả DB trống (`migrate deploy`) lẫn DB đã có dữ liệu ở trạng thái PAY-05 (rows giữ nguyên, guard có hiệu lực, `migrate diff` không lệch). Không còn container sót lại.
+
+Sau khi chạy gates, nhánh lỗi không thể xảy ra trong `create-payment.ts` đã được bỏ; `create-payment.ts` đạt 100 % qua `payment-create.spec.ts`.
+
+## Evidence PAY-07/08/09 — 2026-12-10
+
+Phạm vi (người dùng duyệt 2026-12-10): gộp PAY-07/08/09 vào một PR; success quá hạn giữ PENDING chờ PAY-13/14; tích hợp SePay (thay VNPAY) để sau, qua ADR riêng. Chưa có relay (PAY-10) nên outbox được ghi nhưng chưa publish; chưa có API simulate (PAY-11).
+
+| Thành phần                                    | Nội dung                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/settlement.ts`                    | `decideSettlement`: không PENDING → no-op; event đã hủy → `FAILED EVENT_CANCELLED` không phát event; chưa tới hạn hoặc không có lịch (manual) → bỏ qua; failure → `PaymentFailed`; success với `now > expires_at` → giữ PENDING (`EXPIRED`); đúng bằng hạn không tính trễ.                                                                                                                                          |
+| `src/application/settle-payment.ts`           | Port `SettlementRepository` dùng chung cho worker và PAY-11.                                                                                                                                                                                                                                                                                                                                                        |
+| `src/infrastructure/settlement.repository.ts` | Một TX READ COMMITTED: `pg_advisory_xact_lock` theo event (statement riêng) → `FOR UPDATE SKIP LOCKED` → đọc tombstone → `clock_timestamp()` một lần → `finalizePayment` → chỉ khi `APPLIED` mới ghi outbox (envelope đầy đủ A17, `occurred_at` = `created_at` = decision clock, `causation_id` = `origin_message_id`, `correlation_id` của payment). Candidate đọc ngoài TX, không claim, loại payment đã quá hạn. |
+| `src/messaging/mock-settlement.worker.ts`     | Poller 1 s, batch 50, mặc định SUCCESS; không chồng lượt, settle tuần tự; lỗi chỉ báo trường tĩnh (`poll-failed`, `settlement-failed` + `payment_id`); `stop()` chờ settlement đang chạy. Không dùng timer làm nguồn sự thật: restart đọc lại `settlement_due_at` đã lưu.                                                                                                                                           |
+| `src/messaging/checkout-worker.ts`            | Khởi poller khi `PAYMENT_PROVIDER_MODE=mock`; dừng poller trước consumer khi shutdown.                                                                                                                                                                                                                                                                                                                              |
+
+TDD (RED đúng lý do trước GREEN):
+
+- `payment-settlement.spec.ts`: RED vì chưa có module → GREEN 14/14.
+- `payment-settlement-db.spec.ts` (PG thật): RED vì chưa có repository → GREEN 15/15. Mutation: bỏ `lockPaymentEvent` thì test "waits for the event lock" đỏ; đã khôi phục.
+- `payment-mock-settlement-worker.spec.ts`: RED vì chưa có module → GREEN 10/10.
+- `payment-checkout-broker.spec.ts` (PG + RabbitMQ thật, process đã build): 2 test mới RED (hết thời gian chờ SUCCEEDED khi worker chưa có poller), 8 test cũ vẫn PASS → sau khi nối poller GREEN 10/10.
+
+| Test case      | Bằng chứng                                                                                                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-04      | DB + in-process worker: PENDING tới hạn → SUCCEEDED + đúng một `PaymentSucceeded` hợp lệ theo schema, `updated_at >= settlement_due_at`.                                                     |
+| TC-PAY-05 (DB) | Settle FAILED → `PaymentFailed` có `failure_reason`; trigger HTTP thuộc PAY-11.                                                                                                              |
+| TC-PAY-08      | 10 vòng hai settler (success/failure) cạnh tranh: đúng một bên thắng, đúng một row outbox khớp bên thắng.                                                                                    |
+| TC-PAY-23 / 47 | Process đã build: SIGKILL trước hạn, khởi động lại, gửi lại ReservationCreated với message ID mới → settle đúng một lần, `settlement_due_at` không đổi, một outbox, không còn advisory lock. |
+| Late success   | `expires_at` đã qua → giữ PENDING, không outbox, không nằm trong candidate (chờ PAY-14).                                                                                                     |
+| Rollback       | Outbox insert lỗi → status quay về PENDING, không outbox.                                                                                                                                    |
+| Lock           | Event lock bị giữ → settle chờ; row bị khóa → `LOCKED` ngay (SKIP LOCKED), không chờ.                                                                                                        |
+
+| Gate (tuần tự)                                 | Kết quả                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                        | 20 suites / 289 tests PASS; coverage Payment 96.26 / 94.69 / 94.64 / 96.89 %                       |
+| `test:payment:db`                              | Lần 1: 268/269, 1 FAIL ở test PAY-05 có sẵn (xem dưới). Lần 2: 18 suites / 269 tests PASS          |
+| `contracts:check`, `typecheck`, `format:check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)  | PASS, 11/11 trang                                                                                  |
+| `test:m1`                                      | 64 suites / 530 tests PASS, 3 provider tests skip vốn có; coverage 88.87 / 84.45 / 84.89 / 89.91 % |
+
+Giới hạn và quan sát:
+
+- **Flake PAY-05 chưa rõ nguyên nhân:** `payment-create-db.spec.ts` › "handles the reservation unique conflict across different event locks" một lần trả Prisma `P2010` (lỗi raw query) thay vì `IMMUTABLE_RESERVATION_MISMATCH`. Code tạo payment không đổi trong đợt này. Chạy riêng kịch bản 200 lần: 200/200 đúng kỳ vọng; chạy lại cả gate: PASS. Giả thuyết vi phạm unique index không phải arbiter (`idempotency_key`) chưa được chứng minh (index `reservation_id` tạo trước). Cần theo dõi và ghi lại thông điệp gốc khi tái hiện.
+- Success quá hạn nằm PENDING vô thời hạn cho tới PAY-14; Registration tự hết hạn reservation.
+- Outbox chưa được publish (PAY-10); TC-PAY-24/25 (E2E Registration) và TC-PAY-37 chưa chạy.
+- Nhánh FAILED của mock chỉ đi qua use case/DB; worker mặc định SUCCESS theo AC, trigger thất bại thật là PAY-11.

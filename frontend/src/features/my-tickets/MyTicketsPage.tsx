@@ -106,7 +106,7 @@ export function MyTicketsPage() {
           <p className="page-sub">Mỗi vé một thẻ. Nhấp đúp vào mã để chép, bấm In vé khi tới cửa.</p>
         </div>
         <div className="row no-print">
-          <Button onClick={() => void load(true)}>Tải lại</Button>
+          <Button className="btn-pill" onClick={() => void load(true)}>Tải lại</Button>
         </div>
       </div>
 
@@ -152,7 +152,7 @@ export function MyTicketsPage() {
           />
         </div>
       ) : (
-        <div className="grid">
+        <div className="grid grid-2">
           {[...visible].sort(byStart).map((ticket) => (
             <TicketCard
               key={ticket.ticket_id}

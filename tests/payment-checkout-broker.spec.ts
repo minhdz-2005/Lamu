@@ -295,71 +295,71 @@ describe("PAY-05 real PostgreSQL/RabbitMQ checkout", () => {
     expect(await channel.get("payment.checkout")).toBe(false);
   });
 
+  const launch = async (extraEnv: Record<string, string> = {}) => {
+    const child = spawn(
+      process.execPath,
+      [resolve("services/payment-service/dist/messaging/worker.main.js")],
+      {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          DATABASE_URL: db.url,
+          RABBITMQ_URL: broker.url,
+          IDENTITY_URL: "http://127.0.0.1:1",
+          PAYMENT_SIMULATE_HMAC_SECRET: randomBytes(32).toString("hex"),
+          PAYMENT_PROVIDER_MODE: "mock",
+          PAYMENT_MOCK_DELAY_SECONDS: "5",
+          RESERVATION_HOLD_TTL_SECONDS: "120",
+          ...extraEnv,
+        },
+      },
+    );
+    // A failed spawn emits "error" without "exit"; either ends this child.
+    const exited = new Promise<void>((done) => {
+      child.once("exit", () => done());
+      child.once("error", () => done());
+    });
+    const stop = async () => {
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill("SIGKILL");
+      await exited;
+    };
+    try {
+      await new Promise<void>((ready, reject) => {
+        const deadline = setTimeout(
+          () =>
+            reject(new Error("Compiled checkout worker readiness timed out")),
+          10000,
+        );
+        let output = "";
+        child.stdout.on("data", (bytes) => {
+          output += bytes.toString();
+          if (output.includes("Payment checkout worker ready")) {
+            clearTimeout(deadline);
+            ready();
+          }
+        });
+        child.once("error", () => {
+          clearTimeout(deadline);
+          reject(new Error("Compiled checkout worker failed to start"));
+        });
+        child.once("exit", () => {
+          clearTimeout(deadline);
+          reject(new Error("Compiled checkout worker exited before readiness"));
+        });
+        // Drain static worker diagnostics without exposing environment values.
+        child.stderr.resume();
+      });
+    } catch (error) {
+      await stop();
+      throw error;
+    }
+    return { stop };
+  };
+
   it("keeps the same payment and due after killing and restarting the compiled worker process", async () => {
     const event = fresh();
-    const launch = async () => {
-      const child = spawn(
-        process.execPath,
-        [resolve("services/payment-service/dist/messaging/worker.main.js")],
-        {
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "pipe"],
-          env: {
-            ...process.env,
-            DATABASE_URL: db.url,
-            RABBITMQ_URL: broker.url,
-            IDENTITY_URL: "http://127.0.0.1:1",
-            PAYMENT_SIMULATE_HMAC_SECRET: randomBytes(32).toString("hex"),
-            PAYMENT_PROVIDER_MODE: "mock",
-            PAYMENT_MOCK_DELAY_SECONDS: "5",
-            RESERVATION_HOLD_TTL_SECONDS: "120",
-          },
-        },
-      );
-      // A failed spawn emits "error" without "exit"; either ends this child.
-      const exited = new Promise<void>((done) => {
-        child.once("exit", () => done());
-        child.once("error", () => done());
-      });
-      const stop = async () => {
-        if (child.exitCode === null && child.signalCode === null)
-          child.kill("SIGKILL");
-        await exited;
-      };
-      try {
-        await new Promise<void>((ready, reject) => {
-          const deadline = setTimeout(
-            () =>
-              reject(new Error("Compiled checkout worker readiness timed out")),
-            10000,
-          );
-          let output = "";
-          child.stdout.on("data", (bytes) => {
-            output += bytes.toString();
-            if (output.includes("Payment checkout worker ready")) {
-              clearTimeout(deadline);
-              ready();
-            }
-          });
-          child.once("error", () => {
-            clearTimeout(deadline);
-            reject(new Error("Compiled checkout worker failed to start"));
-          });
-          child.once("exit", () => {
-            clearTimeout(deadline);
-            reject(
-              new Error("Compiled checkout worker exited before readiness"),
-            );
-          });
-          // Drain static worker diagnostics without exposing environment values.
-          child.stderr.resume();
-        });
-      } catch (error) {
-        await stop();
-        throw error;
-      }
-      return { stop };
-    };
     const first = await launch();
     let original: Awaited<ReturnType<typeof snapshot>>;
     try {
@@ -404,4 +404,110 @@ describe("PAY-05 real PostgreSQL/RabbitMQ checkout", () => {
     expect(await count("processed_messages")).toBe(1);
     expect(await count("outbox_events")).toBe(0);
   });
+  // PAY-07/08: the mock provider settles from the persisted due time only.
+  const unexpired = () => {
+    const event = fresh();
+    const expiresAt = new Date(Date.now() + 120_000);
+    expiresAt.setMilliseconds(0);
+    return {
+      ...event,
+      payload: {
+        ...event.payload,
+        expires_at: expiresAt.toISOString().replace(".000Z", "Z"),
+      },
+    };
+  };
+  const settledRow = async () =>
+    (
+      await db.pool.query(
+        "SELECT status,settlement_due_at,updated_at FROM payments",
+      )
+    ).rows[0];
+  const settledOutbox = async () =>
+    (await db.pool.query("SELECT event_type,payload FROM outbox_events")).rows;
+
+  it("settles a due payment in-process with one PaymentSucceeded and stops polling on stop()", async () => {
+    const event = unexpired();
+    worker = await startPaymentCheckoutWorker(
+      paymentConfig({
+        DATABASE_URL: db.url,
+        RABBITMQ_URL: broker.url,
+        IDENTITY_URL: "http://127.0.0.1:1",
+        PAYMENT_SIMULATE_HMAC_SECRET: randomBytes(32).toString("hex"),
+        PAYMENT_MOCK_DELAY_SECONDS: "1",
+      }),
+    );
+    await send(event);
+    await eventually(async () =>
+      (await settledRow())?.status === "SUCCEEDED" ? true : undefined,
+    );
+    const row = await settledRow();
+    expect(row.updated_at.getTime()).toBeGreaterThanOrEqual(
+      row.settlement_due_at.getTime(),
+    );
+    const events = await settledOutbox();
+    expect(events.map((e) => e.event_type)).toEqual(["PaymentSucceeded"]);
+    expect(events[0].payload.payload.reservation_id).toBe(
+      event.payload.reservation_id,
+    );
+    await worker.stop();
+    worker = undefined;
+    const later = unexpired();
+    await db.pool.query(
+      `INSERT INTO payments(reservation_id,event_id,organization_id,user_id,amount,currency,status,
+        idempotency_key,origin_message_id,expires_at,settlement_due_at)
+       VALUES($1,$2,$3,$4,'100.00','VND','PENDING',$1,$5,$6,clock_timestamp()-interval '1 second')`,
+      [
+        later.payload.reservation_id,
+        later.payload.event_id,
+        later.payload.organization_id,
+        later.payload.user_id,
+        later.event_id,
+        later.payload.expires_at,
+      ],
+    );
+    await new Promise((done) => setTimeout(done, 1500));
+    expect(
+      (
+        await db.pool.query(
+          "SELECT status FROM payments WHERE reservation_id=$1",
+          [later.payload.reservation_id],
+        )
+      ).rows[0].status,
+    ).toBe("PENDING");
+    expect(await count("outbox_events")).toBe(1);
+  });
+
+  it("settles once after a kill before the due time and a redelivery, without resetting due (TC-PAY-04/23/47)", async () => {
+    const event = unexpired();
+    const env = { PAYMENT_MOCK_DELAY_SECONDS: "3" };
+    const first = await launch(env);
+    let due: Date;
+    try {
+      await send(event);
+      await waitCount("payments", 1);
+      due = (await settledRow()).settlement_due_at;
+    } finally {
+      await first.stop();
+    }
+    expect((await settledRow()).status).toBe("PENDING");
+    const second = await launch(env);
+    try {
+      await send({ ...event, event_id: randomUUID() });
+      await eventually(async () =>
+        (await settledRow())?.status === "SUCCEEDED" ? true : undefined,
+      );
+      await waitCount("processed_messages", 2);
+      await new Promise((done) => setTimeout(done, 1500));
+    } finally {
+      await second.stop();
+    }
+    const row = await settledRow();
+    expect(row.settlement_due_at).toEqual(due!);
+    expect(row.updated_at.getTime()).toBeGreaterThanOrEqual(due!.getTime());
+    expect(await count("payments")).toBe(1);
+    const events = await settledOutbox();
+    expect(events.map((e) => e.event_type)).toEqual(["PaymentSucceeded"]);
+    await locksReleased();
+  }, 60000);
 });
