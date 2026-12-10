@@ -14,7 +14,7 @@ export type SimulateResult =
   | { readonly kind: "NOT_FOUND" }
   | {
       readonly kind: "CONFLICT";
-      readonly reason: "ALREADY_FINAL" | "EXPIRED" | "CANCELLED";
+      readonly reason: "ALREADY_FINAL" | "CANCELLED";
     };
 
 // Stable machine code (DEC-19) for a simulated decline.
@@ -41,10 +41,13 @@ export async function simulatePayment(
     case "SUCCEEDED":
     case "FAILED":
       return { kind: "SETTLED", status: result };
+    // PAY-14: the payment is SUCCEEDED; the full refund is visible through
+    // refunded_amount on the lookups.
+    case "LATE_SUCCEEDED":
+      return { kind: "SETTLED", status: "SUCCEEDED" };
     case "NOT_FOUND":
       return { kind: "NOT_FOUND" };
     case "ALREADY_FINAL":
-    case "EXPIRED":
     case "CANCELLED":
       return { kind: "CONFLICT", reason: result };
     default:

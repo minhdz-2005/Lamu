@@ -15,7 +15,8 @@ export type SettleResult =
   | "CANCELLED"
   | "ALREADY_FINAL"
   | "NOT_DUE"
-  | "EXPIRED"
+  // SUCCEEDED and fully refunded in the same transaction (PAY-14).
+  | "LATE_SUCCEEDED"
   | "LOCKED"
   | "NOT_FOUND";
 
