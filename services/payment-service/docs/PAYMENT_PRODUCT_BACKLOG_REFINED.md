@@ -268,10 +268,10 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Business Rules / Source        | BR-PAY-03; DEC-05; Catalog §4; BR-PAY-03                                                                                                                                       |
 | Acceptance Criteria nguồn      | POST simulate; validate outcome và HMAC; sai chữ ký 401; không tồn tại theo contract duyệt; đã chốt 409; dùng chung settlement; race với worker chỉ một kết quả; không public. |
 | Acceptance Criteria tinh chỉnh | Given valid HMAC; When simulate cạnh tranh worker; Then một winner; missing/bad HMAC401, missing404, terminal409.                                                              |
-| Related Files                  | src/api/payments.controller.ts; payment.dto.ts; simulate-hmac.guard.ts                                                                                                         |
+| Related Files                  | src/api/simulate.controller.ts; src/application/simulate-payment.ts; src/domain/simulate-signature.ts                                                                          |
 | Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                            |
 | Test Cases                     | 05,06,07,08,34                                                                                                                                                                 |
-| Current Status                 | SPECIFICATION ONLY / NOT IMPLEMENTED                                                                                                                                           |
+| Current Status                 | IMPLEMENTED / SCOPED VERIFIED 2026-12-10: HMAC DEC-05, dùng chung settle (trigger MANUAL chờ row lock), 401/400/404/409, một winner với worker; late success 409 chờ PAY-14    |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                    |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                               |
 

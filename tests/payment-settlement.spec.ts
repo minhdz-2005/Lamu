@@ -122,4 +122,64 @@ describe("PAY-07/08/09 settlement decision", () => {
       decideSettlement(pending(), new Date(Number.NaN), success),
     ).toThrow("INVALID_SETTLEMENT");
   });
+
+  // PAY-11: a manual simulate does not wait for the mock schedule.
+  describe("manual trigger (PAY-11)", () => {
+    it.each([
+      ["a future due time", new Date("2026-12-10T10:01:00.000Z")],
+      ["no schedule (manual mode)", null],
+    ])("settles despite %s", (_label, dueAt) => {
+      expect(
+        decideSettlement(pending({ dueAt }), now, success, "MANUAL"),
+      ).toEqual({
+        kind: "APPLY",
+        settlement: success,
+        event: "PaymentSucceeded",
+      });
+      expect(
+        decideSettlement(pending({ dueAt }), now, failure, "MANUAL"),
+      ).toEqual({ kind: "APPLY", settlement: failure, event: "PaymentFailed" });
+    });
+
+    it("keeps every other rule: final, cancelled and late success", () => {
+      expect(
+        decideSettlement(pending({ status: "FAILED" }), now, success, "MANUAL"),
+      ).toEqual({ kind: "SKIP", reason: "ALREADY_FINAL" });
+      expect(
+        decideSettlement(
+          pending({ cancelled: true, dueAt: null }),
+          now,
+          success,
+          "MANUAL",
+        ),
+      ).toEqual({
+        kind: "APPLY",
+        settlement: { outcome: "FAILED", reason: "EVENT_CANCELLED" },
+        event: null,
+      });
+      expect(
+        decideSettlement(
+          pending({
+            dueAt: null,
+            expiresAt: new Date("2026-12-10T10:00:04.999Z"),
+          }),
+          now,
+          success,
+          "MANUAL",
+        ),
+      ).toEqual({ kind: "SKIP", reason: "EXPIRED" });
+    });
+
+    it("still waits for the schedule when triggered by the scheduler", () => {
+      expect(
+        decideSettlement(pending({ dueAt: null }), now, success, "SCHEDULED"),
+      ).toEqual({ kind: "SKIP", reason: "NOT_DUE" });
+    });
+
+    it("rejects an unknown trigger", () => {
+      expect(() =>
+        decideSettlement(pending(), now, success, "OTHER" as never),
+      ).toThrow("INVALID_SETTLEMENT");
+    });
+  });
 });

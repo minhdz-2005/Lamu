@@ -574,3 +574,51 @@ Giới hạn và quan sát:
 - Một lần chạy lẻ `payment-checkout-broker.spec.ts` đỏ vì `dist/` bị build lại từ nhánh khác (`feature/payment`, chưa có poller PAY-07) khi push nhánh ADR. Sau khi build lại: 11/11 hai lần, ca kill/restart 3/3. Các runner chính thức luôn build trước khi chạy.
 - `PaymentSucceeded`/`PaymentFailed` không có queue Registration bind trong môi trường test sẽ nằm chưa publish và được báo `unroutable` mỗi lượt quét cho tới khi consumer khai báo queue; đúng contract (mandatory=true), nhưng log sẽ lặp.
 - Relay không có backoff riêng: lỗi kéo dài lặp lại mỗi 500 ms. Chưa có metric/alert cho tuổi row chưa publish.
+
+## Evidence PAY-11 — 2026-12-10
+
+Phạm vi: `POST /internal/payments/{paymentId}/simulate` theo OpenAPI đã đóng băng và DEC-05. Không đổi contract, schema hay migration. Theo quyết định của người dùng ngày 2026-12-10, success quá hạn chưa tự hoàn tiền: endpoint trả 409 và payment giữ PENDING cho tới PAY-14. Đây là khác biệt có chủ ý so với dòng catalog "ghi `refunds` nếu `now > expires_at`".
+
+| Thành phần                                    | Nội dung                                                                                                                                                                                                                               |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/simulate-signature.ts`            | HMAC-SHA256 trên `${timestamp}.${paymentId}.${outcome}`; đúng một header mỗi loại; timestamp 1..12 chữ số, lệch tối đa 300 s; `sha256=` + 64 hex thường; secret ≥ 32 byte; so sánh `timingSafeEqual` sau khi đã kiểm định dạng.        |
+| `src/domain/settlement.ts`                    | Thêm trigger `SCHEDULED` (mặc định, chờ `settlement_due_at`) và `MANUAL` (bỏ qua lịch). Mọi rule khác giữ nguyên: đã chốt, event đã hủy, success quá hạn.                                                                              |
+| `src/infrastructure/settlement.repository.ts` | `findEventId` (event_id bất biến nên đọc trước lock). `MANUAL` dùng `FOR UPDATE` chờ row thay cho `SKIP LOCKED`, nên luôn có câu trả lời cuối. Ghi `provider_reference = MOCK-<payment_id>` cùng lúc chốt; event đã hủy thì không ghi. |
+| `src/application/simulate-payment.ts`         | `SUCCESS` → SUCCEEDED, `FAILURE` → FAILED `MOCK_DECLINED`; `ALREADY_FINAL`/`EXPIRED`/`CANCELLED` → conflict; `LOCKED`/`NOT_DUE` coi là lỗi lập trình.                                                                                  |
+| `src/api/simulate.controller.ts`              | Thứ tự kiểm: header/cửa sổ thời gian (401) → body/path (400) → chữ ký (401) → 404/409/200. Không tiết lộ payment có tồn tại hay không trước khi xác thực. Lỗi dùng `ErrorResponse` chung với `request_id`.                             |
+| `src/app.ts`                                  | Đăng ký controller; app tự tạo và đóng Prisma client nếu không được truyền repository.                                                                                                                                                 |
+
+TDD (RED đúng lý do trước GREEN):
+
+- `payment-settlement.spec.ts` (thêm 5 test trigger): RED vì chưa có trigger → GREEN.
+- `payment-simulate-hmac.spec.ts`: RED vì chưa có module → GREEN 19/19.
+- `payment-simulate-db.spec.ts` (PG thật): RED vì thiếu `findEventId`, chưa ghi `provider_reference`, còn `SKIP LOCKED` → GREEN 9/9 (thêm ca event đã hủy: RED vì gán nhầm reference → GREEN).
+- `payment-simulate-http.spec.ts` (Nest app + PG thật, response đối chiếu schema OpenAPI bằng Ajv): RED vì chưa có route → GREEN 22/22.
+- `payment-simulate.spec.ts`: 8 test cho mapping của use case (thêm sau gate lần 1 để phủ hai nhánh còn thiếu).
+- `payment-simulate-exposure.spec.ts`: test bảo vệ, PASS ngay vì Gateway vốn không có route payment; không phải chu trình RED/GREEN.
+- Mutation: bỏ so sánh chữ ký → 4 test HTTP đỏ; cho MANUAL dùng `SKIP LOCKED` → 2 test DB đỏ. Đã khôi phục cả hai.
+
+| Test case | Bằng chứng                                                                                                                                                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-05 | `SUCCESS` → 200 đúng schema, `provider_reference = MOCK-<id>`, một `PaymentSucceeded`, `X-Request-Id` được giữ.                                                                                                            |
+| TC-PAY-06 | `FAILURE` → 200, `failure_reason = MOCK_DECLINED`, một `PaymentFailed`.                                                                                                                                                    |
+| TC-PAY-07 | Gọi lần hai (cả hai outcome) → 409 `CONFLICT`, trạng thái và outbox không đổi (BR-PAY-03).                                                                                                                                 |
+| TC-PAY-08 | 10 vòng simulate cạnh tranh với settle của worker: đúng một bên thắng, đúng một outbox khớp bên thắng; bên thua nhận 409 hoặc `ALREADY_FINAL`/`LOCKED`. Ở tầng repository thêm 10 vòng nữa.                                |
+| TC-PAY-34 | 401 khi thiếu header, thiếu chữ ký, sai secret, ký cho outcome khác, ký cho payment khác, timestamp quá 300 s, header chữ ký bị lặp; xác thực trước khi lộ 404. Không đổi dữ liệu.                                         |
+| 400       | Outcome lạ, chữ thường, thừa thuộc tính, thiếu outcome, body là mảng, JSON hỏng, path không phải UUID.                                                                                                                     |
+| Khác      | Success quá hạn → 409, giữ PENDING; event đã hủy → 409, payment FAILED `EVENT_CANCELLED`, không outbox, không reference. Gateway trả 404 cho mọi đường dẫn simulate; không contract Gateway nào có path simulate/internal. |
+
+| Gate (tuần tự)                                 | Kết quả                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                        | 28 suites / 381 tests PASS; coverage Payment 96.72 / 95.03 / 95.03 / 97.32 %                       |
+| `test:payment:db`                              | 25 suites / 354 tests PASS                                                                         |
+| `contracts:check`, `typecheck`, `format:check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)  | PASS                                                                                               |
+| `test:m1`                                      | 71 suites / 614 tests PASS, 3 provider tests skip vốn có; coverage 89.35 / 85.00 / 85.50 / 90.36 % |
+
+Giới hạn và quan sát:
+
+- `test:m1` chạy trước khi thêm `payment-simulate.spec.ts` (unit thuần, chỉ nằm trong hai runner Payment); hai runner Payment đã chạy lại sau khi thêm.
+- Mock worker giờ cũng ghi `provider_reference = MOCK-<payment_id>` khi chốt (trước đây để NULL).
+- Chống replay chỉ dựa vào cửa sổ 300 s và bất biến trạng thái chốt (DEC-05); không có nonce.
+- Typecheck ban đầu lỗi vì `SettlementRepository` thêm `findEventId`: poller được thu hẹp kiểu về `dueCandidates`/`settle`, fake trong `payment-mock-settlement-worker.spec.ts` đổi khai báo kiểu tương ứng; không đổi assertion.

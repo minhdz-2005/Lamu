@@ -21,7 +21,9 @@ async function until(check: () => boolean, ms = 2000) {
   }
 }
 
-class FakeRepository implements SettlementRepository {
+class FakeRepository
+  implements Pick<SettlementRepository, "dueCandidates" | "settle">
+{
   due: DueCandidate[][] = [];
   limits: number[] = [];
   settled: { candidate: DueCandidate; settlement: Settlement }[] = [];

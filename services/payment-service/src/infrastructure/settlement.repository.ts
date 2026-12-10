@@ -5,7 +5,11 @@ import type {
   SettlementRepository,
 } from "../application/settle-payment";
 import type { Settlement } from "../domain/payment";
-import { decideSettlement, type SettlementEvent } from "../domain/settlement";
+import {
+  decideSettlement,
+  type SettlementEvent,
+  type SettlementTrigger,
+} from "../domain/settlement";
 import type { Prisma } from "../generated/client";
 import type { PaymentDatabase } from "./database";
 import { lockPaymentEvent } from "./event-lock";
@@ -61,6 +65,12 @@ async function writeOutbox(
       ${payment.correlation_id},${payment.origin_message_id}::uuid,${occurredAt}::timestamptz(3))`;
 }
 
+// The mock provider's reference for a payment (PAY-07/11). Deterministic, so
+// a retried settlement never invents a second reference.
+export function mockProviderReference(paymentId: string): string {
+  return `MOCK-${paymentId.toLowerCase()}`;
+}
+
 export class PostgresSettlementRepository implements SettlementRepository {
   constructor(private readonly database: PaymentDatabase) {}
 
@@ -81,9 +91,17 @@ export class PostgresSettlementRepository implements SettlementRepository {
     );
   }
 
+  async findEventId(paymentId: string): Promise<string | null> {
+    if (!UUID.test(paymentId)) return null;
+    const rows = await this.database.$queryRaw<{ event_id: string }[]>`
+      SELECT event_id::text FROM payments WHERE id=${paymentId}::uuid`;
+    return rows.length ? rows[0].event_id : null;
+  }
+
   async settle(
     candidate: DueCandidate,
     settlement: Settlement,
+    trigger: SettlementTrigger = "SCHEDULED",
   ): Promise<SettleResult> {
     if (!UUID.test(candidate.paymentId) || !UUID.test(candidate.eventId))
       return "NOT_FOUND";
@@ -92,7 +110,13 @@ export class PostgresSettlementRepository implements SettlementRepository {
       async (transaction) => {
         // DEC-13: event lock first, as its own statement; then the row.
         await lockPaymentEvent(transaction, eventId);
-        const rows = await transaction.$queryRaw<LockedPayment[]>`
+        const rows =
+          trigger === "MANUAL"
+            ? await transaction.$queryRaw<LockedPayment[]>`
+          SELECT id::text, event_id::text, reservation_id::text, amount::text, currency, status,
+            expires_at, settlement_due_at, correlation_id, origin_message_id::text
+          FROM payments WHERE id=${candidate.paymentId}::uuid FOR UPDATE`
+            : await transaction.$queryRaw<LockedPayment[]>`
           SELECT id::text, event_id::text, reservation_id::text, amount::text, currency, status,
             expires_at, settlement_due_at, correlation_id, origin_message_id::text
           FROM payments WHERE id=${candidate.paymentId}::uuid FOR UPDATE SKIP LOCKED`;
@@ -120,12 +144,15 @@ export class PostgresSettlementRepository implements SettlementRepository {
           },
           now,
           settlement,
+          trigger,
         );
         if (decision.kind === "SKIP") return decision.reason;
         const applied = await finalizePayment(
           transaction,
           payment.id,
           decision.settlement,
+          // A cancelled event never reached the provider.
+          decision.event === null ? null : mockProviderReference(payment.id),
         );
         if (applied !== "APPLIED") return applied;
         if (decision.event === null) return "CANCELLED";
