@@ -44,6 +44,11 @@ export class IsolatedPaymentBroker {
   private managementPort = 0;
   private connections: ChannelModel[] = [];
 
+  // Synthetic credentials remain in memory; callers must never log this URL.
+  get url(): string {
+    return `amqp://${this.username}:${this.password}@127.0.0.1:${this.amqpPort}`;
+  }
+
   private docker(args: string[], timeout = 120000): string {
     const result = spawnSync("docker", args, {
       encoding: "utf8",
