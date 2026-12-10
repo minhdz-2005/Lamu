@@ -52,7 +52,15 @@ describe("PAY-05 ReservationCreated application boundary", () => {
     },
   );
 
-  it.each(["-1.00", "1e2", "1.001", "10000000000.00", "NaN", "1"])(
+  it.each([
+    "-1.00",
+    "1e2",
+    "1.001",
+    "10000000000.00",
+    "NaN",
+    "1",
+    "1".repeat(4096) + ".00",
+  ])(
     "rejects invalid money %s before opening a transaction",
     async (amount) => {
       const input = delivery();
