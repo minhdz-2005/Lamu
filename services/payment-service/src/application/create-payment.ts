@@ -1,4 +1,5 @@
 import type { PaymentConfig } from "../config";
+import { formatMinor, parseMoney } from "../domain/money";
 import {
   validatePaymentEvent,
   type PaymentDelivery,
@@ -37,6 +38,15 @@ export class PaymentCreationError extends Error {
   }
 }
 
+function minorAmount(text: string): bigint {
+  try {
+    return parseMoney(text);
+  } catch {
+    // parseMoney only throws MoneyError.
+    throw new PaymentCreationError("INVALID_RESERVATION");
+  }
+}
+
 function reservationInput(delivery: PaymentDelivery): ReservationCreation {
   const event = delivery.event;
   if (
@@ -46,10 +56,9 @@ function reservationInput(delivery: PaymentDelivery): ReservationCreation {
   )
     throw new PaymentCreationError("INVALID_RESERVATION");
   const payload = event.payload;
-  const minor = BigInt(payload.total_amount.replace(".", ""));
+  const minor = minorAmount(payload.total_amount);
   if (
     payload.currency !== "VND" ||
-    minor > 999999999999n ||
     (delivery.correlationId !== undefined &&
       (typeof delivery.correlationId !== "string" ||
         Buffer.byteLength(delivery.correlationId) > 255))
@@ -61,7 +70,7 @@ function reservationInput(delivery: PaymentDelivery): ReservationCreation {
     eventId: payload.event_id.toLowerCase(),
     organizationId: payload.organization_id.toLowerCase(),
     userId: payload.user_id.toLowerCase(),
-    amount: `${minor / 100n}.${(minor % 100n).toString().padStart(2, "0")}`,
+    amount: formatMinor(minor),
     currency: "VND",
     expiresAt: payload.expires_at,
     correlationId: delivery.correlationId,
