@@ -2,6 +2,8 @@
 
 ## Phạm vi triển khai Stage 2 PAY-04 — 2026-12-02
 
+**Checkpoint PAY-05 — 2026-12-10: IMPLEMENTED / SCOPED VERIFIED, chưa commit/push.** ReservationCreated hợp lệ tạo đúng một payment PENDING (hoặc FAILED `EVENT_CANCELLED` khi tombstone đã tồn tại) trong một transaction READ COMMITTED: event advisory lock → marker `processed_messages` → so sánh immutable payload → insert; consumer chỉ ACK sau commit. Worker opt-in chỉ subscribe `payment.checkout`. [Evidence PAY-05](PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10). Chưa đóng Stage 2: chưa PAY-06/10/15/17 đầy đủ, settlement, refund, Outbox relay hoặc handler `EventCancelled`; các cancellation race tests chỉ là SQL fixture. Banner PAY-04 ngay dưới là snapshot lịch sử.
+
 PAY-04 **technical messaging foundation IMPLEMENTED / VERIFIED**; chưa runtime startup/domain handlers/transactional dedupe/Outbox relay và chưa triển khai PAY-05. Người dùng đã cho phép chia nhỏ commit và push riêng PAY-04. Base trước các commit này là cb01f2b, đã merge main@19d8530 (PR #12). [Checkpoint hiện hành](PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) ghi re-verification và giới hạn; snapshot trước push: final pre-push hook/push outcome PENDING; actual hook và remote outcome được báo trong chat. Các câu no commit/push, HEAD b2add83 và evidence ngày 2026-12-01 bên dưới là snapshot lịch sử, không còn là permission blocker. IDs và các quyết định ACCEPTED giữ nguyên.
 
 Snapshot giai đoạn phân tích/phê duyệt trước implementation (lịch sử): Cập nhật: 2026-11-30. Chỉ cập nhật tài liệu, chưa triển khai code. Giữ ID theo Excel/Word. ADR-0009 DEC-01..11 ACCEPTED; DEC-12..21 đã ACCEPTED theo ADR-0010. Approval quyết định đã được ghi nhận; PAY-02 đã được cho phép riêng; chưa mở phạm vi nghiệp vụ.
@@ -382,3 +384,63 @@ Người dùng cho phép commit và push riêng PAY-04 theo Conventional Commits
 | Final pre-push / push                      | Snapshot trước push: PENDING; actual hook/push outcome được báo trong chat sau remote verification. Không cần doc-only follow-up push chỉ để cập nhật operational outcome                                                                                                                                                                                                                                       |
 
 Scoped technical seams không chứng minh business idempotency, runtime startup, transactional dedupe hoặc relay. Chưa PAY-05; việc authorise commit/push không mở thêm phạm vi nghiệp vụ.
+
+## Evidence PAY-05 — 2026-12-10
+
+**PAY-05 scoped acceptance: IMPLEMENTED / VERIFIED trên working tree, chưa commit/push.** Base `feature/payment@2432247` (HEAD không đổi). Mọi kết quả dưới đây được quan sát trực tiếp ngày 2026-12-10 trên PostgreSQL `postgres:16-alpine` và RabbitMQ `4.4.0-management-alpine` (digest pin trong `tests/payment-broker-helpers.ts`) biệt lập, synthetic credentials chỉ trong RAM. Không dùng số liệu PAY-04 hoặc coverage artifact ngày 02/12 làm bằng chứng.
+
+### Hành vi đã triển khai
+
+- `createPaymentHandler` (application): chỉ nhận `ReservationCreated` đã qua strict validation PAY-04, `messageId` phải bằng `event_id`; chuẩn hóa UUID lowercase; tiền xử lý bằng BigInt/string (không Number), tối đa `9999999999.99`, chỉ `VND`; correlation ≤255 UTF-8 bytes.
+- `PostgresPaymentRepository.createReservation` (infrastructure): một `$transaction` READ COMMITTED trên connection pinned. Thứ tự: `pg_advisory_xact_lock(eventLockKey)` (statement riêng) → `INSERT processed_messages ... ON CONFLICT DO NOTHING` → nếu đã có payment cùng reservation thì so event/org/user/amount/currency/expiry (`timestamptz(6)`) → `0.00` không tạo payment → đọc tombstone → `INSERT payments ... ON CONFLICT(reservation_id) DO NOTHING` với `clock_timestamp()` sau lock làm decision clock; conflict được đọc lại bằng statement mới.
+- Mock: `settlement_due_at = processing time + PAYMENT_MOCK_DELAY_SECONDS`; manual: due NULL. Tombstone sẵn có → FAILED `EVENT_CANCELLED`, due NULL, không Outbox event. Payload immutable mâu thuẫn → `IMMUTABLE_RESERVATION_MISMATCH`, rollback marker, consumer retry 1s/5s/25s rồi NACK `requeue=false` → DLQ (DEC-13/18).
+- `startPaymentCheckoutWorker` + `worker.main.ts` (`npm run worker -w @lamu/payment`): opt-in, chỉ `payment.checkout`, prefetch 1, drain → channel → connection → database khi stop; transport loss/cancel fail-closed; startup lỗi dọn tài nguyên một phần và stderr đã sanitize.
+
+### TDD và sửa lỗi trong lượt nghiệm thu này
+
+| Thay đổi | Bằng chứng |
+| --- | --- |
+| `consumer.stop()` vẫn drain handler đang chạy khi `channel.cancel` lỗi (trước đây bỏ qua drain, có thể đóng database dưới một transaction đang mở) | RED quan sát: test mới `still drains an in-flight handler when cancelling the consumer fails` fail tại `expect(settled).toBe(false)`; sau sửa tối thiểu trong `src/messaging/consumer.ts` GREEN; consumer + worker specs PASS 22/22. Lỗi cancel vẫn được rethrow sau drain nên worker báo `cleanup-failed` như cũ |
+| Helper `launch()` trong test kill/restart process chờ cả `exit` lẫn `error` | Kiểm chứng hành vi Node: spawn executable không tồn tại chỉ phát `error,close`, không `exit` → helper cũ treo, helper mới kết thúc. Chỉ terminate đúng child do test tạo |
+| Bổ sung test cancellation fixture **rollback** dưới shared event lock (trước chỉ có biến thể commit) | Characterization test, PASS ngay (không phải RED): payment PENDING có due, không tombstone còn lại |
+
+### Review lượt 2 theo yêu cầu người dùng — 2026-12-10
+
+| Lỗi | Bằng chứng / sửa |
+| --- | --- |
+| **HIGH — rò event advisory lock.** `database.ts` chỉ có `query_timeout` phía client. Khi event lock bị giữ lâu hơn, client bỏ cuộc nhưng backend PostgreSQL vẫn chờ, rồi chiếm lock và nằm `idle in transaction`, chặn mọi writer khác của cùng event và có thể bị tái dùng giữa transaction dở dang | Probe tạm trên PG thật (đã xóa): sau khi blocker commit vẫn còn 1 advisory lock và 1 session idle in transaction. Test `aborts a long event-lock wait server-side so no orphan session keeps the lock` RED (`locks: 1, idle: 1`). Sửa: `statement_timeout: 2500` (server hủy trước `query_timeout: 3000`, cùng mẫu với readiness) → GREEN, DB spec 20/20 |
+| **LOW — thông điệp kết thúc sai.** Khi shutdown lỗi, `worker.main` in thêm "transport failed"; logic entrypoint không được kiểm in-process | Logic chuyển sang `src/messaging/worker-process.ts` (`worker.main.ts` chỉ còn wiring). Missing-module RED, rồi behavioral RED với logic cũ (in thừa "transport failed"); sửa để mỗi outcome có đúng một thông điệp tĩnh → `payment-worker-process.spec.ts` 5/5 PASS, coverage file 100% |
+
+### Gates (chạy tuần tự, 2026-12-10)
+
+| Gate | Kết quả |
+| --- | --- |
+| `npm run test:payment:checkout` lượt đầu (trước mọi sửa đổi) | Exit 0; 14 suites / 181 tests PASS; 150s |
+| `npm run test:payment:checkout` sau lượt 1 | Exit 0; 14 suites / 183 tests PASS; Payment coverage St 92.62%, Br 92.92%, Fn 93.02%, Ln 92.80% (lịch sử) |
+| `npm run test:payment:checkout` **sau review lượt 2 (hiện hành)** | Exit 0; 15 suites / 189 tests PASS; 125s. Payment coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81% |
+| `npm run test:payment:db` | Exit 0; 14 suites / 181 tests PASS; coverage St 95.42%, Br 94.00%, Fn 93.25%, Ln 95.81% |
+| `npm run test:payment:messaging` | Exit 0; 7 suites / 88 tests PASS; messaging coverage St 93.82%, Br 94.39%, Fn 90.00%, Ln 94.69% |
+| `contracts:check`, `contracts:events`, `typecheck`, `format:check`, `git diff --check` | Tất cả exit 0 |
+| Frontend production build, `NEXT_PUBLIC_AUTH_MODE=real` | Exit 0; 11/11 pages; không có thay đổi frontend |
+| `npm run test:m1` (full root regression) | Exit 0; 55 suites / 412 tests PASS; 1 provider suite / 3 provider tests skip sẵn có; 0 fail; 355s; root coverage St 88.94%, Br 84.93%, Fn 85.30%, Ln 89.94% |
+| Cleanup | Sau mỗi gate, `docker ps -a --filter name=lamu` rỗng |
+| `npm audit` | 22 findings: 0 CRITICAL, 3 HIGH, 18 MODERATE, 1 LOW; chuỗi `prisma` → `@prisma/config` → `effect` kế thừa. Không `audit fix --force`/override; không tuyên bố vulnerability-free |
+
+### Mapping test cases
+
+| TC | Bằng chứng PAY-05 |
+| --- | --- |
+| TC-PAY-01 | DB: lưu đủ context/origin/expiry microseconds, due theo processing clock; broker: ACK chỉ sau commit, giữ unacked khi lock bị chiếm |
+| TC-PAY-02 | DB: same ID concurrent ×8 → 1 payment/1 marker; broker: same ID ×3 và sau restart worker object/compiled process không reset context |
+| TC-PAY-03 | DB: different ID ×8 → 1 payment; 5 biến thể immutable mismatch không mutate; broker: mismatch thật vào DLQ sau ~31s, marker không lưu |
+| TC-PAY-47 (phần PAY-05) | DB: `occurred_at` cũ/expiry quá khứ vẫn PENDING, due = processing clock sau lock (+5s), duplicate/restart không reset due; quyết định settlement/late branch thuộc PAY-07/14 |
+| TC-PAY-31 / TC-PAY-35 | Chỉ SQL fixture tombstone (sẵn có, commit và rollback trong lúc chờ lock); **không** phải runtime PAY-15 |
+| TC-PAY-48 | DB: deferred commit failure rollback cả marker và payment rồi redelivery thành công; broker: trigger lỗi rollback trước retry delay, lock đã nhả |
+
+### Giới hạn còn lại
+
+- `worker.main.ts` (11 dòng wiring) chỉ được kiểm qua process con, nên coverage in-process báo 0%; logic nằm ở `worker-process.ts` (100%). Không loại trừ khỏi coverage.
+- Mỗi statement bị server hủy sau 2.5s: nếu event lock bị giữ lâu hơn ở cả bốn attempts (~31s), message hợp lệ vào DLQ để xử lý thủ công (không mất, không rò lock). Lock holders hiện chỉ là transaction ngắn; cần xem lại khi làm PAY-15/PAY-18.
+- Reservation free (`0.00`) không tạo row nên không phát hiện mâu thuẫn nếu sau đó cùng reservation đến với số tiền > 0.
+- Số chữ số `total_amount` chỉ bị giới hạn sau `BigInt` (schema chấp nhận `^\d+\.\d{2}$`); kích thước bị chặn bởi broker frame. Chưa có bằng chứng khai thác; ghi nhận để hardening.
+- Chưa có Compose/rollout production worker (PAY-18), settlement/expiry (PAY-07/08/14), Outbox relay (PAY-10), handler EventCancelled (PAY-15).

@@ -1,6 +1,25 @@
 # Payment Service
 
-## Stage 2 PAY-04 hiện tại — 2026-12-02
+## Stage 2 PAY-05 hiện tại — 2026-12-10
+
+**PAY-05 IMPLEMENTED / SCOPED VERIFIED, chưa commit/push.** `ReservationCreated` có phí tạo đúng một payment PENDING (mock: due = thời điểm xử lý + delay; manual: due NULL), vé miễn phí không tạo payment, tombstone có sẵn tạo FAILED `EVENT_CANCELLED`; marker `processed_messages` và payment cùng một transaction dưới event advisory lock; ACK chỉ sau commit; payload immutable mâu thuẫn → DLQ sau 4 attempts. [Evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10).
+
+```powershell
+npm run test:payment:checkout
+```
+
+Gate comprehensive (cũng là `npm run test:payment`): build runtime/Payment, cấp PostgreSQL disposable qua `scripts/test-db.cjs`, các broker specs tự cấp RabbitMQ disposable; **cần Docker**. Gồm kill/restart compiled worker process. `test:payment:db` và `test:payment:messaging` vẫn chạy riêng với source mới.
+
+Worker opt-in (không tự start trong HTTP `main.ts`), chỉ subscribe `payment.checkout`, dùng chung `paymentConfig` (DATABASE_URL, RABBITMQ_URL, IDENTITY_URL, PAYMENT_SIMULATE_HMAC_SECRET, scheduling):
+
+```powershell
+npm run build -w @lamu/payment
+npm run worker -w @lamu/payment
+```
+
+Chưa có settlement/refund, Outbox relay, handler EventCancelled (PAY-15) hay Compose/rollout worker (PAY-18). Mục PAY-04 bên dưới là lịch sử.
+
+## Stage 2 PAY-04 — 2026-12-02 (lịch sử)
 
 **PAY-04 technical messaging foundation IMPLEMENTED / VERIFIED.** Catalog/schema validation, metadata/properties, durable topology và manual-ACK injected-handler consumer đã qua scoped gates. Base cb01f2b đã merge main@19d8530 (PR #12); EventCancelled giữ canonical producer event-service, schema vẫn strict. Người dùng đã cho phép commit/push PAY-04, chưa triển khai PAY-05. Snapshot trước push: final pre-push/push outcome PENDING; actual hook và remote outcome báo trong chat; [checkpoint hiện hành](docs/PAYMENT_TEST_PLAN.md#checkpoint-commitpush-pay-04--2026-12-02) và [evidence lịch sử](docs/PAYMENT_TEST_PLAN.md#evidence-pay-04--2026-12-01) tách rõ phạm vi. Audit 25 findings (4 HIGH inherited, 19 MODERATE, 2 LOW, 0 CRITICAL), không vulnerability-free claim.
 
