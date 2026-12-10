@@ -661,3 +661,44 @@ Giới hạn và quan sát:
 
 - Timestamp trả về độ chính xác mili giây (PostgreSQL lưu micro giây), cùng quy ước với envelope outbox.
 - Endpoint không có xác thực riêng: chỉ nằm trong mạng nội bộ và Gateway không route (BR-PAY-08), đúng contract.
+
+## Evidence PAY-13 — 2026-12-11
+
+Phạm vi: nghiệp vụ hoàn tiền (domain + repository). Người dùng duyệt tách PAY-13 khỏi PAY-16: chưa có endpoint `POST /internal/payments/{id}/refund` và chưa gọi Identity (RBAC phải chạy **trước** khi mở TX, thuộc PAY-16). Reason mặc định khi ops không truyền: `OPS_REFUND` (DEC-16, người dùng duyệt). Không đổi contract, `schema.prisma` hay migration; không thêm Idempotency-Key (DEC-15) hay trạng thái `REFUNDED`.
+
+| Thành phần                                | Nội dung                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/refund.ts`                    | Thuần, không import framework/ORM. `validateRefundRequest`: amount qua `parseMoney` (bigint), phải > 0; reason 1..300 code point, không ký tự NUL, mặc định `OPS_REFUND`. `decideRefund`: chỉ `SUCCEEDED`; không truyền amount → toàn bộ phần còn lại; vượt → `REFUND_EXCEEDS_REMAINING`; hết tiền → `NOTHING_TO_REFUND`.                                                                                                                                                       |
+| `src/application/refund-payment.ts`       | `RefundCommand`, `RefundResult` (`REFUNDED`/`REJECTED`/`NOT_FOUND`), cổng `RefundRepository`; `refundPayment` kiểm request và actor UUID (null cho refund tự động PAY-14/15) trước khi gọi repository.                                                                                                                                                                                                                                                                          |
+| `src/infrastructure/refund.repository.ts` | `PostgresRefundRepository`: đọc `event_id` (bất biến) ngoài TX → TX READ COMMITTED: event advisory lock (DEC-13) → `SELECT ... FOR UPDATE` payment → `SUM` refund `SUCCEEDED` → `decideRefund` → `clock_timestamp()` một lần (DEC-21) → INSERT `refunds` + UPDATE `payments.updated_at` + outbox `RefundCompleted` (`aggregate_type` `refund`, `aggregate_id` = refund_id, `causation_id` NULL vì là lệnh HTTP, DEC-17). Bị từ chối thì không ghi gì. Không HTTP/AMQP trong TX. |
+
+TDD (RED đúng lý do trước GREEN):
+
+- RED 1: hai spec mới fail vì chưa có module.
+- RED 2 (skeleton biên dịch được, chưa có hành vi): 38/44 fail đúng assertion (ví dụ "expected REFUNDED, got NOT_FOUND"); 6 pass chỉ vì trùng giá trị mặc định của skeleton (NOT_FOUND, PAYMENT_NOT_SUCCEEDED).
+- GREEN: `payment-refund.spec.ts` 30/30, `payment-refund-db.spec.ts` 14/14 (PG thật).
+- Mutation (đã khôi phục cả bốn): bỏ event lock → test DEC-13 đỏ; bỏ event lock + `FOR UPDATE` → TC-16, TC-44 race, DEC-13 đỏ; cộng cả refund FAILED → test "ignores FAILED refunds" đỏ; `<=` thành `<` → test "equal to the remaining" đỏ.
+
+| Test case | Bằng chứng                                                                                                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-13 | Payment 100.00 refund 30.00: một dòng `refunds` SUCCEEDED đúng amount/reason/actor; một `RefundCompleted` hợp lệ `validatePaymentEvent`, envelope đúng từng trường; `created_at` refund = `occurred_at`; payment giữ SUCCEEDED, `updated_at` tăng; `refunded_amount` tra cứu = 30.00. |
+| TC-PAY-14 | Còn 70.00, xin 71.00 → `REFUND_EXCEEDS_REMAINING`; `refunds`, outbox, payment không đổi.                                                                                                                                                                                              |
+| TC-PAY-16 | Hai phiên song song 70.00 + 70.00, 10 vòng: đúng một REFUNDED, tổng 70.00, một outbox.                                                                                                                                                                                                |
+| TC-PAY-44 | Không truyền amount sau 30.00 → 70.00, tổng 100.00; tiếp tục → `NOTHING_TO_REFUND` / `REFUND_EXCEEDS_REMAINING`. Race toàn phần (không actor) + 30.00, 10 vòng: tổng luôn 100.00, số outbox = số refund thành công.                                                                   |
+| TC-PAY-48 | CHECK tạm chặn `RefundCompleted` và trigger tạm chặn UPDATE payment: cả hai rollback toàn bộ (không refund, không outbox, payment y nguyên); chạy lại thành công.                                                                                                                     |
+| TC-PAY-40 | Chưa áp dụng: thuộc HTTP (PAY-16). Giới hạn DEC-15 giữ nguyên, không có intent key.                                                                                                                                                                                                   |
+| Khác      | Payment PENDING/FAILED → `PAYMENT_NOT_SUCCEEDED`, không ghi; refund FAILED không tính; id lạ/sai định dạng → NOT_FOUND; id chữ hoa được chuẩn hóa; refund chờ event lock và thấy refund đã commit trong lúc chờ; sau mỗi test không còn phiên `idle in transaction`.                  |
+
+| Gate (tuần tự)                                                     | Kết quả                                                                                            |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                                            | 32 suites / 453 tests PASS; coverage Payment 96.89 / 95.19 / 95.59 / 97.40 %                       |
+| `test:payment:db`                                                  | 29 suites / 426 tests PASS                                                                         |
+| `contracts:check`, `typecheck`, `format:check`, `git diff --check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)                      | PASS                                                                                               |
+| `test:m1`                                                          | 76 suites / 694 tests PASS, 3 provider tests skip vốn có; coverage 89.72 / 85.45 / 85.96 / 90.70 % |
+
+Giới hạn và quan sát:
+
+- `payments.updated_at` do trigger `payment_touch_updated_at` gán `clock_timestamp()` lúc UPDATE, nên muộn hơn mốc quyết định vài micro giây; `refunds.created_at` và `occurred_at` dùng đúng mốc đã đọc.
+- Mock provider: refund luôn SUCCEEDED ngay. SePay không có API refund (ADR-0012); cách ghi refund chờ ops xác nhận sẽ xét khi tích hợp SePay.
+- Chưa có HTTP, RBAC, 401/403/502 (PAY-16), late success (PAY-14), hủy event (PAY-15).
