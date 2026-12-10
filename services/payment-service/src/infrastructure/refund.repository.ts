@@ -12,7 +12,8 @@ import { lockPaymentEvent } from "./event-lock";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-interface LockedPayment {
+// A payment row already held FOR UPDATE under its event lock (DEC-13).
+export interface RefundablePayment {
   id: string;
   event_id: string;
   reservation_id: string;
@@ -25,10 +26,11 @@ interface LockedPayment {
 
 async function writeRefundCompleted(
   transaction: Prisma.TransactionClient,
-  payment: LockedPayment,
+  payment: RefundablePayment,
   refundId: string,
   amount: string,
   occurredAt: Date,
+  causationId: string | null,
 ): Promise<void> {
   const eventId = randomUUID();
   // DEC-17: the full immutable envelope; occurred_at is frozen as created_at.
@@ -50,12 +52,73 @@ async function writeRefundCompleted(
       currency: payment.currency,
     },
   };
-  // An HTTP command has no incoming event, so no causation (DEC-17).
   await transaction.$executeRaw`
     INSERT INTO outbox_events(event_id,event_type,aggregate_id,aggregate_type,payload,
       correlation_id,causation_id,created_at)
     VALUES(${eventId}::uuid,'RefundCompleted',${refundId}::uuid,'refund',${JSON.stringify(envelope)}::jsonb,
-      ${payment.correlation_id},NULL,${occurredAt}::timestamptz(3))`;
+      ${payment.correlation_id},${causationId}::uuid,${occurredAt}::timestamptz(3))`;
+}
+
+export interface LockedRefund {
+  readonly amountMinor: bigint | null;
+  readonly reason: string;
+  readonly actorUserId: string | null;
+  // Trigger message, if any (DEC-17); an HTTP command has none.
+  readonly causationId: string | null;
+}
+
+// The refund body shared by ops refunds (PAY-13) and automatic refunds
+// (PAY-14/15). The caller already holds the event lock and the payment row
+// lock and has read the decision clock once (DEC-21); this only sums, decides
+// and writes refunds + payments.updated_at + RefundCompleted in its TX.
+export async function refundLockedPayment(
+  transaction: Prisma.TransactionClient,
+  payment: RefundablePayment,
+  request: LockedRefund,
+  now: Date,
+): Promise<RefundResult> {
+  // Every refund writer holds the row lock before summing (BR-PAY-07).
+  const [{ refunded }] = await transaction.$queryRaw<{ refunded: string }[]>`
+    SELECT COALESCE(SUM(amount),0)::numeric(14,2)::text AS refunded
+    FROM refunds WHERE payment_id=${payment.id}::uuid AND status='SUCCEEDED'`;
+  const decision = decideRefund(
+    {
+      status: payment.status,
+      amountMinor: parseMoney(payment.amount),
+      refundedMinor: parseMoney(refunded),
+    },
+    request.amountMinor,
+  );
+  if (decision.kind === "REJECT")
+    return { kind: "REJECTED", reason: decision.reason };
+  const amount = formatMinor(decision.amountMinor);
+  // The mock provider settles a refund at once.
+  const [{ id: refundId }] = await transaction.$queryRaw<{ id: string }[]>`
+    INSERT INTO refunds(payment_id,amount,status,currency,reason,actor_user_id,created_at)
+    VALUES(${payment.id}::uuid,${amount}::numeric,'SUCCEEDED',${payment.currency},
+      ${request.reason},${request.actorUserId}::uuid,${now})
+    RETURNING id::text`;
+  // DEC-16: every mutation touches updated_at; the status stays SUCCEEDED.
+  await transaction.$executeRaw`
+    UPDATE payments SET updated_at=${now} WHERE id=${payment.id}::uuid`;
+  await writeRefundCompleted(
+    transaction,
+    payment,
+    refundId,
+    amount,
+    now,
+    request.causationId,
+  );
+  return {
+    kind: "REFUNDED",
+    refund: Object.freeze({
+      refundId,
+      paymentId: payment.id,
+      status: "SUCCEEDED",
+      amount,
+      currency: payment.currency,
+    }),
+  };
 }
 
 export class PostgresRefundRepository implements RefundRepository {
@@ -73,55 +136,27 @@ export class PostgresRefundRepository implements RefundRepository {
       async (transaction): Promise<RefundResult> => {
         // DEC-13: event lock first, as its own statement; then the row.
         await lockPaymentEvent(transaction, eventId);
-        const rows = await transaction.$queryRaw<LockedPayment[]>`
+        const rows = await transaction.$queryRaw<RefundablePayment[]>`
           SELECT id::text, event_id::text, reservation_id::text, organization_id::text,
             amount::text, currency, status, correlation_id
           FROM payments WHERE id=${paymentId}::uuid FOR UPDATE`;
         if (!rows.length || rows[0].event_id !== eventId)
           return { kind: "NOT_FOUND" };
-        const payment = rows[0];
-        // Every refund writer holds this row lock before summing (BR-PAY-07).
-        const [{ refunded }] = await transaction.$queryRaw<
-          { refunded: string }[]
-        >`
-          SELECT COALESCE(SUM(amount),0)::numeric(14,2)::text AS refunded
-          FROM refunds WHERE payment_id=${paymentId}::uuid AND status='SUCCEEDED'`;
-        const decision = decideRefund(
-          {
-            status: payment.status,
-            amountMinor: parseMoney(payment.amount),
-            refundedMinor: parseMoney(refunded),
-          },
-          command.amountMinor,
-        );
-        if (decision.kind === "REJECT")
-          return { kind: "REJECTED", reason: decision.reason };
         // DEC-21: read the clock once, after every required lock.
         const [{ now }] = await transaction.$queryRaw<{ now: Date }[]>`
           SELECT clock_timestamp() AS now`;
-        const amount = formatMinor(decision.amountMinor);
-        // The mock provider settles a refund at once.
-        const [{ id: refundId }] = await transaction.$queryRaw<
-          { id: string }[]
-        >`
-          INSERT INTO refunds(payment_id,amount,status,currency,reason,actor_user_id,created_at)
-          VALUES(${paymentId}::uuid,${amount}::numeric,'SUCCEEDED',${payment.currency},
-            ${command.reason},${command.actorUserId}::uuid,${now})
-          RETURNING id::text`;
-        // DEC-16: every mutation touches updated_at; the status stays SUCCEEDED.
-        await transaction.$executeRaw`
-          UPDATE payments SET updated_at=${now} WHERE id=${paymentId}::uuid`;
-        await writeRefundCompleted(transaction, payment, refundId, amount, now);
-        return {
-          kind: "REFUNDED",
-          refund: Object.freeze({
-            refundId,
-            paymentId,
-            status: "SUCCEEDED",
-            amount,
-            currency: payment.currency,
-          }),
-        };
+        // An HTTP command has no incoming event, so no causation (DEC-17).
+        return refundLockedPayment(
+          transaction,
+          rows[0],
+          {
+            amountMinor: command.amountMinor,
+            reason: command.reason,
+            actorUserId: command.actorUserId,
+            causationId: null,
+          },
+          now,
+        );
       },
       { isolationLevel: "ReadCommitted" },
     );

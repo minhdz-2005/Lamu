@@ -49,7 +49,15 @@ describe("PAY-11 simulatePayment", () => {
     ).toEqual({ kind: "NOT_FOUND" });
   });
 
-  it.each(["ALREADY_FINAL", "EXPIRED", "CANCELLED"] as const)(
+  // PAY-14: a late success is applied (SUCCEEDED + full refund), so simulate
+  // reports it as settled; EXPIRED is no longer a settlement result.
+  it("reports a late success as SUCCEEDED (PAY-14)", async () => {
+    expect(
+      await simulatePayment(repository("LATE_SUCCEEDED"), paymentId, "SUCCESS"),
+    ).toEqual({ kind: "SETTLED", status: "SUCCEEDED" });
+  });
+
+  it.each(["ALREADY_FINAL", "CANCELLED"] as const)(
     "maps %s to a conflict",
     async (result) => {
       expect(

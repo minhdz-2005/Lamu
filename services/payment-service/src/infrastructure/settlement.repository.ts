@@ -14,6 +14,7 @@ import type { Prisma } from "../generated/client";
 import type { PaymentDatabase } from "./database";
 import { lockPaymentEvent } from "./event-lock";
 import { finalizePayment } from "./payment-lifecycle";
+import { refundLockedPayment } from "./refund.repository";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -21,6 +22,7 @@ interface LockedPayment {
   id: string;
   event_id: string;
   reservation_id: string;
+  organization_id: string;
   amount: string;
   currency: string;
   status: string;
@@ -77,14 +79,13 @@ export class PostgresSettlementRepository implements SettlementRepository {
   async dueCandidates(limit: number): Promise<readonly DueCandidate[]> {
     if (!Number.isSafeInteger(limit) || limit < 1)
       throw new Error("Invalid settlement batch size");
-    // Late successes are excluded so they are not retried every tick; they
-    // wait for PAY-14. The decision is re-checked under the locks anyway.
+    // Expired payments are included: a late mock success settles with a full
+    // refund (PAY-14). The decision is re-checked under the locks anyway.
     const rows = await this.database.$queryRaw<
       { id: string; event_id: string }[]
     >`
       SELECT id::text, event_id::text FROM payments
       WHERE status='PENDING' AND settlement_due_at <= clock_timestamp()
-        AND expires_at >= clock_timestamp()
       ORDER BY settlement_due_at, id LIMIT ${limit}`;
     return rows.map((row) =>
       Object.freeze({ paymentId: row.id, eventId: row.event_id }),
@@ -113,11 +114,13 @@ export class PostgresSettlementRepository implements SettlementRepository {
         const rows =
           trigger === "MANUAL"
             ? await transaction.$queryRaw<LockedPayment[]>`
-          SELECT id::text, event_id::text, reservation_id::text, amount::text, currency, status,
+          SELECT id::text, event_id::text, reservation_id::text, organization_id::text, amount::text,
+            currency, status,
             expires_at, settlement_due_at, correlation_id, origin_message_id::text
           FROM payments WHERE id=${candidate.paymentId}::uuid FOR UPDATE`
             : await transaction.$queryRaw<LockedPayment[]>`
-          SELECT id::text, event_id::text, reservation_id::text, amount::text, currency, status,
+          SELECT id::text, event_id::text, reservation_id::text, organization_id::text, amount::text,
+            currency, status,
             expires_at, settlement_due_at, correlation_id, origin_message_id::text
           FROM payments WHERE id=${candidate.paymentId}::uuid FOR UPDATE SKIP LOCKED`;
         if (!rows.length) {
@@ -147,6 +150,32 @@ export class PostgresSettlementRepository implements SettlementRepository {
           trigger,
         );
         if (decision.kind === "SKIP") return decision.reason;
+        if (decision.kind === "LATE_SUCCESS") {
+          const applied = await finalizePayment(
+            transaction,
+            payment.id,
+            decision.settlement,
+            mockProviderReference(payment.id),
+          );
+          if (applied !== "APPLIED") return applied;
+          // BR-PAY-04: refund everything in this TX; no PaymentSucceeded.
+          const refund = await refundLockedPayment(
+            transaction,
+            { ...payment, status: "SUCCEEDED" },
+            {
+              amountMinor: null,
+              reason: decision.refundReason,
+              actorUserId: null,
+              causationId: payment.origin_message_id,
+            },
+            now,
+          );
+          // A positive payment always has a remainder here; anything else
+          // must roll the settlement back rather than keep the money.
+          if (refund.kind !== "REFUNDED")
+            throw new Error("Late success refund was not applied");
+          return "LATE_SUCCEEDED";
+        }
         const applied = await finalizePayment(
           transaction,
           payment.id,
