@@ -63,6 +63,38 @@ describe("PAY-04 manual-ACK consumer foundation without domain handlers", () => 
     expect(test.cancel).toHaveBeenCalledTimes(1);
   });
 
+  it("still drains an in-flight handler when cancelling the consumer fails", async () => {
+    const test = new TestChannel();
+    let release!: () => void;
+    let settled = false;
+    const handle = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    test.cancel.mockImplementation(() => {
+      throw new Error("channel already closing");
+    });
+    const subscription = await consumePaymentQueue(
+      channel(test),
+      "payment.checkout",
+      handle,
+      { report: jest.fn() },
+    );
+    test.receive!(deliveryFixture());
+    await until(() => handle.mock.calls.length === 1);
+    const stopping = subscription.stop().finally(() => {
+      settled = true;
+    });
+    stopping.catch(() => {});
+    for (let n = 0; n < 10; n++) await tick();
+    expect(settled).toBe(false);
+    release();
+    await expect(stopping).rejects.toThrow("channel already closing");
+    expect(test.ack).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps malformed messages out of the handler through all four attempts, then dead-letters", async () => {
     const test = new TestChannel(),
       handle = jest.fn(),

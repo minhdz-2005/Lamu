@@ -86,9 +86,14 @@ export async function consumePaymentQueue(
   let stopping: Promise<void> | undefined;
   return {
     stop() {
+      // Drain in-flight handlers even if cancel fails, so owned resources
+      // (e.g. the database) are never released under an open transaction.
       stopping ??= (async () => {
-        if (!closed) await channel.cancel(consumerTag);
-        await Promise.allSettled([...active]);
+        const cancelled = (async () => {
+          if (!closed) await channel.cancel(consumerTag);
+        })();
+        const [cancel] = await Promise.allSettled([cancelled, ...active]);
+        if (cancel.status === "rejected") throw cancel.reason;
       })();
       return stopping;
     },
