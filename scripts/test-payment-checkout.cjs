@@ -47,6 +47,8 @@ run("scripts/test-db.cjs", [
   "tests/payment-simulate-exposure.spec.ts",
   "tests/payment-lookup.spec.ts",
   "tests/payment-lookup-http.spec.ts",
+  "tests/payment-refund.spec.ts",
+  "tests/payment-refund-db.spec.ts",
   "tests/payment-checkout-worker.spec.ts",
   "tests/payment-worker-process.spec.ts",
   "tests/payment-checkout-startup.spec.cjs",
