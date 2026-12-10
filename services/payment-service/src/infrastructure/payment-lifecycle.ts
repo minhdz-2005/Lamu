@@ -15,11 +15,14 @@ export async function finalizePayment(
   transaction: Prisma.TransactionClient,
   paymentId: string,
   settlement: Settlement,
+  // Set once, together with the final status; an existing value is kept.
+  providerReference: string | null = null,
 ): Promise<FinalizeResult> {
   const next = validateSettlement(settlement);
   if (!UUID.test(paymentId)) return "NOT_FOUND";
   const updated = await transaction.$queryRaw<{ id: string }[]>`
-    UPDATE payments SET status=${next.status}, failure_reason=${next.failureReason}
+    UPDATE payments SET status=${next.status}, failure_reason=${next.failureReason},
+      provider_reference=COALESCE(provider_reference, ${providerReference})
     WHERE id=${paymentId}::uuid AND status='PENDING' RETURNING id::text`;
   if (updated.length) return "APPLIED";
   const existing = await transaction.$queryRaw<{ status: string }[]>`

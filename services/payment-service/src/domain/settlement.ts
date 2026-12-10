@@ -27,6 +27,10 @@ export type SettlementDecision =
       readonly reason: "ALREADY_FINAL" | "NOT_DUE" | "EXPIRED";
     };
 
+// SCHEDULED: the mock poller, which waits for settlement_due_at.
+// MANUAL: the PAY-11 simulate endpoint, which settles on request.
+export type SettlementTrigger = "SCHEDULED" | "MANUAL";
+
 const CANCELLED: Settlement = Object.freeze({
   outcome: "FAILED",
   reason: "EVENT_CANCELLED",
@@ -36,15 +40,22 @@ export function decideSettlement(
   candidate: SettlementCandidate,
   now: Date,
   requested: Settlement,
+  trigger: SettlementTrigger = "SCHEDULED",
 ): SettlementDecision {
   const next = validateSettlement(requested);
-  if (Number.isNaN(now.getTime()))
+  if (
+    Number.isNaN(now.getTime()) ||
+    (trigger !== "SCHEDULED" && trigger !== "MANUAL")
+  )
     throw new PaymentTransitionError("INVALID_SETTLEMENT");
   if (candidate.status !== "PENDING")
     return { kind: "SKIP", reason: "ALREADY_FINAL" };
   if (candidate.cancelled)
     return { kind: "APPLY", settlement: CANCELLED, event: null };
-  if (candidate.dueAt === null || now < candidate.dueAt)
+  if (
+    trigger === "SCHEDULED" &&
+    (candidate.dueAt === null || now < candidate.dueAt)
+  )
     return { kind: "SKIP", reason: "NOT_DUE" };
   if (next.status === "FAILED")
     return { kind: "APPLY", settlement: requested, event: "PaymentFailed" };

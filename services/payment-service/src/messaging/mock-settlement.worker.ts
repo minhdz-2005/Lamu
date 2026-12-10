@@ -22,7 +22,7 @@ export interface MockSettlementPoller {
 const MOCK_SUCCESS: Settlement = Object.freeze({ outcome: "SUCCEEDED" });
 
 export function startMockSettlementPoller(
-  repository: SettlementRepository,
+  repository: Pick<SettlementRepository, "dueCandidates" | "settle">,
   options: MockSettlementOptions,
 ): MockSettlementPoller {
   const { intervalMs, batchSize } = options;
