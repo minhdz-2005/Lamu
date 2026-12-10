@@ -98,6 +98,8 @@ async function main() {
       "tests/payment-lifecycle-db.spec.ts",
       "tests/payment-settlement.spec.ts",
       "tests/payment-settlement-db.spec.ts",
+      "tests/payment-outbox-db.spec.ts",
+      "tests/payment-outbox-relay.spec.ts",
       "tests/payment-checkout-worker.spec.ts",
       "tests/payment-worker-process.spec.ts",
       "tests/payment-checkout-startup.spec.cjs",

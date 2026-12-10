@@ -478,6 +478,56 @@ describe("PAY-05 real PostgreSQL/RabbitMQ checkout", () => {
     expect(await count("outbox_events")).toBe(1);
   });
 
+  it("relays the settled PaymentSucceeded to RabbitMQ after commit and marks it published (PAY-10)", async () => {
+    const observer = await (await broker.connection()).createChannel();
+    const { queue } = await observer.assertQueue("", {
+      exclusive: true,
+      autoDelete: true,
+    });
+    await observer.bindQueue(queue, "luma.payment", "payment.succeeded.v1");
+    const event = unexpired();
+    worker = await startPaymentCheckoutWorker(
+      paymentConfig({
+        DATABASE_URL: db.url,
+        RABBITMQ_URL: broker.url,
+        IDENTITY_URL: "http://127.0.0.1:1",
+        PAYMENT_SIMULATE_HMAC_SECRET: randomBytes(32).toString("hex"),
+        PAYMENT_MOCK_DELAY_SECONDS: "1",
+      }),
+    );
+    try {
+      await send(event);
+      const delivered = await getEventually(observer, queue, 15000);
+      const stored = (
+        await db.pool.query(
+          "SELECT event_id::text, payload, published_at FROM outbox_events",
+        )
+      ).rows;
+      expect(stored).toHaveLength(1);
+      expect(delivered.properties).toMatchObject({
+        messageId: stored[0].event_id,
+        type: "PaymentSucceeded",
+        correlationId: "checkout-context",
+        headers: { causation_id: event.event_id },
+      });
+      expect(JSON.parse(delivered.content.toString())).toEqual(
+        stored[0].payload,
+      );
+      await eventually(async () =>
+        (
+          await db.pool.query(
+            "SELECT published_at FROM outbox_events WHERE published_at IS NOT NULL",
+          )
+        ).rows.length === 1
+          ? true
+          : undefined,
+      );
+    } finally {
+      await observer.deleteQueue(queue).catch(() => undefined);
+      await observer.close();
+    }
+  });
+
   it("settles once after a kill before the due time and a redelivery, without resetting due (TC-PAY-04/23/47)", async () => {
     const event = unexpired();
     const env = { PAYMENT_MOCK_DELAY_SECONDS: "3" };
