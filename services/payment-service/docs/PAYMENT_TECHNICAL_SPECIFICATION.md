@@ -159,7 +159,7 @@ Consumer marker+domain cùng TX, ACK sau commit. Retry in-process1s->5s->25s, r�
 
 ## 5. Transaction protocols (DEC-12..DEC-21 ACCEPTED)
 
-> Triển khai 2026-12-10: Create (PAY-05), Poller và Settle cho mock success/failure (PAY-07/08/09, `src/infrastructure/settlement.repository.ts`). Relay (PAY-10). Refund nghiệp vụ (PAY-13, `src/infrastructure/refund.repository.ts`, 2026-12-11; HTTP/RBAC ở PAY-16). Late success (PAY-14), Cancel (PAY-15) vẫn chưa triển khai; poller loại payment đã quá hạn khỏi candidate và để PENDING.
+> Triển khai 2026-12-10: Create (PAY-05), Poller và Settle cho mock success/failure (PAY-07/08/09, `src/infrastructure/settlement.repository.ts`). Relay (PAY-10). Refund nghiệp vụ (PAY-13, `src/infrastructure/refund.repository.ts`, 2026-12-11; HTTP/RBAC ở PAY-16). Late success (PAY-14, 2026-12-11): SUCCEEDED + refund toàn phần `LATE_SUCCESS` + RefundCompleted cùng TX, poller lấy cả payment quá hạn. Cancel (PAY-15) vẫn chưa triển khai.
 
 DEC-13: READ COMMITTED, cùng pinned transaction; acquire event-scoped transaction advisory lock bằng statement riêng rồi read tombstone ở statement sau. Không session lock lưu qua pool. Key namespace/hash/mapping phải được review; hash collisions chỉ serialize thêm, mọi path phải dùng cùng mapping. Dùng event->dedupe->payment lock order thống nhất; cancel lock nhiều payments theo UUID order.
 

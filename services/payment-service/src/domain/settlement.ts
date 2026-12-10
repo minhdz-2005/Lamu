@@ -15,6 +15,9 @@ export interface SettlementCandidate {
 
 export type SettlementEvent = "PaymentSucceeded" | "PaymentFailed";
 
+// BR-PAY-04 / PAY-14: the automatic refund reason for a late success.
+export const LATE_SUCCESS_REFUND_REASON = "LATE_SUCCESS";
+
 export type SettlementDecision =
   | {
       readonly kind: "APPLY";
@@ -23,8 +26,15 @@ export type SettlementDecision =
       readonly event: SettlementEvent | null;
     }
   | {
+      // Success after expiry: SUCCEEDED plus a full refund and RefundCompleted
+      // in the same transaction, never PaymentSucceeded (BR-PAY-04).
+      readonly kind: "LATE_SUCCESS";
+      readonly settlement: Settlement;
+      readonly refundReason: typeof LATE_SUCCESS_REFUND_REASON;
+    }
+  | {
       readonly kind: "SKIP";
-      readonly reason: "ALREADY_FINAL" | "NOT_DUE" | "EXPIRED";
+      readonly reason: "ALREADY_FINAL" | "NOT_DUE";
     };
 
 // SCHEDULED: the mock poller, which waits for settlement_due_at.
@@ -59,8 +69,12 @@ export function decideSettlement(
     return { kind: "SKIP", reason: "NOT_DUE" };
   if (next.status === "FAILED")
     return { kind: "APPLY", settlement: requested, event: "PaymentFailed" };
-  // BR-PAY-04: late success needs a full refund (PAY-13/14); until then the
-  // payment stays PENDING rather than emitting PaymentSucceeded.
-  if (now > candidate.expiresAt) return { kind: "SKIP", reason: "EXPIRED" };
+  // BR-PAY-04: strictly after expiry; equality is still on time (TC-PAY-32).
+  if (now > candidate.expiresAt)
+    return {
+      kind: "LATE_SUCCESS",
+      settlement: requested,
+      refundReason: LATE_SUCCESS_REFUND_REASON,
+    };
   return { kind: "APPLY", settlement: requested, event: "PaymentSucceeded" };
 }

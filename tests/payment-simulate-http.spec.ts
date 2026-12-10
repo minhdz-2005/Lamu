@@ -131,6 +131,41 @@ describe("PAY-11 simulate endpoint on a real app and PostgreSQL", () => {
     expect(await outboxTypes()).toEqual(["PaymentSucceeded"]);
   });
 
+  it("answers a late SUCCESS with 200 SUCCEEDED after the automatic full refund (PAY-14)", async () => {
+    const id = await payment(db.pool);
+    await db.pool.query(
+      "UPDATE payments SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+      [id],
+    );
+    const response = await simulate(id, "SUCCESS");
+    expect(response.status).toBe(200);
+    expect(simulateResponse(response.body)).toBe(true);
+    expect(response.body).toEqual({
+      payment_id: id,
+      status: "SUCCEEDED",
+      provider_reference: `MOCK-${id}`,
+    });
+    // Replaces the PAY-11 "409 and keep PENDING" placeholder on purpose.
+    expect(await state(id)).toEqual({
+      status: "SUCCEEDED",
+      failure_reason: null,
+      provider_reference: `MOCK-${id}`,
+    });
+    expect(
+      (
+        await db.pool.query(
+          "SELECT amount::text, reason, actor_user_id FROM refunds WHERE payment_id=$1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([
+      { amount: "100.00", reason: "LATE_SUCCESS", actor_user_id: null },
+    ]);
+    expect(await outboxTypes()).toEqual(["RefundCompleted"]);
+    expectError(await simulate(id, "SUCCESS"), 409, "CONFLICT");
+    expect(await outboxTypes()).toEqual(["RefundCompleted"]);
+  });
+
   it("settles FAILURE as MOCK_DECLINED with one PaymentFailed (TC-PAY-06)", async () => {
     const id = await payment(db.pool);
     const response = await simulate(id, "FAILURE");
@@ -152,17 +187,6 @@ describe("PAY-11 simulate endpoint on a real app and PostgreSQL", () => {
     expectError(await simulate(id, "FAILURE"), 409, "CONFLICT");
     expect((await state(id)).status).toBe("FAILED");
     expect(await outboxTypes()).toEqual(["PaymentFailed"]);
-  });
-
-  it("answers 409 for a late SUCCESS and keeps the payment PENDING (BR-PAY-04, PAY-14 pending)", async () => {
-    const id = await payment(db.pool);
-    await db.pool.query(
-      "UPDATE payments SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
-      [id],
-    );
-    expectError(await simulate(id, "SUCCESS"), 409, "CONFLICT");
-    expect((await state(id)).status).toBe("PENDING");
-    expect(await outboxTypes()).toEqual([]);
   });
 
   it("answers 409 when the event was cancelled; the payment fails as EVENT_CANCELLED", async () => {

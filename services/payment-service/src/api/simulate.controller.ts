@@ -19,7 +19,6 @@ const PAYMENT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CONFLICT_MESSAGE = {
   ALREADY_FINAL: "Payment is already final",
-  EXPIRED: "Payment reservation has expired",
   CANCELLED: "Payment event was cancelled",
 } as const;
 

@@ -129,18 +129,28 @@ describe("PAY-11 manual settlement on isolated PostgreSQL", () => {
     expect(await outbox()).toHaveLength(1);
   });
 
-  it("keeps a late success PENDING (EXPIRED) and accepts a late failure", async () => {
+  // PAY-14 changes this on purpose: a late success is settled and refunded.
+  it("settles a late success with a full refund and still accepts a late failure", async () => {
     const late = await payment(db.pool);
+    const lateFailure = await payment(db.pool);
     await db.pool.query(
-      "UPDATE payments SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
-      [late],
+      "UPDATE payments SET expires_at=clock_timestamp()-interval '1 second' WHERE id = ANY($1::uuid[])",
+      [[late, lateFailure]],
     );
-    expect(await manual(late, success)).toBe("EXPIRED");
+    expect(await manual(late, success)).toBe("LATE_SUCCEEDED");
     expect(await state(late)).toMatchObject({
-      status: "PENDING",
-      provider_reference: null,
+      status: "SUCCEEDED",
+      provider_reference: `MOCK-${late}`,
     });
-    expect(await manual(late, failure)).toBe("FAILED");
+    expect(
+      (
+        await db.pool.query(
+          "SELECT amount::text, reason FROM refunds WHERE payment_id=$1",
+          [late],
+        )
+      ).rows,
+    ).toEqual([{ amount: "100.00", reason: "LATE_SUCCESS" }]);
+    expect(await manual(lateFailure, failure)).toBe("FAILED");
   });
 
   it("waits for a row held by another transaction instead of skipping it", async () => {

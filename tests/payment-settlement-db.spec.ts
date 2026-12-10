@@ -6,7 +6,7 @@ import { validatePaymentEvent } from "../services/payment-service/src/messaging/
 import type { Settlement } from "../services/payment-service/src/domain/payment";
 import { isolatedDatabase, payment, prisma } from "./payment-database-helpers";
 
-// PAY-07/08/09 on a real PostgreSQL: event lock -> row lock -> reread ->
+// PAY-07/08/09/14 on a real PostgreSQL: event lock -> row lock -> reread ->
 // clock_timestamp() once -> finalizePayment -> outbox only when APPLIED.
 describe("PAY-07/08/09 settlement on isolated PostgreSQL", () => {
   const db = isolatedDatabase();
@@ -131,12 +131,153 @@ describe("PAY-07/08/09 settlement on isolated PostgreSQL", () => {
     expect(await outbox()).toEqual([]);
   });
 
-  it("keeps a late success PENDING without PaymentSucceeded (BR-PAY-04, PAY-14 pending)", async () => {
-    const id = await payment(db.pool);
+  // PAY-14 replaces the PAY-07 placeholder on purpose: a late success no
+  // longer stays PENDING; it is SUCCEEDED and fully refunded in one TX.
+  const refunds = async (id: string) =>
+    (
+      await db.pool.query(
+        `SELECT id::text, amount::text, status, currency, reason, actor_user_id, created_at
+         FROM refunds WHERE payment_id=$1 ORDER BY created_at, id`,
+        [id],
+      )
+    ).rows;
+  const latePayment = async (amount = "100.00") => {
+    const id = await payment(db.pool, amount);
     await schedule(id, "-10 seconds", "-1 second");
-    expect(await settle(id, success)).toBe("EXPIRED");
-    expect((await row(id)).status).toBe("PENDING");
+    return id;
+  };
+
+  it("settles a late success as SUCCEEDED with a full refund and RefundCompleted only (TC-PAY-09, BR-PAY-04)", async () => {
+    const id = await latePayment("150000.00");
+    const source = (
+      await db.pool.query(
+        `SELECT reservation_id::text, event_id::text, organization_id::text, correlation_id,
+           origin_message_id::text FROM payments WHERE id=$1`,
+        [id],
+      )
+    ).rows[0];
+    expect(await settle(id, success)).toBe("LATE_SUCCEEDED");
+    const settled = (
+      await db.pool.query(
+        "SELECT status, failure_reason, provider_reference FROM payments WHERE id=$1",
+        [id],
+      )
+    ).rows[0];
+    expect(settled).toEqual({
+      status: "SUCCEEDED",
+      failure_reason: null,
+      provider_reference: `MOCK-${id}`,
+    });
+    const [refund, ...more] = await refunds(id);
+    expect(more).toEqual([]);
+    expect(refund).toMatchObject({
+      amount: "150000.00",
+      status: "SUCCEEDED",
+      currency: "VND",
+      reason: "LATE_SUCCESS",
+      actor_user_id: null,
+    });
+    const [event, ...rest] = await outbox();
+    expect(rest).toEqual([]);
+    expect(validatePaymentEvent(event.payload)).toBe(true);
+    expect(event).toMatchObject({
+      event_type: "RefundCompleted",
+      aggregate_type: "refund",
+      aggregate_id: refund.id,
+      correlation_id: source.correlation_id,
+      causation_id: source.origin_message_id,
+      published_at: null,
+    });
+    expect(event.created_at.toISOString()).toBe(
+      refund.created_at.toISOString(),
+    );
+    expect(event.payload.payload).toEqual({
+      refund_id: refund.id,
+      payment_id: id,
+      reservation_id: source.reservation_id,
+      event_id: source.event_id,
+      organization_id: source.organization_id,
+      amount: "150000.00",
+      currency: "VND",
+    });
+  });
+
+  it("never refunds a late success twice on retry", async () => {
+    const id = await latePayment();
+    expect(await settle(id, success)).toBe("LATE_SUCCEEDED");
+    expect(await settle(id, success)).toBe("ALREADY_FINAL");
+    expect(await settle(id, failure)).toBe("ALREADY_FINAL");
+    expect(await refunds(id)).toHaveLength(1);
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it("still records a late failure as FAILED with PaymentFailed and no refund", async () => {
+    const id = await latePayment();
+    expect(await settle(id, failure)).toBe("FAILED");
+    expect((await row(id)).status).toBe("FAILED");
+    expect(await refunds(id)).toEqual([]);
+    expect((await outbox()).map((e) => e.event_type)).toEqual([
+      "PaymentFailed",
+    ]);
+  });
+
+  it("decides lateness from the clock read after the locks, not at TX start (TC-PAY-36)", async () => {
+    const id = await payment(db.pool);
+    // Due now, expiring shortly: the settler starts in time but waits.
+    await schedule(id, "-1 second", "400 milliseconds");
+    const target = await candidate(id);
+    const holder = await db.pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+        eventLockKey(target.eventId).toString(),
+      ]);
+      const pending = repository.settle(target, success);
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await holder.query("COMMIT");
+      expect(await pending).toBe("LATE_SUCCEEDED");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+    expect((await refunds(id)).map((r) => r.amount)).toEqual(["100.00"]);
+    expect((await outbox()).map((e) => e.event_type)).toEqual([
+      "RefundCompleted",
+    ]);
+  });
+
+  it("lets exactly one concurrent late settler refund (10 rounds)", async () => {
+    for (let round = 0; round < 10; round++) {
+      await db.pool.query("TRUNCATE refunds, outbox_events, payments CASCADE");
+      const id = await latePayment();
+      const target = await candidate(id);
+      const results = await Promise.all([
+        repository.settle(target, success, "MANUAL"),
+        repository.settle(target, success, "MANUAL"),
+      ]);
+      expect([...results].sort()).toEqual(["ALREADY_FINAL", "LATE_SUCCEEDED"]);
+      expect(await refunds(id)).toHaveLength(1);
+      expect(await outbox()).toHaveLength(1);
+    }
+  }, 30000);
+
+  it("rolls back the status and the refund when RefundCompleted cannot be written (TC-PAY-48)", async () => {
+    const id = await latePayment();
+    await db.pool.query(
+      "ALTER TABLE outbox_events ADD CONSTRAINT test_block_late CHECK (event_type <> 'RefundCompleted')",
+    );
+    try {
+      await expect(settle(id, success)).rejects.toThrow();
+    } finally {
+      await db.pool.query(
+        "ALTER TABLE outbox_events DROP CONSTRAINT test_block_late",
+      );
+    }
+    expect(await row(id)).toEqual({ status: "PENDING", failure_reason: null });
+    expect(await refunds(id)).toEqual([]);
     expect(await outbox()).toEqual([]);
+    // A later pass settles it cleanly.
+    expect(await settle(id, success)).toBe("LATE_SUCCEEDED");
   });
 
   it("fails a payment of a cancelled event with EVENT_CANCELLED and no outbox", async () => {
@@ -272,7 +413,9 @@ describe("PAY-07/08/09 settlement on isolated PostgreSQL", () => {
   });
 
   describe("due candidates", () => {
-    it("lists due, unexpired PENDING payments by due time, up to the limit", async () => {
+    // PAY-14: expired PENDING payments are now candidates too, so the mock
+    // provider settles them through the late-success refund branch.
+    it("lists due PENDING payments, expired ones included, by due time, up to the limit", async () => {
       const first = await payment(db.pool);
       await schedule(first, "-3 seconds", "120 seconds");
       const second = await payment(db.pool);
@@ -289,10 +432,13 @@ describe("PAY-07/08/09 settlement on isolated PostgreSQL", () => {
       await settle(done, success);
 
       const listed = await repository.dueCandidates(2);
-      expect(listed).toEqual([await candidate(first), await candidate(second)]);
+      expect(listed).toEqual([
+        await candidate(expired),
+        await candidate(first),
+      ]);
       expect(
         (await repository.dueCandidates(50)).map((c) => c.paymentId),
-      ).toEqual([first, second, third]);
+      ).toEqual([expired, first, second, third]);
     });
 
     it("rejects a non-positive limit", async () => {

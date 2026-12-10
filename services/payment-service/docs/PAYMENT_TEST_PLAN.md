@@ -702,3 +702,44 @@ Giới hạn và quan sát:
 - `payments.updated_at` do trigger `payment_touch_updated_at` gán `clock_timestamp()` lúc UPDATE, nên muộn hơn mốc quyết định vài micro giây; `refunds.created_at` và `occurred_at` dùng đúng mốc đã đọc.
 - Mock provider: refund luôn SUCCEEDED ngay. SePay không có API refund (ADR-0012); cách ghi refund chờ ops xác nhận sẽ xét khi tích hợp SePay.
 - Chưa có HTTP, RBAC, 401/403/502 (PAY-16), late success (PAY-14), hủy event (PAY-15).
+
+## Evidence PAY-14 — 2026-12-11
+
+Phạm vi: success sau hạn giữ chỗ (BR-PAY-04). Người dùng duyệt: simulate SUCCESS trễ trả **200 SUCCEEDED**; mock poller lấy cả payment đã quá hạn để chốt late success; reason refund tự động là `LATE_SUCCESS`. Không đổi contract, `schema.prisma` hay migration.
+
+| Thành phần                                                              | Nội dung                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/settlement.ts`                                              | `decision_time > expires_at` (strict) với success → `LATE_SUCCESS` (`refundReason` `LATE_SUCCESS`); bằng đúng hạn vẫn là success thường; failure trễ vẫn `PaymentFailed`; hủy event vẫn thắng. Bỏ `SKIP EXPIRED`.                                                |
+| `src/infrastructure/refund.repository.ts`                               | Tách `refundLockedPayment` (SUM, quyết định, INSERT refund, `updated_at`, `RefundCompleted`) dùng chung cho refund ops (PAY-13) và refund tự động; nhận mốc thời gian đã đọc và `causation_id`.                                                                  |
+| `src/infrastructure/settlement.repository.ts`                           | Nhánh late: `finalizePayment` SUCCEEDED (có `MOCK-<id>`) → refund toàn phần trong cùng TX, `actor_user_id` NULL, `causation_id` = `origin_message_id`; không có `PaymentSucceeded`. `dueCandidates` không còn lọc payment quá hạn. Kết quả mới `LATE_SUCCEEDED`. |
+| `src/application/simulate-payment.ts`, `src/api/simulate.controller.ts` | `LATE_SUCCEEDED` → 200 `SUCCEEDED`; bỏ conflict `EXPIRED`.                                                                                                                                                                                                       |
+
+TDD (RED đúng lý do trước GREEN):
+
+- Sửa **có chủ đích** các test PAY-07/11 đang khẳng định hành vi tạm "giữ PENDING / EXPIRED / 409": domain (2 chỗ), settlement DB, simulate DB, simulate unit, simulate HTTP (test 409 cũ được thay bằng test 200 chặt hơn: kiểm state, dòng refund, outbox, lần gọi lại 409), và danh sách `dueCandidates` (nay có payment quá hạn).
+- RED: 11 fail đúng assertion (ví dụ `Expected "LATE_SUCCEEDED"`, `Expected 200`, `Unexpected manual settlement result`) → GREEN 134/134 trên 8 spec liên quan.
+- Mutation (đã khôi phục cả năm): `>` thành `>=` → TC-32 đỏ; refund 0.01 thay vì toàn phần → 3 test đỏ; dùng `now()` (đầu TX) thay `clock_timestamp()` → TC-36 đỏ; lọc lại payment quá hạn → test candidate đỏ; bỏ `causation_id` → TC-09 đỏ.
+- Hồi quy phát hiện ở gate lượt 1: `payment-checkout-broker.spec.ts` › quarantine. Fixture `ReservationCreated` có `expires_at` ở quá khứ, nay poller (delay 5 s) chốt late success trong cửa sổ retry ~31 s. Sửa: test đó chạy worker với `PAYMENT_MOCK_DELAY_SECONDS=90` để chỉ quan sát consumer; assertion snapshot giữ nguyên. Lượt 2 PASS.
+
+| Test case    | Bằng chứng                                                                                                                                                                                                                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-09    | Payment 150000.00 quá hạn, settle success → `LATE_SUCCEEDED`; payment SUCCEEDED + `MOCK-<id>`; một refund 150000.00 `LATE_SUCCESS`, actor NULL; đúng một outbox `RefundCompleted` hợp lệ schema, `causation_id` = `origin_message_id`, `occurred_at` = `created_at` refund; không có `PaymentSucceeded`. |
+| TC-PAY-32    | Domain: `now == expires_at` → success thường với `PaymentSucceeded` (strict >).                                                                                                                                                                                                                          |
+| TC-PAY-36    | Payment còn 400 ms, settler chờ event lock 900 ms → lấy mốc sau lock → `LATE_SUCCEEDED`, refund 100.00.                                                                                                                                                                                                  |
+| Retry / race | Settle lại → `ALREADY_FINAL`, vẫn một refund, một outbox; hai settler MANUAL song song 10 vòng → đúng một `LATE_SUCCEEDED`.                                                                                                                                                                              |
+| TC-PAY-48    | CHECK tạm chặn `RefundCompleted` → rollback cả status (PENDING), refund và outbox; chạy lại thành công.                                                                                                                                                                                                  |
+| HTTP         | Simulate SUCCESS trễ → 200 `{status:"SUCCEEDED", provider_reference}` khớp OpenAPI; gọi lại → 409. Simulate FAILURE trễ vẫn FAILED.                                                                                                                                                                      |
+
+| Gate (tuần tự, lượt 2)                                             | Kết quả                                                                                            |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                                            | 32 suites / 460 tests PASS; coverage Payment 96.70 / 94.80 / 95.62 / 97.31 %                       |
+| `test:payment:db`                                                  | 29 suites / 433 tests PASS                                                                         |
+| `contracts:check`, `typecheck`, `format:check`, `git diff --check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)                      | PASS                                                                                               |
+| `test:m1`                                                          | 76 suites / 701 tests PASS, 3 provider tests skip vốn có; coverage 89.70 / 85.39 / 85.98 / 90.71 % |
+
+Giới hạn và quan sát:
+
+- Lượt 1 đỏ ở test quarantine (đã nêu ở trên); không có lỗi nào khác.
+- Registration nhận `RefundCompleted` không có consumer MUST (publish `mandatory:false`); Registration tự hết hạn giữ chỗ, không gọi Registration từ Payment.
+- `payments.updated_at` do trigger gán `clock_timestamp()`, muộn hơn mốc quyết định vài micro giây (như PAY-13).

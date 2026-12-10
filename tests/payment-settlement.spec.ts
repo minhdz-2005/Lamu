@@ -1,10 +1,11 @@
 import {
   decideSettlement,
+  LATE_SUCCESS_REFUND_REASON,
   type SettlementCandidate,
 } from "../services/payment-service/src/domain/settlement";
 
 // PAY-07/08/09 decision rules, evaluated with the clock read after the locks
-// (DEC-21). The late-success branch stays PENDING until PAY-13/14 exist.
+// (DEC-21). A late success settles with a full refund (PAY-14, BR-PAY-04).
 describe("PAY-07/08/09 settlement decision", () => {
   const now = new Date("2026-12-10T10:00:05.000Z");
   const pending = (
@@ -82,20 +83,54 @@ describe("PAY-07/08/09 settlement decision", () => {
     ).toBe("APPLY");
   });
 
-  it("keeps a late success PENDING for PAY-14 instead of emitting PaymentSucceeded", () => {
+  // PAY-14 changes the PAY-07 placeholder on purpose: a late success no longer
+  // stays PENDING (SKIP EXPIRED); it settles with a full LATE_SUCCESS refund.
+  it("turns a late success into SUCCEEDED with a full refund, never PaymentSucceeded (TC-PAY-09)", () => {
+    expect(LATE_SUCCESS_REFUND_REASON).toBe("LATE_SUCCESS");
     expect(
       decideSettlement(
         pending({ expiresAt: new Date("2026-12-10T10:00:04.999Z") }),
         now,
         success,
       ),
-    ).toEqual({ kind: "SKIP", reason: "EXPIRED" });
+    ).toEqual({
+      kind: "LATE_SUCCESS",
+      settlement: success,
+      refundReason: "LATE_SUCCESS",
+    });
   });
 
-  it("is not late exactly at expiry (strict >)", () => {
+  it("is not late exactly at expiry (strict >, TC-PAY-32)", () => {
+    expect(decideSettlement(pending({ expiresAt: now }), now, success)).toEqual(
+      { kind: "APPLY", settlement: success, event: "PaymentSucceeded" },
+    );
+  });
+
+  it("still fails a late failure normally with PaymentFailed", () => {
     expect(
-      decideSettlement(pending({ expiresAt: now }), now, success).kind,
-    ).toBe("APPLY");
+      decideSettlement(
+        pending({ expiresAt: new Date("2026-12-10T10:00:04.999Z") }),
+        now,
+        failure,
+      ),
+    ).toEqual({ kind: "APPLY", settlement: failure, event: "PaymentFailed" });
+  });
+
+  it("lets cancellation win over a late success", () => {
+    expect(
+      decideSettlement(
+        pending({
+          expiresAt: new Date("2026-12-10T10:00:04.999Z"),
+          cancelled: true,
+        }),
+        now,
+        success,
+      ),
+    ).toEqual({
+      kind: "APPLY",
+      settlement: { outcome: "FAILED", reason: "EVENT_CANCELLED" },
+      event: null,
+    });
   });
 
   it("still records a failure after expiry: no money moved", () => {
@@ -167,7 +202,11 @@ describe("PAY-07/08/09 settlement decision", () => {
           success,
           "MANUAL",
         ),
-      ).toEqual({ kind: "SKIP", reason: "EXPIRED" });
+      ).toEqual({
+        kind: "LATE_SUCCESS",
+        settlement: success,
+        refundReason: "LATE_SUCCESS",
+      });
     });
 
     it("still waits for the schedule when triggered by the scheduler", () => {

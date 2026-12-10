@@ -40,12 +40,13 @@ describe("PAY-05 real PostgreSQL/RabbitMQ checkout", () => {
   let worker:
     | Awaited<ReturnType<typeof startPaymentCheckoutWorker>>
     | undefined;
-  const config = () =>
+  const config = (overrides: Record<string, string> = {}) =>
     paymentConfig({
       DATABASE_URL: db.url,
       RABBITMQ_URL: broker.url,
       IDENTITY_URL: "http://127.0.0.1:1",
       PAYMENT_SIMULATE_HMAC_SECRET: randomBytes(32).toString("hex"),
+      ...overrides,
     });
   const send = (event: Reservation) =>
     new Promise<void>((resolve, reject) => {
@@ -173,7 +174,12 @@ describe("PAY-05 real PostgreSQL/RabbitMQ checkout", () => {
 
   it("quarantines conflicting reservation context after four attempts without persisting its marker", async () => {
     const event = fresh();
-    worker = await startPaymentCheckoutWorker(config());
+    // The fixture reservation is already expired, and since PAY-14 the mock
+    // poller settles late payments (SUCCEEDED + full refund). Keep it out of
+    // the ~31 s retry window so only the consumer's effect is observed.
+    worker = await startPaymentCheckoutWorker(
+      config({ PAYMENT_MOCK_DELAY_SECONDS: "90" }),
+    );
     await send(event);
     await waitCount("payments", 1);
     const original = await snapshot();
