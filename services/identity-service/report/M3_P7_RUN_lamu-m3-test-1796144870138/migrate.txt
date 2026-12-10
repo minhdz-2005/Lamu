@@ -1,0 +1,47 @@
+
+> @lamu/identity@0.1.0 db:deploy
+> prisma migrate deploy
+
+Datasource "db": PostgreSQL database "identity_db", schema "public" at "127.0.0.1:5433"
+
+10 migrations found in prisma/migrations
+
+Applying migration `202611130001_m1`
+Applying migration `202611140001_p5`
+Applying migration `202611140002_rbac_reference`
+Applying migration `202611140003_p6_invitations`
+Applying migration `202611140004_m3_outbox`
+Applying migration `202611150001_recovery`
+Applying migration `202611150002_media`
+Applying migration `202611150003_media_permission`
+Applying migration `202611180001_invitation_outgoing_index`
+Applying migration `202611180002_organization_description`
+
+The following migration(s) have been applied:
+
+migrations/
+  └─ 202611130001_m1/
+    └─ migration.sql
+  └─ 202611140001_p5/
+    └─ migration.sql
+  └─ 202611140002_rbac_reference/
+    └─ migration.sql
+  └─ 202611140003_p6_invitations/
+    └─ migration.sql
+  └─ 202611140004_m3_outbox/
+    └─ migration.sql
+  └─ 202611150001_recovery/
+    └─ migration.sql
+  └─ 202611150002_media/
+    └─ migration.sql
+  └─ 202611150003_media_permission/
+    └─ migration.sql
+  └─ 202611180001_invitation_outgoing_index/
+    └─ migration.sql
+  └─ 202611180002_organization_description/
+    └─ migration.sql
+
+All migrations have been successfully applied.
+Loaded Prisma config from prisma.config.ts.
+
+Prisma schema loaded from prisma\schema.prisma.

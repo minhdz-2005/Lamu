@@ -207,7 +207,14 @@ export function CheckInTab({ events, eventId, onEventChange }: Props) {
                     }}
                   />
                 </div>
-                <Button variant="primary" type="submit" loading={busy} disabled={busy || !code.trim()}>
+                <Button
+                  variant="primary"
+                  type="submit"
+                  className="btn-pill"
+                  loading={busy}
+                  disabled={busy || !code.trim()}
+                  style={{ marginTop: 26, minHeight: 46 }}
+                >
                   {busy ? "Đang kiểm tra..." : "Check-in"}
                 </Button>
               </div>
@@ -248,7 +255,7 @@ export function CheckInTab({ events, eventId, onEventChange }: Props) {
             </Banner>
           )}
 
-          <div className="card" style={{ padding: 0, overflowX: "auto" }}>
+          <div className="card table-wrap" style={{ padding: 0 }}>
             {loading ? (
               <div style={{ padding: 16 }}>
                 <SkeletonList count={5} height={30} />

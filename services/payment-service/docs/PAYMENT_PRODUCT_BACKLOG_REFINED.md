@@ -530,26 +530,26 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 
 ## PAY-23 — Tích hợp cổng thanh toán thực tế
 
-| Trường                         | Nội dung                                                                                                                                        |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| PBI ID / Epic                  | PAY-23 / EP-03                                                                                                                                  |
-| Loại                           | User Story                                                                                                                                      |
-| Title                          | Tích hợp cổng thanh toán thực tế                                                                                                                |
-| User Story nguồn               | Là Người mua vé, tôi muốn thanh toán qua provider thật.                                                                                         |
-| Business Value                 | thanh toán qua provider thật.                                                                                                                   |
-| Priority / Scope / Story Point | P2 / STRETCH / 13                                                                                                                               |
-| Sprint gốc / Stage đóng        | Không xếp / DEFERRED                                                                                                                            |
-| Dependencies nguồn             | 07,13; nhóm duyệt                                                                                                                               |
-| Dependencies tinh chỉnh        | 07,13; nhóm duyệt                                                                                                                               |
-| Business Rules / Source        | STRETCH; chưa freeze provider contract; Architecture §3.4 STRETCH                                                                               |
-| Acceptance Criteria nguồn      | Chọn provider sau duyệt; sandbox, webhook xác thực, idempotency, đối chiếu kết quả, không lưu dữ liệu thẻ; test refund và lỗi; không thay MUST. |
-| Acceptance Criteria tinh chỉnh | Given provider approval; When webhook/refund sandbox; Then auth/idempotency đúng contract mới; không lưu card data.                             |
-| Related Files                  | Chưa cho phép tạo file; cần provider decision riêng                                                                                             |
-| Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                                             |
-| Test Cases                     | PROPOSED provider cases                                                                                                                         |
-| Current Status                 | NOT IMPLEMENTED — STRETCH/DEFERRED                                                                                                              |
-| Definition of Ready            | Kế thừa baseline; STRETCH cần approval feature/contract riêng                                                                                   |
-| Definition of Done             | Kế thừa baseline                                                                                                                                |
+| Trường                         | Nội dung                                                                                                                                                          |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PBI ID / Epic                  | PAY-23 / EP-03                                                                                                                                                    |
+| Loại                           | User Story                                                                                                                                                        |
+| Title                          | Tích hợp cổng thanh toán thực tế                                                                                                                                  |
+| User Story nguồn               | Là Người mua vé, tôi muốn thanh toán qua provider thật.                                                                                                           |
+| Business Value                 | thanh toán qua provider thật.                                                                                                                                     |
+| Priority / Scope / Story Point | P2 / STRETCH / 13                                                                                                                                                 |
+| Sprint gốc / Stage đóng        | Không xếp / DEFERRED                                                                                                                                              |
+| Dependencies nguồn             | 07,13; nhóm duyệt                                                                                                                                                 |
+| Dependencies tinh chỉnh        | 07,13; nhóm duyệt                                                                                                                                                 |
+| Business Rules / Source        | STRETCH; chưa freeze provider contract; Architecture §3.4 STRETCH                                                                                                 |
+| Acceptance Criteria nguồn      | Chọn provider sau duyệt; sandbox, webhook xác thực, idempotency, đối chiếu kết quả, không lưu dữ liệu thẻ; test refund và lỗi; không thay MUST.                   |
+| Acceptance Criteria tinh chỉnh | Given provider approval; When webhook/refund sandbox; Then auth/idempotency đúng contract mới; không lưu card data.                                               |
+| Related Files                  | Chưa cho phép tạo file; cần provider decision riêng                                                                                                               |
+| Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                               |
+| Test Cases                     | PROPOSED provider cases                                                                                                                                           |
+| Current Status                 | NOT IMPLEMENTED — STRETCH/DEFERRED; provider đề xuất SePay sandbox theo ADR-0012 (PROPOSED 2026-12-10, thay ADR-0011 VNPAY); chờ duyệt, PAY-10 và PAY-13/14 trước |
+| Definition of Ready            | Kế thừa baseline; STRETCH cần approval feature/contract riêng                                                                                                     |
+| Definition of Done             | Kế thừa baseline                                                                                                                                                  |
 
 ## PAY-24 — Khởi tạo giao dịch qua REST nội bộ
 

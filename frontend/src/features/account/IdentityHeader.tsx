@@ -72,7 +72,7 @@ export function IdentityHeader({ fixture, theme, onToggleTheme, activeHref = "/m
       .lamu-account-skeleton { border-radius: 6px; background: linear-gradient(90deg, var(--surface-subtle) 25%, var(--border-subtle) 50%, var(--surface-subtle) 75%); background-size: 200% 100%; animation: lamu-account-shimmer 1.5s infinite; }
       .lamu-account-headerSkeleton { width: 120px; height: 38px; border-radius: var(--radius-pill); }
       @keyframes lamu-account-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-      .lamu-account-header { position: sticky; top: 0; z-index: 50; height: 72px; background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); }
+      .lamu-account-header { position: sticky; top: 0; z-index: 50; height: var(--header-h); background: var(--glass-bg); backdrop-filter: blur(14px) saturate(150%); -webkit-backdrop-filter: blur(14px) saturate(150%); border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent); }
       .lamu-account-headerInner { max-width: 1240px; height: 100%; margin: 0 auto; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
       .lamu-account-headerLeft { display: flex; align-items: center; gap: 36px; min-width: 0; }
       .lamu-account-logo { display: inline-flex; align-items: center; flex-shrink: 0; }

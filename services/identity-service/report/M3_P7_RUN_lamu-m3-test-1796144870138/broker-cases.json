@@ -1,0 +1,86 @@
+{
+  "provider": "real PostgreSQL and RabbitMQ; NACKs only in separate client fault suite",
+  "observed": [
+    {
+      "case": "backlog-and-new",
+      "expected": "4 envelopes delivered, original revision/time",
+      "actual": "4 SENT and received",
+      "ids": [
+        "07f9e721-1851-41f6-b07d-42c6d96911d9",
+        "e9ec875f-da47-4fb5-9060-51c88ac52371",
+        "c65e617c-dcd1-4481-a3b2-0e9c5d938fe6",
+        "847b2a2c-9dbb-44d0-b015-890d7ef81ab9"
+      ]
+    },
+    {
+      "case": "unroutable-return-confirm",
+      "event_id": "f1495348-9172-45cf-a0d3-b7a7e9b95f43",
+      "expected": "RETURNED/PENDING then same-ID SENT after binding restored",
+      "actual": "RETURNED/PENDING then SENT",
+      "provider": "real broker return and confirm callback"
+    },
+    {
+      "case": "missing-target-other-route",
+      "expected": "SENT allowed but target delivery absent, then restored topology delivers fresh event",
+      "actual": "SENT, target empty, other received; restored target received",
+      "event_id": "41446673-3d9d-44bd-bbe9-b3b885f5b308"
+    },
+    {
+      "case": "simultaneous-return-success",
+      "expected": "one PENDING, one SENT without cross-attempt contamination",
+      "actual": "matched; same-ID retry received"
+    },
+    {
+      "case": "process-crash-claim",
+      "event_id": "fed13dee-1a98-4809-be43-838059404244",
+      "expected": "reclaimed delivery",
+      "actual": "reclaimed and received",
+      "lease": "DB test deadline advanced; process actually killed"
+    },
+    {
+      "case": "process-crash-confirm",
+      "event_id": "490fb259-1deb-47bf-aaf0-8d838995562a",
+      "expected": "two deliveries, identical event ID",
+      "actual": "duplicate same ID received",
+      "lease": "DB test deadline advanced; process actually killed"
+    },
+    {
+      "case": "db-finalize-failure",
+      "event_id": "75e6cf6f-d3b2-44b0-95b6-24f06d02ba83",
+      "expected": "PROCESSING retained; same-ID duplicate on reclaim",
+      "actual": "matched",
+      "provider": "real DB trigger + real broker confirm"
+    },
+    {
+      "case": "invalid-schema-replay",
+      "expected": "PARKED, no publish, unchanged payload on replay",
+      "actual": "matched"
+    },
+    {
+      "case": "broker-channel-error",
+      "expected": "missing exchange closes publisher channel, no SENT; reconnect declares topology and retries same ID",
+      "actual": "matched",
+      "provider": "real broker channel.close"
+    },
+    {
+      "case": "transport-timeout",
+      "expected": "PENDING then same-ID retry SENT; duplicates allowed",
+      "actual": "matched",
+      "optional_first_delivery": 1,
+      "provider": "real PostgreSQL/broker through TCP fault proxy; not a broker-generated NACK"
+    },
+    {
+      "case": "transport-disconnect",
+      "expected": "PENDING then same-ID retry SENT; duplicates allowed",
+      "actual": "matched",
+      "optional_first_delivery": 1,
+      "provider": "real PostgreSQL/broker through TCP fault proxy; not a broker-generated NACK"
+    },
+    {
+      "case": "old-inflight-owner",
+      "expected": "row lock available during broker wait; new token SENT survives old ACK, duplicate keeps ID",
+      "actual": "matched",
+      "lease": "isolated DB deadline advanced; real outstanding publisher ACK delayed via TCP proxy"
+    }
+  ]
+}
