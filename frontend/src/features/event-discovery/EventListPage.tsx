@@ -195,11 +195,11 @@ export function EventListPage() {
                 style={{ width: 170 }}
               />
             </label>
-            <Button type="submit" variant="primary">
+            <Button type="submit" variant="primary" className="btn-pill">
               Áp dụng
             </Button>
             {hasFilter && (
-              <Button type="button" variant="default" className="btn-ghost" onClick={clearFilters}>
+              <Button type="button" variant="default" className="btn-ghost btn-pill" onClick={clearFilters}>
                 Xóa bộ lọc
               </Button>
             )}

@@ -76,7 +76,18 @@ export function BookingPanel(view: BookingView) {
             const qty = cart[item.ticket_type_id] ?? 0;
             const cap = Math.min(10, item.available);
             return (
-              <div key={item.ticket_type_id} className="stack" style={{ gap: 4 }}>
+              <div
+                key={item.ticket_type_id}
+                className="stack"
+                style={{
+                  gap: 8,
+                  padding: "12px 14px",
+                  borderRadius: "var(--r-md)",
+                  background: qty > 0 ? "var(--secondary-soft)" : "var(--surface-2)",
+                  border: `1px solid ${qty > 0 ? "var(--secondary)" : "var(--border)"}`,
+                  transition: "border-color var(--t-1), background var(--t-1)",
+                }}
+              >
                 <div className="spread">
                   <label htmlFor={`pick-${item.ticket_type_id}`} style={{ margin: 0 }}>
                     <input

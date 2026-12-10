@@ -172,7 +172,7 @@ export function EventsTab({
           </div>
         </div>
       ) : (
-        <div className="card" style={{ padding: 0 }}>
+        <div className="card table-wrap" style={{ padding: 0 }}>
           <table>
             <thead>
               <tr>

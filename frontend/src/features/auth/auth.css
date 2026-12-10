@@ -21,14 +21,14 @@
     U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 .lamu-auth-page.lamu-auth-theme {
-  --font-main: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --auth-muted: #68675f;
-  --auth-sage: #49735e;
-  --auth-sage-soft: #e9f0e9;
-  --auth-error: #a52c2c;
-  --auth-error-bg: #fff3f1;
-  --auth-error-line: #c55149;
-  min-height: calc(100svh - 108px);
+  --font-main: var(--font-sans);
+  --auth-muted: var(--muted);
+  --auth-sage: var(--secondary);
+  --auth-sage-soft: var(--secondary-soft);
+  --auth-error: var(--danger);
+  --auth-error-bg: var(--danger-bg);
+  --auth-error-line: var(--danger-line);
+  min-height: calc(100svh - var(--header-h));
   width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
@@ -40,14 +40,6 @@
   color: var(--text);
   background: var(--bg);
   font: 15px/1.6 var(--font-main);
-}
-[data-theme="dark"] .lamu-auth-page.lamu-auth-theme {
-  --auth-muted: #b8b7ac;
-  --auth-sage: #a3c4aa;
-  --auth-sage-soft: #25352b;
-  --auth-error: #ffb4ab;
-  --auth-error-bg: #362320;
-  --auth-error-line: #df8177;
 }
 .lamu-auth-page .lamu-auth-intro {
   max-width: 480px;

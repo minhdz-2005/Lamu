@@ -175,13 +175,13 @@ export function SkeletonList({ count, height = 150, className }: { count: number
 
 export function EmptyState({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
   return (
-    <div className="stack" style={{ textAlign: "center", padding: "32px 0" }}>
+    <div className="stack" style={{ textAlign: "center", padding: "36px 16px", justifyItems: "center" }}>
       <div className="empty-mark" aria-hidden="true">
         ∅
       </div>
       <h3 style={{ marginBottom: 4 }}>{title}</h3>
-      {description && <p className="muted" style={{ margin: 0 }}>{description}</p>}
-      {action && <div className="row" style={{ justifyContent: "center" }}>{action}</div>}
+      {description && <p className="muted" style={{ margin: 0, maxWidth: "44ch" }}>{description}</p>}
+      {action && <div className="row" style={{ justifyContent: "center", marginTop: 4 }}>{action}</div>}
     </div>
   );
 }

@@ -144,7 +144,7 @@ function SiteHeader() {
           )}
         </div>
       </div>
-      {notice && <p className="small" role="status">{notice}</p>}
+      {notice && <p className="header-notice small" role="status">{notice}</p>}
     </header>
   );
 }

@@ -1,0 +1,177 @@
+
+> lamu-backend@0.1.0 test
+> node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage --testMatch **/tests/**/*.spec.ts **/tests/**/*.spec.cjs **/tests/m3-broker.integration.cjs
+
+---------------------------------------------------------|---------|----------|---------|---------|--------------------------------------------
+File                                                     | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s                          
+---------------------------------------------------------|---------|----------|---------|---------|--------------------------------------------
+All files                                                |   88.64 |     84.1 |   82.94 |   89.72 |                                            
+ gateway/src                                             |   94.59 |       25 |     100 |   97.14 |                                            
+  app.ts                                                 |   94.59 |       25 |     100 |   97.14 | 43                                         
+ gateway/src/auth                                        |     100 |      100 |     100 |     100 |                                            
+  jwt.guard.ts                                           |     100 |      100 |     100 |     100 |                                            
+ gateway/src/composition                                 |   30.76 |        0 |   14.28 |   32.25 |                                            
+  event-details.controller.ts                            |   30.76 |        0 |   14.28 |   32.25 | 30-92                                      
+ gateway/src/routes                                      |   79.31 |    64.28 |   57.57 |   78.04 |                                            
+  auth.controller.ts                                     |     100 |       75 |     100 |     100 | 7                                          
+  events.controller.ts                                   |   52.08 |    26.08 |   13.33 |   48.83 | 23,30-41,55,62,69,76,83,90-100,117,124-138 
+  invitations.controller.ts                              |    90.9 |       75 |   71.42 |      90 | 78,91                                      
+  media.controller.ts                                    |     100 |       75 |     100 |     100 | 17                                         
+  organizations.controller.ts                            |     100 |       80 |     100 |     100 | 18,83                                      
+  proxy.service.ts                                       |   86.36 |    82.22 |     100 |   89.47 | 20,49-51                                   
+  registrations.controller.ts                            |   59.52 |    42.85 |   13.33 |   55.26 | 38,45,52,55,62,69,76,83-89,111,118-132     
+  users.controller.ts                                    |     100 |       75 |     100 |     100 | 7                                          
+ services/identity-service/src                           |     100 |      100 |     100 |     100 |                                            
+  app.ts                                                 |     100 |      100 |     100 |     100 |                                            
+  database.ts                                            |     100 |      100 |     100 |     100 |                                            
+ services/identity-service/src/common                    |     100 |      100 |     100 |     100 |                                            
+  context.guard.ts                                       |     100 |      100 |     100 |     100 |                                            
+  transaction.ts                                         |     100 |      100 |     100 |     100 |                                            
+ services/identity-service/src/media                     |   84.92 |    86.63 |   88.09 |   85.94 |                                            
+  cleanup.main.ts                                        |       0 |        0 |       0 |       0 | 1-43                                       
+  cleanup.worker.ts                                      |   92.85 |       88 |     100 |   97.36 | 56                                         
+  cloudinary.ts                                          |   95.65 |    82.75 |     100 |   95.23 | 73,93                                      
+  media.controller.ts                                    |     100 |       75 |     100 |     100 | 26-49                                      
+  media.module.ts                                        |     100 |       50 |     100 |     100 | 32                                         
+  media.service.ts                                       |   94.78 |    93.16 |     100 |   94.54 | 40,89,185,195,244,251                      
+ services/identity-service/src/messaging                 |   84.86 |    84.97 |   68.18 |   87.33 |                                            
+  config.ts                                              |     100 |      100 |     100 |     100 |                                            
+  confirm.publisher.ts                                   |   87.05 |    75.71 |   81.25 |   90.35 | 54-55,63-64,69,86-90,144,196               
+  event-contract.ts                                      |     100 |      100 |     100 |     100 |                                            
+  messaging.module.ts                                    |       0 |      100 |       0 |       0 | 1-54                                       
+  outbox.repository.ts                                   |   92.98 |    97.36 |   57.14 |   92.98 | 80-81,164-165                              
+  outbox.worker.ts                                       |   93.33 |    82.14 |   91.66 |   98.11 | 35                                         
+  replay.ts                                              |    64.7 |    76.92 |   33.33 |   68.75 | 34-43                                      
+ services/identity-service/src/modules/auth              |   96.96 |     87.8 |     100 |   96.66 |                                            
+  auth.controller.ts                                     |     100 |    78.57 |     100 |     100 | 23-44                                      
+  auth.module.ts                                         |     100 |      100 |     100 |     100 |                                            
+  auth.service.ts                                        |      96 |    92.45 |     100 |   95.65 | 94,96,127,136                              
+ services/identity-service/src/modules/auth/dto          |     100 |      100 |     100 |     100 |                                            
+  auth.dto.ts                                            |     100 |      100 |     100 |     100 |                                            
+ services/identity-service/src/modules/organizations     |    97.3 |    92.12 |   98.91 |   97.32 |                                            
+  authorization.service.ts                               |   95.12 |    92.85 |     100 |   97.14 | 71                                         
+  event-context.ts                                       |     100 |      100 |     100 |     100 |                                            
+  invitations.controller.ts                              |     100 |       76 |     100 |     100 | 22-52                                      
+  invitations.service.ts                                 |   97.53 |    95.52 |     100 |   97.45 | 76,333,409,496                             
+  organizations.controller.ts                            |   96.61 |    80.35 |     100 |   96.15 | 34,134                                     
+  organizations.module.ts                                |     100 |       80 |     100 |     100 | 25                                         
+  organizations.service.ts                               |   97.15 |    97.47 |   97.36 |   96.93 | 115,205,258,461,470                        
+ services/identity-service/src/modules/organizations/dto |     100 |    85.71 |     100 |     100 |                                            
+  invitation.dto.ts                                      |     100 |       50 |     100 |     100 | 11                                         
+  organization.dto.ts                                    |     100 |    91.66 |     100 |     100 | 16                                         
+ services/identity-service/src/modules/users             |   94.11 |     62.5 |     100 |     100 |                                            
+  users.controller.ts                                    |     100 |       75 |     100 |     100 | 6                                          
+  users.module.ts                                        |     100 |      100 |     100 |     100 |                                            
+  users.service.ts                                       |    87.5 |       50 |     100 |     100 | 26-27                                      
+ services/identity-service/src/security                  |   85.42 |    81.96 |   88.63 |   87.73 |                                            
+  config.ts                                              |   96.07 |    84.61 |     100 |   95.91 | 23,57                                      
+  crypto.ts                                              |     100 |      100 |     100 |     100 |                                            
+  mail.main.ts                                           |       0 |        0 |       0 |       0 | 1-40                                       
+  mail.worker.ts                                         |    90.9 |    81.39 |     100 |    97.5 | 102                                        
+  password-state.ts                                      |     100 |      100 |     100 |     100 |                                            
+  rate-bucket.ts                                         |     100 |      100 |     100 |     100 |                                            
+  recovery.controller.ts                                 |   96.77 |    61.53 |     100 |   96.55 | 43                                         
+  recovery.service.ts                                    |   93.93 |    89.09 |     100 |    97.7 | 108,197                                    
+  security.module.ts                                     |     100 |      100 |     100 |     100 |                                            
+ shared/libraries/runtime/src                            |   93.67 |    83.52 |     100 |   93.15 |                                            
+  index.ts                                               |   93.67 |    83.52 |     100 |   93.15 | 63-73,169                                  
+---------------------------------------------------------|---------|----------|---------|---------|--------------------------------------------
+FAIL tests/frontend-auth-browser.spec.ts
+  ● Test suite failed to run
+
+    Cannot find module '../frontend/node_modules/playwright' from 'tests/frontend-auth-browser.spec.ts'
+
+    [0m [90m 3 |[39m [36mimport[39m { resolve } [36mfrom[39m [32m"node:path"[39m[33m;[39m
+     [90m 4 |[39m [36mimport[39m { randomUUID[33m,[39m createHmac } [36mfrom[39m [32m"node:crypto"[39m[33m;[39m
+    [31m[1m>[22m[39m[90m 5 |[39m [36mimport[39m {
+     [90m   |[39m [31m[1m^[22m[39m
+     [90m 6 |[39m   chromium[33m,[39m
+     [90m 7 |[39m   type [33mBrowser[39m[33m,[39m
+     [90m 8 |[39m   type [33mPage[39m[33m,[39m[0m
+
+      at Resolver._throwModNotFoundError (node_modules/jest-resolve/build/index.js:1031:11)
+      at Object.<anonymous> (tests/frontend-auth-browser.spec.ts:5:1)
+
+PASS tests/m3-broker.integration.cjs (6.438 s)
+PASS tests/m3-worker.spec.cjs
+PASS tests/m3-upgrade.spec.ts
+PASS tests/media-recovery-upgrade.spec.ts
+PASS tests/m3-claim-schema.spec.ts
+(node:27184) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS tests/p5-organization.spec.ts (7.93 s)
+PASS tests/p6-transactions.spec.ts (19.465 s)
+PASS tests/recovery.spec.ts (11.441 s)
+PASS tests/p5-transactions.spec.ts (8.451 s)
+PASS tests/p6-invitation.spec.ts (12.054 s)
+PASS tests/media.spec.ts (7.533 s)
+PASS tests/p2-auth.spec.ts
+PASS tests/security-adapters.spec.ts (6.308 s)
+PASS tests/organization-auto-slug.spec.ts (7.445 s)
+PASS tests/p5-upgrade.spec.ts
+PASS tests/p4-session.spec.ts (5.425 s)
+PASS tests/me-password.spec.ts
+PASS tests/event-http.spec.ts
+PASS tests/p4-env.spec.ts (5.149 s)
+PASS tests/p3-jwt-profile.spec.ts (7.19 s)
+PASS tests/p4-boundaries.spec.ts
+PASS tests/p4-security.spec.ts
+  ● Console
+
+    console.error
+      ValidationError: The 'X-Forwarded-For' header is set but the Express 'trust proxy' setting is false (default). This could indicate a misconfiguration which would prevent express-rate-limit from accurately identifying users. See https://express-rate-limit.github.io/ERR_ERL_UNEXPECTED_X_FORWARDED_FOR/ for more information.
+          at Object.xForwardedForHeader (D:\LumaSOA\node_modules\express-rate-limit\dist\index.cjs:403:13)
+          at Object.wrappedValidations.<computed> [as xForwardedForHeader] (D:\LumaSOA\node_modules\express-rate-limit\dist\index.cjs:728:22)
+          at Object.keyGenerator (D:\LumaSOA\node_modules\express-rate-limit\dist\index.cjs:838:20)
+          at D:\LumaSOA\node_modules\express-rate-limit\dist\index.cjs:928:32
+          at processTicksAndRejections (node:internal/process/task_queues:105:5)
+          at D:\LumaSOA\node_modules\express-rate-limit\dist\index.cjs:881:5 {
+        code: 'ERR_ERL_UNEXPECTED_X_FORWARDED_FOR',
+        help: 'https://express-rate-limit.github.io/ERR_ERL_UNEXPECTED_X_FORWARDED_FOR/'
+      }
+
+      at Object.error (node_modules/express-rate-limit/dist/index.cjs:232:13)
+      at Object.wrappedValidations.<computed> [as xForwardedForHeader] (node_modules/express-rate-limit/dist/index.cjs:734:23)
+      at Object.keyGenerator (node_modules/express-rate-limit/dist/index.cjs:838:20)
+      at node_modules/express-rate-limit/dist/index.cjs:928:32
+      at node_modules/express-rate-limit/dist/index.cjs:881:5
+
+PASS tests/p4-clock.spec.ts (7.215 s)
+PASS tests/p1-infra.spec.ts (5.52 s)
+PASS tests/event-authorizer.spec.ts
+PASS tests/p0-contract.spec.cjs
+PASS tests/event-duplicates.spec.ts
+PASS tests/event-worker.spec.ts
+PASS tests/p6-upgrade.spec.ts
+PASS tests/p6-contract.spec.cjs
+PASS tests/p5-contract.spec.cjs
+PASS tests/event-messages.spec.ts
+PASS tests/p1-constraints.spec.ts
+PASS tests/p1-database.spec.ts
+PASS tests/p1-seed.spec.ts
+PASS tests/frontend-auth-contract.spec.cjs
+PASS tests/event-domain.spec.ts
+
+Summary of all failing tests
+FAIL tests/frontend-auth-browser.spec.ts
+  ● Test suite failed to run
+
+    Cannot find module '../frontend/node_modules/playwright' from 'tests/frontend-auth-browser.spec.ts'
+
+    [0m [90m 3 |[39m [36mimport[39m { resolve } [36mfrom[39m [32m"node:path"[39m[33m;[39m
+     [90m 4 |[39m [36mimport[39m { randomUUID[33m,[39m createHmac } [36mfrom[39m [32m"node:crypto"[39m[33m;[39m
+    [31m[1m>[22m[39m[90m 5 |[39m [36mimport[39m {
+     [90m   |[39m [31m[1m^[22m[39m
+     [90m 6 |[39m   chromium[33m,[39m
+     [90m 7 |[39m   type [33mBrowser[39m[33m,[39m
+     [90m 8 |[39m   type [33mPage[39m[33m,[39m[0m
+
+      at Resolver._throwModNotFoundError (node_modules/jest-resolve/build/index.js:1031:11)
+      at Object.<anonymous> (tests/frontend-auth-browser.spec.ts:5:1)
+
+
+Test Suites: 1 failed, 1 skipped, 37 passed, 38 of 39 total
+Tests:       2 skipped, 200 passed, 202 total
+Snapshots:   0 total
+Time:        176.692 s
+Ran all test suites.

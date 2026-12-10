@@ -1,0 +1,5 @@
+
+> @lamu/identity@0.1.0 db:seed
+> tsx prisma/seed.ts
+
+Local seed completed; EVENT IDs are test fixtures; no events emitted

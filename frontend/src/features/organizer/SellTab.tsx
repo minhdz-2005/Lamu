@@ -191,7 +191,7 @@ export function SellTab({ events, eventId, onEventChange, rights, onGoToEvents }
       )}
 
       {!notPublished && !error && rows && rows.length > 0 && (
-        <div className="card" style={{ padding: 0, overflowX: "auto" }}>
+        <div className="card table-wrap" style={{ padding: 0 }}>
           <table>
             <thead>
               <tr>
