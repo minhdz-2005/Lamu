@@ -33,6 +33,8 @@ run("scripts/test-db.cjs", [
   "tests/payment-topology.spec.ts",
   "tests/payment-create.spec.ts",
   "tests/payment-create-db.spec.ts",
+  "tests/payment-lifecycle.spec.ts",
+  "tests/payment-lifecycle-db.spec.ts",
   "tests/payment-checkout-worker.spec.ts",
   "tests/payment-worker-process.spec.ts",
   "tests/payment-checkout-startup.spec.cjs",
