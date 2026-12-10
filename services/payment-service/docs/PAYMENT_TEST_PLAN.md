@@ -444,3 +444,17 @@ Scoped technical seams không chứng minh business idempotency, runtime startup
 - Reservation free (`0.00`) không tạo row nên không phát hiện mâu thuẫn nếu sau đó cùng reservation đến với số tiền > 0.
 - Số chữ số `total_amount` chỉ bị giới hạn sau `BigInt` (schema chấp nhận `^\d+\.\d{2}$`); kích thước bị chặn bởi broker frame. Chưa có bằng chứng khai thác; ghi nhận để hardening.
 - Chưa có Compose/rollout production worker (PAY-18), settlement/expiry (PAY-07/08/14), Outbox relay (PAY-10), handler EventCancelled (PAY-15).
+
+### Merge main vào feature/payment cho PR #18 — 2026-12-10
+
+PR #18 conflict với `origin/main` (13 commit mới, tới `fd0fd49`). Merge commit `f42e669` giải 6 file. Frontend mock/route/store, MyTicketsPage và SellTab lấy main; mock store giữ cả `reservationIdempotency` lẫn `notificationRead`. `EventsTab` lấy main nhưng đọc `availability` dạng mảng theo `gateway-registration.openapi.json`. `check-contracts.cjs` giữ kiểm tra Payment và thêm `gateway-notification`. Không file PAY-05 nào bị conflict.
+
+Merge làm lộ 3 lỗi đến từ main, đã sửa:
+
+| Lỗi | Bằng chứng / sửa |
+| --- | --- |
+| Main đổi `producer` của `EventCancelled` thành `event` (nhóm chốt tên ngắn theo messaging §5), catalog/type Payment còn `event-service` → `contracts:check` fail | Thêm test `declares the canonical %s producer from its schema` vào `payment-event-contracts.spec.ts`: RED (`Expected "event", Received "event-service"`). Đồng bộ `payment.catalog.v1.json` và `event-types.ts` → GREEN 54/54, `contracts:check` PASS |
+| Main đổi đích mặc định sau đăng nhập thành `/events` (`fd0fd49`, `docs/ui/01-auth.md`) nhưng không cập nhật `tests/frontend-auth-browser.spec.ts` → 6 test fail trên chính main | Test kiểm phiên trên `/me` giờ mở `/auth?next=%2Fme`; hai lần đăng nhập không có `next` kỳ vọng `/events` theo spec. Không bỏ assertion nào. Suite PASS 21, 2 skip theo điều kiện Cloudinary vốn có |
+| 3 file trên main chưa format → `format:check` fail | Commit `style` chỉ chạy Prettier |
+
+Gates trên tree cuối (`9a15779`): `test:payment:checkout` 15 suites / 194 tests PASS (Payment coverage 95.42 / 94.00 / 93.25 / 95.81 %); contracts, contracts:events, typecheck, format:check PASS; frontend typecheck, 56 tests và real build 11/11 pages PASS; `test:m1` 59 suites / 435 tests PASS, 1 suite / 3 tests provider skip vốn có, coverage 88.35 / 83.95 / 84.20 / 89.34 %. Không còn container nào sót lại.
