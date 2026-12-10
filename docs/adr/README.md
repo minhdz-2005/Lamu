@@ -14,3 +14,4 @@ Lưu các quyết định kiến trúc có ảnh hưởng dài hạn theo dạng
 | [0008](0008-messaging-dlq-and-late-refund.md)          | Chuẩn hóa RabbitMQ DLQ (`luma.dead`) và Chính sách Hoàn tiền Muộn        | Chấp nhận  |
 | [0009](0009-payment-service-decisions.md)              | Payment Service Architectural & Contract Decisions (`DEC-01` – `DEC-11`) | Chấp nhận  |
 | [0010](0010-payment-reliability-and-data-decisions.md) | Payment Reliability & Data Decisions (`DEC-12` – `DEC-21`)               | Chấp nhận  |
+| [0012](0012-sepay-sandbox-provider.md)                 | Cổng thanh toán SePay sandbox (`DEC-33` – `DEC-44`), thay ADR-0011 VNPAY | Đề xuất    |
