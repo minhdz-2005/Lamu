@@ -4,6 +4,10 @@ import {
   type PaymentRepository,
   type ReservationCreation,
 } from "../application/create-payment";
+import type {
+  PaymentLookupRepository,
+  PaymentRecord,
+} from "../application/lookup-payment";
 import type { PaymentDatabase } from "./database";
 import type { Prisma } from "../generated/client";
 import { lockPaymentEvent } from "./event-lock";
@@ -72,5 +76,69 @@ export class PostgresPaymentRepository implements PaymentRepository {
       },
       { isolationLevel: "ReadCommitted" },
     );
+  }
+}
+
+type LookupRow = {
+  id: string;
+  reservation_id: string;
+  event_id: string;
+  organization_id: string;
+  status: string;
+  amount: string;
+  currency: string;
+  provider_reference: string | null;
+  expires_at: string;
+  settlement_due_at: string | null;
+  refunded_amount: string;
+  created_at: string;
+  updated_at: string;
+};
+
+// PAY-12: one read-only statement, so the payment and its refund total come
+// from the same snapshot. Only SUCCEEDED refunds count as refunded money.
+export class PostgresPaymentLookup implements PaymentLookupRepository {
+  constructor(private readonly database: PaymentDatabase) {}
+
+  findById(paymentId: string) {
+    return this.lookup(paymentId, null);
+  }
+
+  findByReservation(reservationId: string) {
+    return this.lookup(null, reservationId);
+  }
+
+  private async lookup(
+    paymentId: string | null,
+    reservationId: string | null,
+  ): Promise<PaymentRecord | null> {
+    const rows = await this.database.$queryRaw<LookupRow[]>`
+      SELECT p.id::text, p.reservation_id::text, p.event_id::text, p.organization_id::text,
+        p.status, p.amount::text, p.currency, p.provider_reference,
+        to_char(p.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at,
+        to_char(p.settlement_due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS settlement_due_at,
+        (SELECT round(COALESCE(sum(r.amount), 0), 2)::text FROM refunds r
+          WHERE r.payment_id = p.id AND r.status = 'SUCCEEDED') AS refunded_amount,
+        to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
+        to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
+      FROM payments p
+      WHERE p.id = ${paymentId}::uuid OR p.reservation_id = ${reservationId}::uuid`;
+    if (!rows.length) return null;
+    const row = rows[0];
+    return Object.freeze({
+      id: row.id,
+      reservationId: row.reservation_id,
+      eventId: row.event_id,
+      organizationId: row.organization_id,
+      status: row.status,
+      amount: row.amount,
+      currency: row.currency,
+      providerReference: row.provider_reference,
+      expiresAt: row.expires_at,
+      settlementDueAt: row.settlement_due_at,
+      refundedAmount: row.refunded_amount,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    });
   }
 }

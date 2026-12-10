@@ -7,7 +7,7 @@ import type { INestApplication } from "@nestjs/common";
 import { validateConfig } from "../shared/libraries/runtime/src";
 import { createGatewayApp } from "../gateway/src/app";
 
-// PAY-11 AC "không public": simulate is internal to the service network. The
+// PAY-11/12 AC "không public": simulate and lookups are internal to the service network. The
 // Gateway exposes no route to it, and no Gateway contract projects it.
 describe("PAY-11 simulate is not exposed through the Gateway", () => {
   let gateway: INestApplication;
@@ -39,6 +39,19 @@ describe("PAY-11 simulate is not exposed through the Gateway", () => {
     const response = await request(gateway.getHttpServer())
       .post(path.replace("{id}", randomUUID()))
       .send({ outcome: "SUCCESS" });
+    expect(response.status).toBe(404);
+  });
+
+  it.each([
+    "/api/payments/{id}",
+    "/api/payments/by-reservation/{id}",
+    "/api/internal/payments/{id}",
+    "/internal/payments/{id}",
+    "/internal/payments/by-reservation/{id}",
+  ])("answers 404 for the PAY-12 lookup GET %s", async (path) => {
+    const response = await request(gateway.getHttpServer()).get(
+      path.replace("{id}", randomUUID()),
+    );
     expect(response.status).toBe(404);
   });
 
