@@ -21,6 +21,8 @@ import {
 import { PostgresOutboxRepository } from "../infrastructure/outbox.repository";
 import { startOutboxRelay, type OutboxRelay } from "./outbox.worker";
 import { confirmPublisher } from "./confirm-publisher";
+import { PostgresCancellationRepository } from "../infrastructure/cancellation.repository";
+import { createCancellationHandler } from "../application/cancel-event-payments";
 
 // PAY-07: due payments are found within a second of settlement_due_at.
 const MOCK_POLL_INTERVAL_MS = 1000;
@@ -43,6 +45,11 @@ export async function startPaymentCheckoutWorker(
   let connection: ChannelModel | undefined;
   let channel: Channel | undefined;
   let subscription: Awaited<ReturnType<typeof consumePaymentQueue>> | undefined;
+  // PAY-15: EventCancelled has its own channel and consumer.
+  let cancelChannel: Channel | undefined;
+  let cancelSubscription:
+    | Awaited<ReturnType<typeof consumePaymentQueue>>
+    | undefined;
   let poller: MockSettlementPoller | undefined;
   let relayChannel: ConfirmChannel | undefined;
   let relay: OutboxRelay | undefined;
@@ -61,7 +68,9 @@ export async function startPaymentCheckoutWorker(
       () => poller?.stop(),
       () => relay?.stop(),
       () => subscription?.stop(),
+      () => cancelSubscription?.stop(),
       () => relayChannel?.close(),
+      () => cancelChannel?.close(),
       () => channel?.close(),
       () => connection?.close(),
       () => database?.$disconnect(),
@@ -113,17 +122,29 @@ export async function startPaymentCheckoutWorker(
     requireTransport();
     await declarePaymentTopology(channel);
     requireTransport();
+    const consumerReport = {
+      report(failure: { kind: string }) {
+        console.error(JSON.stringify(failure));
+        if (failure.kind !== "rejected") lostTransport();
+      },
+    };
     const repository = new PostgresPaymentRepository(database);
     subscription = await consumePaymentQueue(
       channel,
       "payment.checkout",
       createPaymentHandler(repository, config),
-      {
-        report(failure) {
-          console.error(JSON.stringify(failure));
-          if (failure.kind !== "rejected") lostTransport();
-        },
-      },
+      consumerReport,
+    );
+    requireTransport();
+    cancelChannel = await connection.createChannel();
+    cancelChannel.on("error", lostTransport);
+    cancelChannel.on("close", lostTransport);
+    requireTransport();
+    cancelSubscription = await consumePaymentQueue(
+      cancelChannel,
+      "payment.event-cancelled",
+      createCancellationHandler(new PostgresCancellationRepository(database)),
+      consumerReport,
     );
     requireTransport();
     relayChannel = await connection.createConfirmChannel();

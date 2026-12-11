@@ -743,3 +743,48 @@ Giới hạn và quan sát:
 - Lượt 1 đỏ ở test quarantine (đã nêu ở trên); không có lỗi nào khác.
 - Registration nhận `RefundCompleted` không có consumer MUST (publish `mandatory:false`); Registration tự hết hạn giữ chỗ, không gọi Registration từ Payment.
 - `payments.updated_at` do trigger gán `clock_timestamp()`, muộn hơn mốc quyết định vài micro giây (như PAY-13).
+
+## Evidence PAY-15 — 2026-12-11
+
+Phạm vi: consume `EventCancelled` (BR-PAY-05/06, BR-ASY-02/05, DEC-19). Người dùng duyệt: consumer chạy **trong checkout worker hiện có, trên channel riêng**; `EventCancelled` có organization **khác tombstone đã lưu** (hoặc khác organization của payment của event) → từ chối, retry 1s/5s/25s rồi vào DLQ. Không đổi contract, `schema.prisma` hay migration.
+
+| Thành phần                                      | Nội dung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/domain/cancellation.ts`                    | `PENDING` → `FAIL`; `SUCCEEDED` → `REFUND_REMAINING`; còn lại → `NONE`. Reason ngắn `EVENT_CANCELLED`.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `src/application/cancel-event-payments.ts`      | Handler kiểm envelope theo contract, `event_type`, message ID = `event_id`; chuẩn hóa UUID chữ thường; lỗi → consumer retry/DLQ.                                                                                                                                                                                                                                                                                                                                                                             |
+| `src/infrastructure/cancellation.repository.ts` | Một TX READ COMMITTED: event lock → `processed_messages` (trùng → `DUPLICATE`) → tombstone `ON CONFLICT DO NOTHING` (giữ reason đầy đủ và `cancelled_at` = `occurred_at` của tin đầu) → kiểm organization → `SELECT … FOR UPDATE` mọi payment của event (snapshot mới sau khi chờ lock) → `clock_timestamp()` một lần → PENDING `finalizePayment` FAILED `EVENT_CANCELLED` (không outbox), SUCCEEDED `refundLockedPayment` phần còn lại (reason `EVENT_CANCELLED`, actor NULL, `causation_id` = message ID). |
+| `src/messaging/checkout-worker.ts`              | Channel + consumer `payment.event-cancelled` thứ hai; fail-closed khi mất transport; dừng theo thứ tự relay → drain checkout → drain cancel → đóng channel → connection → DB.                                                                                                                                                                                                                                                                                                                                |
+
+TDD (RED đúng lý do trước GREEN):
+
+- RED: 39 fail đúng lý do (skeleton trả `DUPLICATE`/`NONE`, handler không gọi repository, worker chưa có consumer thứ hai, broker timeout vì không ai consume). Hai lỗi của chính test được sửa trước khi chốt RED (kiểu tham số `$2` trong fixture SQL; mock `createChannel` cho case "channel").
+- Test worker unit được mở rộng **có chủ đích**: thêm channel/subscription hủy sự kiện vào thứ tự dừng và các case khởi động lỗi; không bỏ assertion cũ.
+- GREEN: 121/121 trên 7 spec (gồm settle/refund/create DB).
+- Mutation (đã khôi phục cả bảy): khóa event sau khi SELECT payment → TC-35 đỏ; bỏ dedupe → TC-12 đỏ; refund toàn bộ thay vì phần còn lại → 3 test đỏ; bỏ `causation_id` → TC-10 đỏ; bỏ kiểm tombstone → ban đầu **sống sót** (test lệch org có payment nên kiểm theo payment chặn thay), đã thêm test "event chưa có payment" và bắt được; bỏ kiểm org của payment → đỏ; ghi đè tombstone → đỏ.
+
+| Test case     | Bằng chứng                                                                                                                                                                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TC-PAY-10     | SUCCEEDED 150000.00 → một refund 150000.00 `EVENT_CANCELLED`, actor NULL; `RefundCompleted` hợp lệ schema, `causation_id` = message ID, `correlation_id` của payment; payment vẫn SUCCEEDED.                                  |
+| TC-PAY-11     | PENDING → FAILED `EVENT_CANCELLED`, không provider reference, không outbox.                                                                                                                                                   |
+| TC-PAY-12     | Cùng message lần hai → `DUPLICATE`, không refund/outbox thêm; message mới cùng event/org → áp dụng lại, không đổi gì, tombstone giữ bản đầu.                                                                                  |
+| TC-PAY-27     | Settle trước rồi hủy → `PaymentSucceeded` + refund 100.00; hủy trước rồi settle → `ALREADY_FINAL`, không thu tiền; song song 10 vòng luôn một trong hai kết quả đó.                                                           |
+| TC-PAY-31     | Hủy trước, `ReservationCreated` đến sau → payment FAILED `EVENT_CANCELLED`, không due, không outbox.                                                                                                                          |
+| TC-PAY-35     | Session khác giữ event lock và tạo PENDING chưa commit; hủy chờ lock, sau commit thấy và FAILED payment đó.                                                                                                                   |
+| TC-PAY-43     | Reason 300 ký tự (có dấu) giữ nguyên ở tombstone; payment chỉ có `EVENT_CANCELLED`.                                                                                                                                           |
+| TC-PAY-44     | Đã refund 30.00 → hủy refund 70.00, tổng 100.00; refund ops 30.00 song song với hủy 10 vòng: tổng luôn 100.00, số outbox = số refund.                                                                                         |
+| TC-PAY-48     | CHECK tạm chặn `RefundCompleted` → rollback tombstone, marker, PENDING và refund; gửi lại thành công.                                                                                                                         |
+| Nhiều payment | 2 PENDING + 2 SUCCEEDED + 1 FAILED → `{failed:2, refunded:2}`, một mốc thời gian chung; event khác không bị đụng.                                                                                                             |
+| Broker        | RabbitMQ thật: PENDING FAILED, SUCCEEDED hoàn 300000.00, message được ACK, gửi lại trùng không đổi gì; organization mâu thuẫn → `payment.event-cancelled.dlq` (x-death `rejected`) sau 4 lần, marker và tombstone giữ nguyên. |
+
+| Gate (tuần tự, lượt 1)                                             | Kết quả                                                                                            |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `test:payment:checkout`                                            | 34 suites / 501 tests PASS; coverage Payment 96.83 / 94.89 / 95.90 / 97.39 %                       |
+| `test:payment:db`                                                  | 31 suites / 472 tests PASS                                                                         |
+| `contracts:check`, `typecheck`, `format:check`, `git diff --check` | PASS                                                                                               |
+| Frontend build (`NEXT_PUBLIC_AUTH_MODE=real`)                      | PASS                                                                                               |
+| `test:m1`                                                          | 78 suites / 742 tests PASS, 3 provider tests skip vốn có; coverage 89.88 / 85.55 / 86.25 / 90.88 % |
+
+Giới hạn và quan sát:
+
+- DEC-19: xử lý cả event trong một TX (timeout mặc định của Prisma interactive TX). Chưa đo volume/lock duration; chưa tuyên bố hỗ trợ event có số payment không giới hạn.
+- `payments.updated_at` do trigger gán `clock_timestamp()`.
