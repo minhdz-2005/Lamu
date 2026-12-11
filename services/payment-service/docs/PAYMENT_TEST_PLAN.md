@@ -815,3 +815,34 @@ TDD:
 | Replay an toàn | Dead letter có `type` lạ → CLI exit 1 `UNREPLAYABLE`, message vẫn ở DLQ; queue lạ → exit 1 `{"error":"UNKNOWN_QUEUE"}`; output không chứa URL broker. |
 
 Gates (2026-12-11, chạy tuần tự, đều exit 0): `test:payment:checkout` 37 suites / 536 test (coverage Payment 95.19/92.87/95.65/95.64; `dlq-replay.ts` 100/97.29/100/100); `test:payment:db` 33 / 502; `contracts:check`; `typecheck`; `format:check`; `git diff --check`; frontend build `NEXT_PUBLIC_AUTH_MODE=real`; `test:m1` 81 suites / 777 pass, 3 skipped có từ trước (coverage 89.55/85.23/86.38/90.49). `dlq-replay.main.ts` 0% trong Jest vì chỉ chạy dưới dạng tiến trình con từ `dist/` ở test broker (giống `worker.main.ts`).
+
+## Evidence PAY-16 — 2026-12-11
+
+Phạm vi: `POST /internal/payments/{paymentId}/refund` (BR-PAY-07, BR-RBAC-01/02). Contract đã có sẵn, không đổi; không migration. Người dùng duyệt: thêm biến `PAYMENT_IDENTITY_TIMEOUT_MS` (mặc định 3000, 1..60000; timeout trả 502 vì contract không có 504); TC-40 làm cả test lẫn tài liệu, không thêm Idempotency-Key (DEC-15).
+
+| Thành phần | Nội dung |
+| --- | --- |
+| `src/application/ops-refund.ts` | `requestOpsRefund`: validate amount/reason/actor → tra payment (`event_id`, `organization_id` bất biến) → `RefundAuthorizer` → `refundPayment` của PAY-13. Identity được hỏi trước khi repository lấy event lock và row lock. |
+| `src/infrastructure/identity.client.ts` | `IdentityRefundAuthorizer`: `POST {IDENTITY_URL}/internal/authorization/check` với `{user_id, organization_id, resource_type:"EVENT", resource_id:event_id, permission:"payment.refund"}`, chuyển tiếp `X-Request-Id`, `redirect:"error"`, `AbortSignal.timeout`. Chỉ `200` + `allowed:true` cho phép, `allowed:false` từ chối, còn lại → `AuthorizationUnavailableError`. |
+| `src/api/refund.controller.ts` | 401 (`extractVerifiedIdentity`, gồm header trùng) → 400 (path, body chỉ `amount`/`reason` kiểu string) → 404 → 403 → 409; 502 cho Identity lỗi. Lỗi theo `ErrorResponse`, có `request_id`. |
+| `src/config.ts`, `.env.example` | `identityTimeoutMs` từ `PAYMENT_IDENTITY_TIMEOUT_MS`. |
+
+TDD:
+
+- RED: 48 fail đúng lý do (route chưa có → 404, client stub trả `false`, config thiếu biến). 37 PASS ngay là guard: Gateway không route `/refund`, các ca config cũ, 404 payment lạ, client trả `false` khi Identity deny.
+- GREEN: 182/182 trên 10 spec (gồm refund-db, lookup, simulate-http, bootstrap).
+- Mutation (9/9 bị bắt, đã khôi phục): refund trước khi hỏi Identity; bỏ qua deny; coi lỗi Identity là deny; scope ORG; dùng event làm organization; không ghi actor; bỏ timeout; nhận property lạ; bỏ kiểm `X-User-Id`. Lần đầu M2 bị lỗi hạ tầng (`prisma migrate deploy`), chạy lại riêng: bị bắt bởi TC-17.
+
+| Test case | Bằng chứng |
+| --- | --- |
+| TC-PAY-14 | Còn 70.00, xin 71.00 → 409, snapshot DB không đổi; xin 70.00 → 200. |
+| TC-PAY-15 | Payment `PENDING` / `FAILED` → 409, không mutation. |
+| TC-PAY-17 | Identity deny → 403 `FORBIDDEN`, snapshot không đổi (cả với adapter thật qua HTTP). |
+| TC-PAY-18 | Identity 500 hoặc treo quá `PAYMENT_IDENTITY_TIMEOUT_MS`=200 → 502 `UPSTREAM_UNAVAILABLE`, không refund. |
+| TC-PAY-40 | Gọi lại refund một phần 40.00 sau khi “mất” response → refund thứ hai; `GET` cho `refunded_amount` 80.00 để đối soát; lần thứ ba → 409; tổng không vượt `amount`. |
+| TC-PAY-44 | Bỏ `amount` → hoàn phần còn lại (100000.00 sau khi đã hoàn 50000.00), reason `OPS_REFUND`, `actor_user_id` = actor, outbox `RefundCompleted`. |
+| Không giữ lock khi gọi HTTP | Trong lúc Identity đang trả lời, kết nối khác `SELECT … FOR UPDATE NOWAIT` được payment và không có advisory lock nào. |
+| Không public | Gateway trả 404 cho `/api/payments/{id}/refund`, `/api/internal/…`, `/internal/…`. |
+| TC-PAY-30 | Một phần: ops refund dùng được cho payment đã thành công; kịch bản release sớm liên service chờ PAY-20. |
+
+Gates (2026-12-11, chạy tuần tự): `test:payment:checkout` 39 suites / 587 test (coverage Payment 95.39/92.81/95.83/95.77; `identity.client.ts` 100%, `refund.controller.ts` 97.61, `ops-refund.ts` 94.11); `test:payment:db` 35 / 553; `contracts:check`, `typecheck`, `format:check`, `git diff --check`, frontend build `NEXT_PUBLIC_AUTH_MODE=real`: PASS. `test:m1` lần 1 có 1 fail: `payment-migrations.spec.ts` vượt timeout 60 s (suite 133 s, máy chậm; spec này PASS ở hai gate trên, PAY-16 không đổi migration). Chạy lại không sửa gì: 83 suites, 828 pass, 3 skipped có từ trước (coverage 89.76/85.42/86.56/90.66).
