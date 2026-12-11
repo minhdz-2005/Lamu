@@ -788,3 +788,30 @@ Giới hạn và quan sát:
 
 - DEC-19: xử lý cả event trong một TX (timeout mặc định của Prisma interactive TX). Chưa đo volume/lock duration; chưa tuyên bố hỗ trợ event có số payment không giới hạn.
 - `payments.updated_at` do trigger gán `clock_timestamp()`.
+
+## Evidence PAY-17 — 2026-12-11
+
+Phạm vi: retry, DLQ và idempotency (BR-ASY-02..04). Người dùng duyệt: **thêm script replay DLQ** (không chỉ runbook); message hỏng vĩnh viễn **vẫn retry đủ 1s/5s/25s** rồi mới vào DLQ (đúng BR-ASY-03). Không đổi contract, `schema.prisma` hay migration.
+
+Rà soát cái đã có (không sửa): consumer retry trong tiến trình 1s/5s/25s, 4 lần rồi `nack(message,false,false)`; prefetch 1, manual ACK sau khi handler resolve (PAY-04); dedupe `processed_messages` cùng TX với domain cho `ReservationCreated` (PAY-05) và `EventCancelled` (PAY-15); TC-02/12/41/48 đã có bằng chứng ở các Evidence trước.
+
+| Thành phần | Nội dung |
+| --- | --- |
+| `src/messaging/dlq-replay.ts` | `replayDeadLetters`: kiểm queue thuộc catalog Payment và count 1..100; lấy từng message `<queue>.dlq` (`noAck:false`); route theo `properties.type` chỉ khi event đó bind vào queue; publish lại exchange/routing key gốc, cùng `messageId`, `type`, `timestamp`, `correlationId`, header (bỏ `x-death*`), `persistent`, `mandatory`; dùng `confirmPublisher` (PAY-10); ACK dead letter chỉ khi `ROUTED`. Dừng `UNREPLAYABLE` / `UNROUTABLE` / `NOT_CONFIRMED` và để message lại DLQ (đóng channel trả nó về). `parseReplayArgs`: `--queue` bắt buộc, `--count` mặc định 1. |
+| `src/messaging/dlq-replay.main.ts`, `npm run dlq:replay -w @lamu/payment` | CLI chỉ cần `RABBITMQ_URL`; in JSON báo cáo, không in URL; exit 1 khi dừng vì lỗi hoặc tham số sai (`{"error":"UNKNOWN_QUEUE"}`…). |
+| `tests/payment-no-requeue.spec.ts` | Guard hồi quy: trong `src/` chỉ có một `nack`, ở consumer, với `(message,false,false)`; không `requeue: true`, không `.reject(`. |
+
+TDD:
+
+- RED: 32 fail đúng lý do (skeleton trả `EMPTY`, parser không kiểm gì, CLI exit 0). 3 test PASS ngay vì là guard cho hành vi đã có: TC-38 cho queue hủy sự kiện và hai test no-requeue.
+- GREEN: 62/62 trên 6 spec (gồm consumer, broker, outbox relay).
+- Mutation (đã khôi phục): ACK trước confirm → 5 test đỏ; giữ header `x-death` → đỏ; publish vào default exchange → 2 đỏ; ACK cả khi unroutable → đỏ; đổi `message_id` → đỏ; consumer `nack(...,true)` → 2 đỏ (guard + consumer spec); bỏ kiểm binding của queue → đỏ. Mutation bỏ dedupe của `EventCancelled` **sống sót** trước test TC-38: hủy sự kiện idempotent theo trạng thái nên chạy lại không đổi gì (mutant tương đương cho kịch bản này); dedupe đã bị bắt bởi TC-12 ở PAY-15.
+
+| Test case | Bằng chứng |
+| --- | --- |
+| TC-PAY-21 | RabbitMQ + PG thật: trigger tạm làm insert `payments` (hoặc `cancelled_events`) lỗi → 4 lần thử rồi vào `<queue>.dlq`, không marker, không payment. |
+| TC-PAY-22 | Gỡ lỗi → CLI replay `{replayed:1, stopped:"EMPTY", message_ids:[event_id]}` → đúng một payment và một marker cùng ID, queue và DLQ rỗng; đưa lại chính message đã xử lý vào DLQ và replay lần nữa → vẫn một payment, một marker. Với `EventCancelled`: replay → payment FAILED `EVENT_CANCELLED`, một tombstone. |
+| TC-PAY-38 | Queue hủy sự kiện: handler commit rồi mất kết quả trước ACK → lần giao lại không tạo refund/outbox thứ hai (một refund, một `RefundCompleted`), DLQ rỗng. Checkout đã có ở PAY-05. |
+| Replay an toàn | Dead letter có `type` lạ → CLI exit 1 `UNREPLAYABLE`, message vẫn ở DLQ; queue lạ → exit 1 `{"error":"UNKNOWN_QUEUE"}`; output không chứa URL broker. |
+
+Gates (2026-12-11, chạy tuần tự, đều exit 0): `test:payment:checkout` 37 suites / 536 test (coverage Payment 95.19/92.87/95.65/95.64; `dlq-replay.ts` 100/97.29/100/100); `test:payment:db` 33 / 502; `contracts:check`; `typecheck`; `format:check`; `git diff --check`; frontend build `NEXT_PUBLIC_AUTH_MODE=real`; `test:m1` 81 suites / 777 pass, 3 skipped có từ trước (coverage 89.55/85.23/86.38/90.49). `dlq-replay.main.ts` 0% trong Jest vì chỉ chạy dưới dạng tiến trình con từ `dist/` ở test broker (giống `worker.main.ts`).

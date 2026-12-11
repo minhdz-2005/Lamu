@@ -10,14 +10,23 @@ npm run test:payment:checkout
 
 Gate comprehensive (cũng là `npm run test:payment`): build runtime/Payment, cấp PostgreSQL disposable qua `scripts/test-db.cjs`, các broker specs tự cấp RabbitMQ disposable; **cần Docker**. Gồm kill/restart compiled worker process. `test:payment:db` và `test:payment:messaging` vẫn chạy riêng với source mới.
 
-Worker opt-in (không tự start trong HTTP `main.ts`), chỉ subscribe `payment.checkout`, dùng chung `paymentConfig` (DATABASE_URL, RABBITMQ_URL, IDENTITY_URL, PAYMENT_SIMULATE_HMAC_SECRET, scheduling):
+Worker opt-in (không tự start trong HTTP `main.ts`), subscribe `payment.checkout` và `payment.event-cancelled` (PAY-15, channel riêng), dùng chung `paymentConfig` (DATABASE_URL, RABBITMQ_URL, IDENTITY_URL, PAYMENT_SIMULATE_HMAC_SECRET, scheduling):
 
 ```powershell
 npm run build -w @lamu/payment
 npm run worker -w @lamu/payment
 ```
 
-Chưa có settlement/refund, Outbox relay, handler EventCancelled (PAY-15) hay Compose/rollout worker (PAY-18). Mục PAY-04 bên dưới là lịch sử.
+Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Chưa có Compose/rollout worker (PAY-18). Mục PAY-04 bên dưới là lịch sử.
+
+Replay DLQ thủ công (PAY-17, BR-ASY-04), chỉ cần `RABBITMQ_URL`, mỗi lần tối đa 100 message, mặc định 1:
+
+```powershell
+npm run build -w @lamu/payment
+npm run dlq:replay -w @lamu/payment -- --queue payment.checkout --count 1
+```
+
+Script lấy từng message trong `<queue>.dlq`, publish lại đúng exchange/routing key gốc theo catalog với **cùng** `message_id` và properties (bỏ header `x-death*`), chỉ ACK khỏi DLQ sau khi broker confirm và route được. Dừng và để nguyên message nếu không phải event của queue đó (`UNREPLAYABLE`), không route được (`UNROUTABLE`) hoặc không có confirm (`NOT_CONFIRMED`); in báo cáo JSON, exit 1 khi dừng vì lỗi. Publish qua exchange gốc nên consumer khác cùng binding (ví dụ Registration với `event.cancelled.v1`) cũng nhận lại và tự chống trùng theo `message_id`. Chỉ replay sau khi đã sửa nguyên nhân.
 
 ## Stage 2 PAY-04 — 2026-12-02 (lịch sử)
 

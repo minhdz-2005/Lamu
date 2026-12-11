@@ -111,6 +111,8 @@ async function main() {
       "tests/payment-refund-db.spec.ts",
       "tests/payment-cancel.spec.ts",
       "tests/payment-cancel-db.spec.ts",
+      "tests/payment-dlq-replay.spec.ts",
+      "tests/payment-no-requeue.spec.ts",
       "tests/payment-checkout-worker.spec.ts",
       "tests/payment-worker-process.spec.ts",
       "tests/payment-checkout-startup.spec.cjs",

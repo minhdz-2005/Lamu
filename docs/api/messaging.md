@@ -127,7 +127,7 @@ Không service nào được nhân danh service khác để phát event, và kh�
 - Thử lại trong tiến trình, ba lần, nghỉ 1s → 5s → 25s. Không dùng `requeue = true` để thử lại (rất dễ thành vòng lặp nóng), và không dùng plugin message chậm.
 - Hết ba lần: `basic.nack(requeue = false)` → message sang `luma.dead`, đổ vào `<queue>.dlq`. Giữ nguyên header, thêm `x-death` do broker ghi.
 - Đọc DLQ: `rabbitmqctl list_queues name messages` hoặc UI `15672`; một message trong DLQ là một bằng chứng cần giải thích, không phải lỗi được bỏ qua.
-- Không tự động bơm lại DLQ. Muốn xử lý lại thì người vận hành chọn từng message và publish thủ công với **cùng** `message_id`, để chống trùng vẫn chặn được phần ghi lặp.
+- Không tự động bơm lại DLQ. Muốn xử lý lại thì người vận hành chọn từng message và publish thủ công với **cùng** `message_id`, để chống trùng vẫn chặn được phần ghi lặp. Payment có sẵn công cụ làm đúng việc này: `npm run dlq:replay -w @lamu/payment -- --queue <queue> --count N` (xem `services/payment-service/README.md`).
 
 ## 9. Hai cuộc đua đã biết, không phải bug
 
