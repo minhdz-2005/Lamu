@@ -87,6 +87,8 @@ async function main() {
     tests.push(
       "tests/payment-test-discovery.spec.ts",
       "tests/payment-runtime-contracts.spec.ts",
+      "tests/payment-runbook.spec.ts",
+      "tests/payment-demo-lib.spec.ts",
       "tests/payment-config.spec.ts",
       "tests/payment-logging.spec.ts",
       "tests/payment-compose.spec.ts",
