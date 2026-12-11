@@ -67,5 +67,6 @@ run("scripts/test-db.cjs", [
   "tests/payment-broker.spec.ts",
   "tests/payment-checkout-broker.spec.ts",
   "tests/payment-outbox-broker.spec.ts",
+  "tests/payment-gaps-broker.spec.ts",
   "tests/payment-dlq-replay-broker.spec.ts",
 ]);

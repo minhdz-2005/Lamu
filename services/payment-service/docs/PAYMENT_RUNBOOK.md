@@ -200,7 +200,7 @@ Rollback:
 ## 10. Giới hạn còn mở
 
 - **PAY-20 (BLOCKED):** chưa có E2E saga với Registration/Event/Identity thật: TC-24, TC-25 và phần liên service của TC-26/27/28/30/37.
-- **Khoảng trống test (PAY-19):** TC-23 (worker tắt qua thời điểm đến hạn), TC-37 phần Payment, TC-41 (EventCancelled sai schema qua broker thật). TC-39 chưa kill thật giữa confirm và mark. TC-46: rollout không chồng relay là quy tắc vận hành (DEC-14), không có cơ chế khóa.
+- **Khoảng trống test:** TC-37 chỉ có phần Payment (phần Registration/ops chờ PAY-20). TC-39 chưa kill thật giữa confirm và mark. TC-46: rollout không chồng relay là quy tắc vận hành (DEC-14), không có cơ chế khóa.
 - **DEC-15:** không Idempotency-Key cho refund; phải đối soát trước khi gọi lại.
 - **Relay:** polling 500 ms, không backoff, chưa có metric tuổi outbox; log `unroutable` lặp lại khi Registration chưa chạy.
 - **Refund trong Compose** cần Identity (profile `m1`); demo chỉ chứng minh nhánh 502.
