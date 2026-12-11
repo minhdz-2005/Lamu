@@ -8,7 +8,8 @@
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
     "db:deploy": "prisma migrate deploy",
-    "worker": "node dist/messaging/worker.main.js"
+    "worker": "node dist/messaging/worker.main.js",
+    "dlq:replay": "node dist/messaging/dlq-replay.main.js"
   },
   "dependencies": {
     "@lamu/runtime": "0.1.0",
