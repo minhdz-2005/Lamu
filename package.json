@@ -35,7 +35,8 @@
     "test:payment:integration": "npm run build -w @lamu/runtime && npm run build -w @lamu/payment && node scripts/test-payment-infra.cjs",
     "test:payment:db": "node scripts/test-payment-db.cjs",
     "test:payment:messaging": "node scripts/test-payment-messaging.cjs",
-    "test:payment:checkout": "node scripts/test-payment-checkout.cjs"
+    "test:payment:checkout": "node scripts/test-payment-checkout.cjs",
+    "test:payment:compose": "node scripts/payment-compose-smoke.cjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "12.1.0",

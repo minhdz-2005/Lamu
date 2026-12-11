@@ -148,6 +148,16 @@ function setup() {
 
 beforeEach(() => jest.resetAllMocks());
 
+// PAY-18: every console.error call is one JSON log line; drop the clock.
+function logged(log: jest.SpyInstance): Record<string, unknown>[] {
+  return log.mock.calls.map((call) => {
+    expect(call).toHaveLength(1);
+    const { time, ...rest } = JSON.parse(String(call[0]));
+    expect(time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    return rest;
+  });
+}
+
 describe("PAY-05 checkout worker composition", () => {
   it("connects the real handler only to checkout and drains it before releasing owned resources", async () => {
     const dependencies = setup(),
@@ -335,9 +345,13 @@ describe("PAY-05 checkout worker composition", () => {
         report!({ queue: "payment.checkout", kind });
         expect(await worker.completion).toBe("transport");
         expect(dependencies.subscription.stop).toHaveBeenCalledTimes(1);
-        expect(log).toHaveBeenCalledWith(
-          JSON.stringify({ queue: "payment.checkout", kind }),
-        );
+        expect(logged(log)).toContainEqual({
+          level: "error",
+          service: "payment-worker",
+          event: "consumer_failure",
+          queue: "payment.checkout",
+          kind,
+        });
       } finally {
         log.mockRestore();
       }
@@ -356,9 +370,13 @@ describe("PAY-05 checkout worker composition", () => {
         report!({ queue: "payment.event-cancelled", kind });
         expect(await worker.completion).toBe("transport");
         expect(dependencies.cancelSubscription.stop).toHaveBeenCalledTimes(1);
-        expect(log).toHaveBeenCalledWith(
-          JSON.stringify({ queue: "payment.event-cancelled", kind }),
-        );
+        expect(logged(log)).toContainEqual({
+          level: "error",
+          service: "payment-worker",
+          event: "consumer_failure",
+          queue: "payment.event-cancelled",
+          kind,
+        });
       } finally {
         log.mockRestore();
       }
@@ -379,6 +397,60 @@ describe("PAY-05 checkout worker composition", () => {
       expect(dependencies.cancelSubscription.stop).not.toHaveBeenCalled();
       await worker.stop();
       expect(await worker.completion).toBe("stopped");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("logs consumer and relay failures as JSON lines (PAY-18)", async () => {
+    setup();
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const worker = await startPaymentCheckoutWorker(config());
+      jest.mocked(consumePaymentQueue).mock.calls[0][3]!.report!({
+        queue: "payment.checkout",
+        kind: "rejected",
+        attempts: 4,
+        message_id: "10000000-0000-4000-8000-000000000001",
+        correlation_id: "corr-1",
+      });
+      jest.mocked(startOutboxRelay).mock.calls[0][2].report!({
+        kind: "publish-failed",
+        outbox_id: "7",
+      } as never);
+      const all = logged(log);
+      // The mock settlement poller runs for real here; its lines are JSON too.
+      for (const line of all.filter(
+        (entry) => entry.event === "mock_settlement_failure",
+      ))
+        expect(line).toEqual({
+          level: "error",
+          service: "payment-worker",
+          event: "mock_settlement_failure",
+          kind: "poll-failed",
+        });
+      expect(
+        all.filter((entry) => entry.event !== "mock_settlement_failure"),
+      ).toEqual([
+        {
+          level: "error",
+          service: "payment-worker",
+          event: "consumer_failure",
+          queue: "payment.checkout",
+          kind: "rejected",
+          attempts: 4,
+          message_id: "10000000-0000-4000-8000-000000000001",
+          correlation_id: "corr-1",
+        },
+        {
+          level: "error",
+          service: "payment-worker",
+          event: "outbox_relay_failure",
+          kind: "publish-failed",
+          outbox_id: "7",
+        },
+      ]);
+      await worker.stop();
     } finally {
       log.mockRestore();
     }
@@ -406,9 +478,13 @@ describe("PAY-05 checkout worker composition", () => {
       const worker = await startPaymentCheckoutWorker(config());
       const report = jest.mocked(startOutboxRelay).mock.calls[0][2].report;
       report({ kind: "unroutable", outbox_id: "7" });
-      expect(log).toHaveBeenCalledWith(
-        JSON.stringify({ kind: "unroutable", outbox_id: "7" }),
-      );
+      expect(logged(log)).toContainEqual({
+        level: "error",
+        service: "payment-worker",
+        event: "outbox_relay_failure",
+        kind: "unroutable",
+        outbox_id: "7",
+      });
       expect(dependencies.relay.stop).not.toHaveBeenCalled();
       await worker.stop();
       expect(await worker.completion).toBe("stopped");

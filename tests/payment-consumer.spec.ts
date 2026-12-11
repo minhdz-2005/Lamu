@@ -118,14 +118,54 @@ describe("PAY-04 manual-ACK consumer foundation without domain handlers", () => 
     ]);
     expect(test.nack).toHaveBeenCalledWith(message, false, false);
     expect(test.ack).not.toHaveBeenCalled();
+    // PAY-18: a dead letter is traceable by its message and correlation IDs.
     expect(report).toHaveBeenCalledWith({
       queue: "payment.checkout",
       kind: "rejected",
       attempts: 4,
+      message_id: message.properties.messageId,
+      correlation_id: message.properties.correlationId,
     });
     expect(JSON.stringify(report.mock.calls)).not.toContain("private");
     await subscription.stop();
   });
+
+  it.each([
+    ["missing", undefined],
+    ["non-string", 42],
+    ["empty", ""],
+    ["control characters", "evil\nforged log line"],
+    ["over 255 characters", "x".repeat(256)],
+  ])(
+    "leaves a %s message or correlation ID out of the DLQ report",
+    async (_name, value) => {
+      const test = new TestChannel(),
+        report = jest.fn();
+      const subscription = await consumePaymentQueue(
+        channel(test),
+        "payment.checkout",
+        jest.fn(),
+        { sleep: async () => {}, report },
+      );
+      const fixture = deliveryFixture();
+      test.receive!({
+        ...fixture,
+        content: Buffer.from("malformed"),
+        properties: {
+          ...fixture.properties,
+          messageId: value,
+          correlationId: value,
+        },
+      } as typeof fixture);
+      await until(() => report.mock.calls.length === 1);
+      expect(report).toHaveBeenCalledWith({
+        queue: "payment.checkout",
+        kind: "rejected",
+        attempts: 4,
+      });
+      await subscription.stop();
+    },
+  );
 
   it("retries a failed handler without ACK and preserves the immutable input", async () => {
     const test = new TestChannel(),

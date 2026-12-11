@@ -846,3 +846,33 @@ TDD:
 | TC-PAY-30 | Một phần: ops refund dùng được cho payment đã thành công; kịch bản release sớm liên service chờ PAY-20. |
 
 Gates (2026-12-11, chạy tuần tự): `test:payment:checkout` 39 suites / 587 test (coverage Payment 95.39/92.81/95.83/95.77; `identity.client.ts` 100%, `refund.controller.ts` 97.61, `ops-refund.ts` 94.11); `test:payment:db` 35 / 553; `contracts:check`, `typecheck`, `format:check`, `git diff --check`, frontend build `NEXT_PUBLIC_AUTH_MODE=real`: PASS. `test:m1` lần 1 có 1 fail: `payment-migrations.spec.ts` vượt timeout 60 s (suite 133 s, máy chậm; spec này PASS ở hai gate trên, PAY-16 không đổi migration). Chạy lại không sửa gì: 83 suites, 828 pass, 3 skipped có từ trước (coverage 89.76/85.42/86.56/90.66).
+
+## Evidence PAY-18 — 2026-12-11
+
+Phạm vi: Dockerfile, Compose (migration/service/worker), probes, log có cấu trúc, không publish port nội bộ, smoke (AC PAY-18). Không đổi contract HTTP/event, không migration, `domain/` không đổi. Người dùng chọn: profile Compose riêng `payment` (không gộp `m1`); log JSON cho worker (`time`, `level`, `service`, `event`; lỗi DLQ thêm `message_id`, `correlation_id`; không in URL, secret, nội dung message); smoke là script riêng `npm run test:payment:compose`, chạy làm bằng chứng, không thuộc 8 gate.
+
+| Thành phần | Nội dung |
+| --- | --- |
+| `src/logging.ts` | `logLine(service, level, event, fields)` → một dòng JSON; `time/level/service/event` đứng đầu, field của caller không ghi đè được. |
+| `src/messaging/consumer.ts` | Báo `rejected` (DLQ) kèm `message_id`, `correlation_id` từ AMQP properties nếu là ASCII in được 1..255 ký tự; ngược lại bỏ trường. |
+| `src/messaging/worker-process.ts`, `checkout-worker.ts`, `src/main.ts` | Vòng đời worker (`worker_ready`, `worker_startup_failed`, `worker_transport_failed`, `worker_shutdown_failed`), lỗi consumer/relay/poller và lỗi khởi động HTTP (`startup_failed`) đều là JSON. Request log HTTP (`HTTP_LOG=1`, có `request_id`) đã có từ trước. |
+| `services/payment-service/Dockerfile` | Multi-stage: `build` → `tools` (USER node, `db:deploy`) → `production-deps` (prune) → `runtime` (USER node, kèm `shared/contracts/events` vì catalog/schema đọc lúc chạy). Base `node:24.19.0-bookworm-slim` như các service Node khác. |
+| `docker-compose.yml` | `x-payment-env` dùng chung; `payment-migrate` (target `tools`, `restart: "no"`), `payment-service` (healthcheck `/readyz`), `payment-worker` (cùng image, `stop_grace_period: 40s` vì retry 1s/5s/25s có thể giữ message ~31 s). Cả ba `profiles: [payment]`, chỉ network `backend`, không `ports`. `PAYMENT_SIMULATE_HMAC_SECRET` lấy từ `.env` không default (`:-` để profile khác vẫn chạy; service tự từ chối secret yếu). |
+| `scripts/payment-compose-smoke.cjs` | Project tạm `lamu-pay18-smoke-<ts>`, `--env-file .env.example`, secret ngẫu nhiên chỉ trong RAM; `up --build --wait`; kiểm port, migrate exit 0, healthy, probes, log JSON, SIGTERM, pending work, secret trong log; cuối cùng `down` + xóa volume chỉ của project đó. |
+
+TDD:
+
+- RED: 23 fail đúng lý do (Dockerfile/Compose chưa có, `logging.ts` chưa có, log còn dạng text, thiếu `message_id`/`correlation_id`). 43 PASS ngay là guard: profile `m1` không cần HMAC, ID không an toàn bị loại, hành vi retry/DLQ cũ.
+- GREEN: lần đầu 6 fail ở `payment-checkout-worker.spec.ts` do kỳ vọng log cũ và dòng `mock_settlement_failure` của mock poller chạy thật lẫn vào; sửa kỳ vọng sang JSON, lọc theo `event` (không tắt poller). Kết quả cuối: 8 suite / 73 test PASS (`payment-logging`, `payment-compose`, `compose-exposure`, `payment-consumer`, `payment-worker-process`, `payment-checkout-worker`, `payment-broker` với RabbitMQ thật, `payment-checkout-startup`).
+- Mutation (10/10 bị bắt, file đã khôi phục): M1 field ghi đè khóa gốc; M2 bỏ `message_id`; M3 log ID không an toàn; M4 worker in text; M5 relay in JSON trần; M6 publish port `8090:8080`; M7 bỏ grace period; M8 HMAC bắt buộc (`:?`); M9 runtime chạy root; M10 healthcheck `payment-service` đổi `/readyz` → `/healthz` (lần chạy đầu dừng vì chuỗi có ở 3 service; chạy lại với chuỗi neo trong khối `payment-service`, bị bắt bởi test healthcheck readiness).
+
+| Test case | Bằng chứng |
+| --- | --- |
+| TC-PAY-28 (phần Payment) | `payment-compose.spec.ts` và `compose-exposure.spec.cjs`: không service Payment nào có `ports`; smoke trên Docker thật: `published` rỗng cho cả 4 container. Gateway không route `/api/payments/*`, `/internal/*` đã có bằng chứng ở PAY-11 (`payment-simulate-exposure.spec.ts`) và PAY-16. E2E qua Gateway đầy đủ chờ PAY-20. |
+| TC-PAY-46 | Một phần. Smoke: `docker compose stop -t 40` worker → dừng 592 ms, exit 0; publish `ReservationCreated` hợp lệ khi worker đang dừng, chạy lại worker → payment xuất hiện (`PENDING`), không mất pending work. Unacked delivery quay lại queue và `stop()` chờ confirm đã có ở test consumer/broker và PAY-10. Rollout không chồng relay vẫn là quy tắc vận hành DEC-14, test không chứng minh được. |
+| Probes | Trong network: `/healthz` 200, `/readyz` 200; `payment-service` healthy theo healthcheck `/readyz`. |
+| Log | Dòng `worker_ready` là JSON có `time/level/service/event`; request log có `request_id`; quét log 4 container: 0 lần xuất hiện 4 secret tổng hợp của project smoke (`JWT_SECRET`, mật khẩu PostgreSQL, mật khẩu RabbitMQ, `PAYMENT_SIMULATE_HMAC_SECRET`). |
+
+Smoke Compose thật (`npm run test:payment:compose`): lần 1 (trước khi thêm bước pending work) PASS trong 2 phút 26 giây; lần 2 (đủ các bước) PASS trong 48 giây (image đã cache), `result: "PASS"`, `secrets_in_logs: 0`. Sau mỗi lần: 0 container, 0 volume, 0 network của project smoke; stack demo `lumasoa` và container khác không bị chạm.
+
+Gates (2026-12-11, chạy tuần tự, mỗi gate một lần, không chạy lại): `test:payment:checkout` 41 suites / 607 test (coverage Payment 95.45/92.75/95.91/95.83; `logging.ts` 100% statements/lines, branch 0/1 là giá trị mặc định `fields = {}` không caller nào dùng; `worker-process.ts` 100%, `checkout-worker.ts` 100/93.75, `consumer.ts` 93.44/87.09); `test:payment:db` 37 / 573; `contracts:check`, `typecheck`, `format:check`, `git diff --check`, frontend build `NEXT_PUBLIC_AUTH_MODE=real`: PASS. `test:m1`: 85 suites, 848 pass, 3 skipped có từ trước (coverage 89.81/85.44/86.65/90.70), không timeout. `payment-compose.spec.ts` gọi `docker compose config` nên cần Docker; nằm trong `test:payment:checkout`, `test:payment:db`, `test:m1` và `npm test` (đều vốn cần Docker).

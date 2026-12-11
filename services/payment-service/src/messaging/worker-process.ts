@@ -1,4 +1,8 @@
+import { logLine, type LogLevel } from "../logging";
 import type { CheckoutWorker } from "./checkout-worker";
+
+const line = (level: LogLevel, event: string, message: string) =>
+  logLine("payment-worker", level, event, { message }) + "\n";
 
 export interface WorkerProcess {
   start(): Promise<CheckoutWorker>;
@@ -20,7 +24,11 @@ export async function runCheckoutWorkerProcess(
     worker = await host.start();
   } catch {
     host.stderr(
-      "Payment checkout worker startup failed; check configuration and dependencies\n",
+      line(
+        "error",
+        "worker_startup_failed",
+        "Payment checkout worker startup failed; check configuration and dependencies",
+      ),
     );
     host.fail();
     return;
@@ -32,14 +40,22 @@ export async function runCheckoutWorkerProcess(
   };
   host.signals.once("SIGTERM", shutdown);
   host.signals.once("SIGINT", shutdown);
-  host.stdout("Payment checkout worker ready\n");
+  host.stdout(line("info", "worker_ready", "Payment checkout worker ready"));
   try {
     const outcome = await worker.completion;
     if (outcome !== "stopped") {
       host.stderr(
         outcome === "transport"
-          ? "Payment checkout worker transport failed\n"
-          : "Payment checkout worker shutdown failed\n",
+          ? line(
+              "error",
+              "worker_transport_failed",
+              "Payment checkout worker transport failed",
+            )
+          : line(
+              "error",
+              "worker_shutdown_failed",
+              "Payment checkout worker shutdown failed",
+            ),
       );
       host.fail();
     }
