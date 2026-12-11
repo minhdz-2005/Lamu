@@ -85,6 +85,8 @@ async function main() {
   ];
   if (!process.argv.includes("--red"))
     tests.push(
+      "tests/payment-test-discovery.spec.ts",
+      "tests/payment-runtime-contracts.spec.ts",
       "tests/payment-config.spec.ts",
       "tests/payment-logging.spec.ts",
       "tests/payment-compose.spec.ts",
@@ -100,6 +102,7 @@ async function main() {
       "tests/payment-lifecycle-db.spec.ts",
       "tests/payment-settlement.spec.ts",
       "tests/payment-settlement-db.spec.ts",
+      "tests/payment-mock-settlement-worker.spec.ts",
       "tests/payment-outbox-db.spec.ts",
       "tests/payment-outbox-relay.spec.ts",
       "tests/payment-simulate-hmac.spec.ts",
