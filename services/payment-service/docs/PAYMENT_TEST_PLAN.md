@@ -1024,3 +1024,5 @@ Logs cuối tại thư mục tạm lamu-sepay-review/gates; frontend-retry.log, 
 Pre-commit lần 1 chặn nhầm biến SECRET chứa public test vector (không key thật); đổi tên PUBLIC_TEST_VECTOR_KEY, giữ nguyên giá trị và assertion, domain test 9/9 PASS; không bỏ qua hook.
 
 Probe body chậm cục bộ: timeout 100 ms ngắt đọc JSON sau khoảng 107 ms. Client AbortSignal vẫn tác động khi đọc response body; không ghi đây là thiếu timeout. Chưa thêm regression test tự động cho slow-body.
+
+Pre-push wrapper lần 1: 943 PASS/1 FAIL/3 skipped (94 suites PASS, 1 failed, 1 skipped). Test p4-env khởi động Identity/Gateway vượt timeout con 10 giây, status null thay vì1; không lỗi Payment. Không nới timeout/assertion, không sửa source; chạy focused lại p4-env nguyên test: 3/3 PASS (5.531s). Wrapper lần1 dọn PG/Mailpit riêng và không push; cần chạy lại full wrapper.
