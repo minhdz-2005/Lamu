@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/internal/payments/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hủy checkout SePay của chính người mua và đối soát lại
+         * @description One synchronous cancellation attempt for an opened SePay checkout. Ownership is checked before any provider HTTP. Only confirmed provider cancellation AND committed local failure return CANCELLED; this is not proof Registration has released inventory. PROCESSING means unresolved, no durable cancellation intent or promised automatic retry before expiry. Payment/capture wins the race: 409; keep reading reservation. No Idempotency-Key. No invoice: 409 PAYMENT_NOT_READY. No HTTP under DB locks. Transport/provider failure leaves outcome unknown and safely retryable. Provider cycle budget 2s; Gateway cancellation timeout 8s, browser 10s.
+         */
+        post: operations["cancelSepayPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -138,6 +158,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SepayCancellationResponse: {
+            /** Format: uuid */
+            reservation_id: string;
+            /** @enum {string} */
+            outcome: "CANCELLED" | "PROCESSING";
+        };
         ProbeResponse: {
             /** @enum {string} */
             status: "OK";
@@ -269,6 +295,88 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    cancelSepayPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Required actor UUID verified against Identity payment.refund permission (DEC-09, DEC-10). */
+                "X-User-Id": components["parameters"]["ActorUserIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SepayCheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Provider cancellation confirmed and local failure committed; poll reservation for release */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SepayCancellationResponse"];
+                };
+            };
+            /** @description PROCESSING: uncertain provider result, no release or durable cancellation job */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SepayCancellationResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description NOT_FOUND: missing or wrong owner; disabled outside sepay_sandbox */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PAYMENT_NOT_PENDING (captured/final) or PAYMENT_NOT_READY (checkout not started) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UPSTREAM_UNAVAILABLE: provider error or mismatching order, outcome unknown */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getHealthz: {
         parameters: {
             query?: never;

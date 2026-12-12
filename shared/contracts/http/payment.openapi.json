@@ -11,6 +11,106 @@
     }
   ],
   "paths": {
+    "/internal/payments/cancel": {
+      "post": {
+        "operationId": "cancelSepayPayment",
+        "tags": [
+          "Internal Payments"
+        ],
+        "summary": "Hủy checkout SePay của chính người mua và đối soát lại",
+        "description": "One synchronous cancellation attempt for an opened SePay checkout. Ownership is checked before any provider HTTP. Only confirmed provider cancellation AND committed local failure return CANCELLED; this is not proof Registration has released inventory. PROCESSING means unresolved, no durable cancellation intent or promised automatic retry before expiry. Payment/capture wins the race: 409; keep reading reservation. No Idempotency-Key. No invoice: 409 PAYMENT_NOT_READY. No HTTP under DB locks. Transport/provider failure leaves outcome unknown and safely retryable. Provider cycle budget 2s; Gateway cancellation timeout 8s, browser 10s.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SepayCheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Provider cancellation confirmed and local failure committed; poll reservation for release",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SepayCancellationResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "PROCESSING: uncertain provider result, no release or durable cancellation job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SepayCancellationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: missing or wrong owner; disabled outside sepay_sandbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PAYMENT_NOT_PENDING (captured/final) or PAYMENT_NOT_READY (checkout not started)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: provider error or mismatching order, outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ActorUserIdHeader"
+          }
+        ]
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "getHealthz",
@@ -450,6 +550,27 @@
       }
     },
     "schemas": {
+      "SepayCancellationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reservation_id",
+          "outcome"
+        ],
+        "properties": {
+          "reservation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "CANCELLED",
+              "PROCESSING"
+            ]
+          }
+        }
+      },
       "ProbeResponse": {
         "type": "object",
         "additionalProperties": false,

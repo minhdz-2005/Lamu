@@ -4,7 +4,11 @@
 
 Người nhận bàn giao đọc [Runbook vận hành, demo và bàn giao](docs/PAYMENT_RUNBOOK.md): cấu hình, build/migrate/test, chạy Compose, hợp đồng API/event, vận hành (log, DLQ, refund), demo nghiệm thu `npm run demo:payment`, bù trừ, rollback, giới hạn còn mở và checklist bàn giao. Các mục bên dưới là lịch sử theo task.
 
-## PAY-23 hiện hành — SePay sandbox (12/12/2026)
+## Hủy checkout qua backend — 13/12/2026
+
+Trang return có nút hủy và bước xác nhận; Gateway JWT chuyển POST /api/payments/cancel tới Payment, kiểm chủ reservation và đối soát SePay trước/sau. Sandbox đã xác nhận PENDING → CANCELLED → RELEASED; hủy sau khi trả tiền bị trả 409 và vé giữ nguyên. 202 chưa chắc đã hủy, không phải durable cancellation job. [Báo cáo, giới hạn và phương án cải thiện](docs/PAYMENT_SEPAY_CANCELLATION_EVALUATION.md). Các gate736/700/977 và frontend66 PASS; chưa đóng toàn bộ PAY-20/PAY-22.
+
+## PAY-23 — baseline SePay sandbox (12/12/2026, trước bổ sung hủy)
 
 Hosted QR → API CAPTURED/APPROVED → receipt → CONFIRMED → vé ISSUED đã chạy trên stack thật với key sandbox, không tiền production. Đơn thử thứ hai hủy qua API đã RELEASED. [Báo cáo đánh giá và phương án cải thiện](docs/PAYMENT_SEPAY_SANDBOX_EVALUATION.md); [ADR-0012](../../docs/adr/0012-sepay-sandbox-provider.md).
 

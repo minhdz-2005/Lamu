@@ -1,7 +1,7 @@
 # ADR 0012: Cổng thanh toán SePay sandbox (`DEC-33` – `DEC-44`)
 
 - **Trạng thái:** ACCEPTED cho phạm vi sandbox được người dùng phê duyệt trong hội thoại Payment; chưa phải ký nhận của mọi service owner hoặc chấp thuận production.
-- **Ngày:** 2026-12-10; cập nhật 2026-12-12 (Asia/Saigon).
+- **Ngày:** 2026-12-10; cập nhật 2026-12-13 (Asia/Saigon).
 - **Phạm vi đã duyệt:** PAY-23 STRETCH, contract, migration, Gateway checkout có JWT, polling không IPN/tunnel, giữ chỗ 900 giây, hoàn tiền `PENDING_MANUAL` và ops xác nhận.
 - **Lựa chọn trước:** ADR-0011 VNPAY vẫn là đề xuất lịch sử; không tái sử dụng DEC-22..32, không tự đóng PR #19 hay đổi trạng thái ADR-0011.
 - **Liên quan:** [ADR-0008](0008-messaging-dlq-and-late-refund.md), [ADR-0009](0009-payment-service-decisions.md), [ADR-0010](0010-payment-reliability-and-data-decisions.md); BR-PAY-02/04/06/07/08.
@@ -25,6 +25,8 @@ Chỉ cho phép `https://pay-sandbox.sepay.vn/v1/checkout/init`, `https://pgapi-
 Frontend gọi `POST /api/payments/checkout {reservation_id}` có JWT. Gateway xóa identity giả và chuyển danh tính đã xác thực tới `POST /internal/payments/checkout`. Payment kiểm chủ sở hữu, PENDING và hạn theo DB clock. Thiếu/sai chủ → 404; final/hết hạn → 409; body sai → 400. Chưa nhận `ReservationCreated` cũng trả 404, không có mã PAYMENT_NOT_READY riêng.
 
 Response là form đã ký, không có secret; trình duyệt POST sang hosted checkout. Kết quả tiền vẫn chỉ tới UI qua `GET /api/reservations/{id}`. Return URL không phải bằng chứng thanh toán/hủy.
+
+**Follow-up được người dùng yêu cầu 13/12/2026:** thêm POST /api/payments/cancel → POST /internal/payments/cancel cho chủ checkout đã mở, JWT và owner check. 200 CANCELLED cần provider xác nhận và local failure commit; 202 PROCESSING chưa chắc đã hủy, không lưu ý định hủy/job bền vững mới. Sau apply phải đọc lại committed state và receipt để không báo hủy nếu capture thắng. Nếu đã nhận tiền trả409, vẫn dùng receipt/refund protocol hiện hữu. Không invoice→409 PAYMENT_NOT_READY. HTTP provider ngoài lock; 2s chung cho toàn chu kỳ, Gateway8s, browser10s (frontend proxy8s). Không migration/event schema mới. UI tiếp tục đọc reservation để biết nhả chỗ. Nút hủy giữ chỗ Registration chưa hợp nhất (PAY-22 vẫn ngoài phạm vi).
 
 ### DEC-36 — Invoice, tiền và chữ ký
 
@@ -84,3 +86,5 @@ Production cần quyết định riêng về key/host, audit hoàn, dữ liệu 
 ## Hệ quả
 
 Đã kiểm chứng tích hợp sandbox và sổ tiền độc lập trạng thái giữ chỗ. Key giữ phía máy chủ. Hoàn ngân hàng vẫn cần ops; phản hồi sandbox không xác minh được người gửi. Không coi sandbox E2E hoặc một lượt review là production-ready hay ký nhận của cả nhóm.
+
+Bằng chứng follow-up13/12: provider PENDING trước lệnh, CANCELLED sau lệnh UI Lamu, RELEASED; đơn đã trả bị409 và giữ vé. Xem [báo cáo hủy](../../services/payment-service/docs/PAYMENT_SEPAY_CANCELLATION_EVALUATION.md). Chưa production hoặc race ngân hàng thật.

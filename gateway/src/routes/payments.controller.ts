@@ -6,8 +6,7 @@ import { ProxyService } from "./proxy.service";
 
 export const PAYMENT_URL = Symbol("PAYMENT_URL");
 
-// PAY-23 / ADR-0012 DEC-35: the one Payment route the Gateway exposes. The
-// buyer opens SePay checkout for their own reservation; Payment checks the
+// The buyer opens or cancels SePay checkout for their own reservation; Payment checks the
 // owner from X-User-Id, which ProxyService sets from the verified JWT only.
 // Lookups, simulate and refunds stay internal (PAY-11/12/16).
 @Controller("api/payments")
@@ -30,6 +29,18 @@ export class PaymentsController {
       res,
       req.identity,
       { url: this.paymentUrl, name: "Payment" },
+    );
+  }
+
+  @Post("cancel") cancel(@Req() req: VerifiedRequest, @Res() res: Response) {
+    if (!this.paymentUrl)
+      fail(503, "SERVICE_UNAVAILABLE", "Payment service not configured");
+    return this.proxy.forward(
+      "/internal/payments/cancel",
+      req,
+      res,
+      req.identity,
+      { url: this.paymentUrl, name: "Payment", timeoutMs: 8000 },
     );
   }
 }

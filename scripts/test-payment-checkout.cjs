@@ -66,6 +66,8 @@ run("scripts/test-db.cjs", [
   "tests/payment-sepay-db.spec.ts",
   "tests/payment-sepay-reconciler.spec.ts",
   "tests/payment-sepay-http.spec.ts",
+  "tests/payment-sepay-cancel.spec.ts",
+  "tests/payment-sepay-cancel-http.spec.ts",
   "tests/payment-refund-confirm-http.spec.ts",
   "tests/payment-worker-process.spec.ts",
   "tests/payment-checkout-startup.spec.cjs",

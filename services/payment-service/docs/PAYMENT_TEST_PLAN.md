@@ -1026,3 +1026,85 @@ Pre-commit lần 1 chặn nhầm biến SECRET chứa public test vector (không
 Probe body chậm cục bộ: timeout 100 ms ngắt đọc JSON sau khoảng 107 ms. Client AbortSignal vẫn tác động khi đọc response body; không ghi đây là thiếu timeout. Chưa thêm regression test tự động cho slow-body.
 
 Pre-push wrapper lần 1: 943 PASS/1 FAIL/3 skipped (94 suites PASS, 1 failed, 1 skipped). Test p4-env khởi động Identity/Gateway vượt timeout con 10 giây, status null thay vì1; không lỗi Payment. Không nới timeout/assertion, không sửa source; chạy focused lại p4-env nguyên test: 3/3 PASS (5.531s). Wrapper lần1 dọn PG/Mailpit riêng và không push; cần chạy lại full wrapper.
+
+
+## Evidence PAY-23 follow-up — Hủy checkout qua backend — 2026-12-13
+
+Người dùng yêu cầu triển khai tiếp chức năng hủy qua backend, kiểm thử sandbox và chụp toàn bộ quy trình. Bằng chứng thuộc nhánh `codex/payment-sepay-cancel`, tách từ `014a8b1` (#37); chưa nhập `main` tại `3d47c26` hoặc Notification #36. Phần hủy không thêm migration hoặc thay đổi event schema. Không đọc hoặc in tệp `.env`; Compose sử dụng khóa sandbox do người dùng đã cấu hình. Không sử dụng tiền production hoặc xác minh danh tính người gửi qua ngân hàng.
+
+### TDD, mutation và review
+
+| Phạm vi | Bằng chứng RED → GREEN |
+| --- | --- |
+| Unit | RED vì chưa có use case (`module missing`) → 12 kiểm thử PASS. |
+| API app và PostgreSQL | RED: 9 kiểm thử thất bại với HTTP `404`, 1 PASS trước khi nối controller → 10 PASS. |
+| Provider client | RED: 5 kiểm thử thất bại do che lỗi HTTP `401`/`403`/`408`/`429` và bỏ qua shared abort signal → 19 PASS. |
+| Gateway | RED: 5 kiểm thử thất bại với HTTP `404`, 5 kiểm thử checkout PASS → 11 PASS, gồm contract và deadline. |
+| Frontend | Policy RED → 7 kiểm thử mới PASS; tổng frontend 66 PASS. |
+| Focused trước mutation | 7 suites, 74 kiểm thử PASS. |
+
+| Mutation | Thay đổi cố ý | Số assertion failures |
+| --- | --- | --- |
+| C1 | Bỏ điều kiện chủ sở hữu trong SQL. | 1 |
+| C2 | Chốt hủy khi kết quả provider còn chưa chắc chắn. | 3 |
+| C3 | Bỏ kiểm tra capture trong dữ liệu local. | 1 |
+| C4 | Dùng snapshot cũ thay cho trạng thái đã commit. | 2 |
+| C5 | Che lỗi xác thực hoặc throttling của provider. | 4 |
+| C6 | Bỏ kiểm tra danh tính đã xác thực. | 1 |
+| C7 | Cho UI hủy payment đã final. | 1 |
+
+Kết quả: **7/7 mutations bị phát hiện (`killed`)** bằng assertion failures, không chỉ bằng lỗi biên dịch. Các tệp được khôi phục nguyên byte trong `finally`; source đã khôi phục được build sandbox và qua toàn bộ gates GREEN. Không thêm skip, nới assertion hoặc hạ ngưỡng coverage.
+
+PostgreSQL thật với provider gateway điều khiển kiểm tra: 3 lệnh hủy đồng thời chỉ tạo một chuyển trạng thái và một outbox event; capture thắng trả `409`, ghi receipt và `PaymentSucceeded`, không refund; capture sau event cancellation tạo `PENDING_MANUAL`; mất lần ghi closure được phục hồi khi retry mà không nhân đôi outbox; provider missing/pending trả `202` và không thay đổi trạng thái final; lỗi provider trả `502` với thông báo tĩnh; body, danh tính và chủ sở hữu được kiểm tra trước provider HTTP. Provider client được kiểm qua HTTP stub thật cục bộ.
+
+Review đọc code không phát hiện HIGH/CRITICAL còn lại trên các đường đã rà soát; đây không phải ký nhận production.
+
+### Browser sandbox và provider thật
+
+Lượt chính sử dụng Registration, reservation, AMQP, Payment và Gateway thật cùng khóa sandbox:
+
+| Luồng | Định danh | Kết quả quan sát |
+| --- | --- | --- |
+| Hủy checkout | Reservation `2f1ab96b-2f9c-475f-9e1b-02e39e93afb1`; invoice `LAMUbe56735ddda7469f91ad34e3f21c7d17` | UI nhận `200 CANCELLED` → Payment `FAILED`, lý do `PROVIDER_CANCELLED` → đúng một `PaymentFailed` được publish → Registration `RELEASED`. Không có capture, refund hoặc ticket. Quota: `3/0/0/3`. Retry trả `200`, không thêm event. |
+| Đối chứng đã thanh toán | Reservation `ae6a5b6a-db3c-4145-a788-3201c4f6ce12`; invoice `LAMUe2acbaae0a634a1b952bf646a7879020`; transaction `d7f77d42-f65c-11f1-8895-0afffe87053b` | SePay `CAPTURED`/`APPROVED` → đúng một capture và một `PaymentSucceeded` được publish → reservation `CONFIRMED`, ticket `ISSUED`. API hủy trả `409 PAYMENT_NOT_PENDING`; UI không còn nút hủy và vé được giữ nguyên. Quota cuối lượt: `3/1/0/2`. |
+
+Lượt bổ sung **không bấm nút hủy của nhà cung cấp**: quay về return URL, ghi nhận trạng thái provider trước khi xác nhận hủy trên UI Lamu. Reservation `6ae70654-3eae-428c-b2bd-b86d763d39b0`, invoice `LAMU02d9d5c474924bde82ca6d20b65e6149` có kết quả:
+
+| Thời điểm | Provider và Payment | Saga và quota |
+| --- | --- | --- |
+| Trước lệnh backend | Provider `AUTHENTICATION_NOT_NEEDED`; Payment `PENDING`, provider chưa đóng; 0 capture, outbox rỗng. | Chưa có kết quả hủy. |
+| Sau xác nhận trên UI Lamu | `200 CANCELLED`; provider `CANCELLED`; Payment `FAILED`, provider đã đóng; 0 capture, đúng một `PaymentFailed` được publish. | Registration `RELEASED`/`FAILED`; quota `3/0/0/3`. |
+
+Lượt bổ sung chứng minh backend chủ động đổi trạng thái provider, không suy kết quả từ query string hoặc hộp thoại của nhà cung cấp. Lượt này chạy image cùng source; source không đổi từ sau các gates, ngoại trừ tài liệu và metadata. Hai lượt dùng dữ liệu riêng; không gộp quota. Các số quota được giữ theo thứ tự của bằng chứng từng lượt.
+
+Bằng chứng gồm **16 ảnh UI của lượt chính** (hủy và đối chứng đã thanh toán), cùng **4 ảnh bổ sung** chứng minh provider còn chờ trước lệnh backend và đã hủy sau lệnh. Ảnh, safe JSON, gallery và ZIP được gửi riêng, không commit ảnh, cấu hình hoặc khóa. Thư mục bằng chứng:
+
+- `C:/Users/NGOCTHAO/.codex/visualizations/2026/12/12/01a26a63-fc7e-7280-b9bd-d9bbb9165614/sepay-cancel-2026-12-13`: 16 ảnh chính và safe JSON.
+- Thư mục con `active-cancel-proof/`: 4 ảnh bổ sung và safe JSON trước/sau lệnh backend.
+- [Báo cáo đánh giá và cải thiện](PAYMENT_SEPAY_CANCELLATION_EVALUATION.md).
+
+Các project được nhận diện đúng bằng label/prefix và dọn sau từng lượt; không dùng `down -v` hoặc tác động đến project `hotel`.
+
+### Gates
+
+Coverage trong bảng theo thứ tự **statements / branches / functions / lines**:
+
+| Gate | Kết quả | Coverage (%) |
+| --- | --- | --- |
+| Checkout | 54 suites, 736 kiểm thử PASS. | Payment: `95.43 / 92.50 / 96.29 / 96.41` |
+| DB | 49 suites, 700 kiểm thử PASS. | Payment: `95.30 / 92.17 / 96.29 / 96.27` |
+| `test:m1` | 97 suites PASS; 1 suite skipped từ baseline. 977 kiểm thử PASS, 3 skipped. | Toàn bộ gate: `90.70 / 86.76 / 87.67 / 91.75` |
+| Frontend | 66/66 kiểm thử PASS; typecheck và build với cấu hình real + SePay PASS. | Không suy rộng từ coverage backend. |
+| Kiểm tra khác | Contracts, workspace typecheck, format và diff PASS. | Không áp dụng. |
+
+Các gates chạy tuần tự một lượt; không hạ ngưỡng hoặc thêm skip. Audit ghi nhận từ baseline: `0 critical / 3 HIGH / 18 moderate / 1 low`; không coi gates PASS là đã xử lý các cảnh báo audit này.
+
+Logs nằm tại `Temp/lamu-sepay-cancel/gates`. Các bằng chứng RED/GREEN và mutation gồm `unit-red.log`, `http-red.log`, `client-red.log`, `focused-green.log`, `mutation-results.json`; logs RED/GREEN của frontend và Gateway được lưu riêng trong Temp. Doc/API table được cập nhật cùng thay đổi contract để guard runbook không bị lệch; Evidence, backlog và traceability được cập nhật sau gates. Format, diff và docs guard đã chạy lại sau cập nhật tài liệu. Kết quả commit/push cuối cùng được ghi tại PR, HANDOFF hoặc chat; không suy PASS chỉ từ trạng thái process đã hoàn tất.
+
+### Giới hạn phạm vi
+
+- `202 PROCESSING` chỉ mô tả một lần thử đồng bộ chưa xác định được kết quả; không lưu ý định hủy bền vững và không tạo retry job tự hủy trước expiry. Người dùng có thể thử lại; provider polling vẫn độc lập quan sát cancellation/capture và giữ fallback khi hết hạn.
+- Chưa có invoice local trả `409 PAYMENT_NOT_READY`; provider chưa có order nhưng local đã có invoice vẫn là kết quả chưa chắc chắn, không chốt hủy.
+- Nút “Hủy giữ chỗ” tại EventDetail vẫn thuộc Registration, tách biệt với lệnh hủy checkout này; khoảng trống PAY-22 chưa được đóng.
+- Chưa chạy exact race trên ngân hàng thật, outage production, load, xác minh danh tính người gửi hoặc E2E hoàn tiền ngân hàng. Sandbox thực chứng minh hủy order đang chờ và từ chối hủy order đã trả tiền; race/recovery được kiểm bằng PostgreSQL thật và provider điều khiển.
+- Không tuyên bố sẵn sàng production hoặc đóng toàn bộ PAY-20; PAY-20 vẫn PARTIAL.

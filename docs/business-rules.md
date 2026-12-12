@@ -127,7 +127,7 @@ Enum khóa. Không service, không seed, không UI nào được thêm giá tr�
 | BR-PAY-05 | Nhận `EventCancelled` mà giao dịch còn `PENDING` → chuyển `FAILED`, không phát `PaymentSucceeded`. | Payment | kiến trúc §4.2 |
 | BR-PAY-06 | EventCancelled tạo refund phần còn lại của khoản đã thu. Mock hoàn ngay; SePay chờ PENDING_MANUAL. Khoản nhận SePay sau hủy vẫn ghi receipt/refund, không đảo FAILED hay phát vé. | Payment | 04 §3 dòng phụ "hoàn tiền tự động" |
 | BR-PAY-07 | Tổng refund SUCCEEDED + PENDING_MANUAL không vượt amount; amount bỏ trống là phần còn lại. refunded_amount lookup chỉ tính SUCCEEDED; đối soát phải xem cả pending. | Payment | 409 |
-| BR-PAY-08 | Frontend chỉ lấy form SePay qua POST /api/payments/checkout có JWT và kiểm chủ reservation. Kết quả tiền vẫn chỉ qua GET /reservations/{id} (payment_status); không route lookup/refund/simulate/internal cho client. | Gateway (không route `/internal`) | 00 §1, 03 §4 |
+| BR-PAY-08 | Frontend lấy form SePay qua POST /api/payments/checkout hoặc yêu cầu hủy checkout đã mở qua POST /api/payments/cancel, đều có JWT và kiểm chủ reservation. Command hủy chưa xác nhận không nhả chỗ. Kết quả tiền vẫn chỉ qua GET /reservations/{id} (payment_status); không route lookup/refund/simulate/internal cho client. | Gateway (không route `/internal`) | 00 §1, 03 §4 |
 
 ## 6. Bất đồng bộ và chống trùng
 

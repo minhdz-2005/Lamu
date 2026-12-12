@@ -23,12 +23,21 @@ export class SepayHttpClient {
       );
   }
 
-  private async call(path: string, init: RequestInit): Promise<Response> {
+  private async call(
+    path: string,
+    init: RequestInit,
+    budget?: AbortSignal,
+  ): Promise<Response> {
     try {
       return await fetch(this.options.apiUrl + path, {
         ...init,
         redirect: "error",
-        signal: AbortSignal.timeout(this.options.timeoutMs),
+        signal: budget
+          ? AbortSignal.any([
+              budget,
+              AbortSignal.timeout(this.options.timeoutMs),
+            ])
+          : AbortSignal.timeout(this.options.timeoutMs),
         headers: {
           authorization: this.authorization,
           accept: "application/json",
@@ -40,10 +49,14 @@ export class SepayHttpClient {
     }
   }
 
-  async orderDetail(invoiceNumber: string): Promise<SepayOrderLookup> {
+  async orderDetail(
+    invoiceNumber: string,
+    budget?: AbortSignal,
+  ): Promise<SepayOrderLookup> {
     const response = await this.call(
       "/v1/order/detail/" + encodeURIComponent(invoiceNumber),
       { method: "GET" },
+      budget,
     );
     if (response.status === 404) {
       await response.body?.cancel();
@@ -62,14 +75,23 @@ export class SepayHttpClient {
 
   // true: cancelled. false: SePay refused (already paid or cancelled), which
   // the caller resolves by reading the order again. Outages throw.
-  async cancelOrder(invoiceNumber: string): Promise<boolean> {
-    const response = await this.call("/v1/order/cancel", {
-      method: "POST",
-      body: JSON.stringify({ order_invoice_number: invoiceNumber }),
-    });
+  async cancelOrder(
+    invoiceNumber: string,
+    budget?: AbortSignal,
+  ): Promise<boolean> {
+    const response = await this.call(
+      "/v1/order/cancel",
+      {
+        method: "POST",
+        body: JSON.stringify({ order_invoice_number: invoiceNumber }),
+      },
+      budget,
+    );
     await response.body?.cancel();
     if (response.status === 200) return true;
-    if (response.status >= 400 && response.status < 500) return false;
+    // State conflicts/missing order require an authoritative detail reread.
+    // Auth failures and throttling are outages to the caller, not cancellation.
+    if ([400, 404, 409].includes(response.status)) return false;
     throw new Error("SePay HTTP " + response.status);
   }
 }
