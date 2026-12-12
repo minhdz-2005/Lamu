@@ -1022,3 +1022,5 @@ Gates cuối 12/12/2026 (tuần tự, source trước mutation và khôi phục 
 Logs cuối tại thư mục tạm lamu-sepay-review/gates; frontend-retry.log, mutation-results.json, restored-green.log; không commit cấu hình/secret tạm. format:check và diff check được chạy lại sau docs. PAY-20 chỉ PARTIAL: phần paid success/failure qua provider có evidence; không suy rằng TC-24/25 đầy đủ, TC-26/27/28/30/37, free/event cancel/outage/refund ngân hàng/no-oversell đều đã PASS. Manual confirmation có app + PG/Identity stub, không hoàn tiền ngân hàng thật E2E. Một suite/ba tests skipped của m1 có từ baseline, không thêm skip mới.
 
 Pre-commit lần 1 chặn nhầm biến SECRET chứa public test vector (không key thật); đổi tên PUBLIC_TEST_VECTOR_KEY, giữ nguyên giá trị và assertion, domain test 9/9 PASS; không bỏ qua hook.
+
+Probe body chậm cục bộ: timeout 100 ms ngắt đọc JSON sau khoảng 107 ms. Client AbortSignal vẫn tác động khi đọc response body; không ghi đây là thiếu timeout. Chưa thêm regression test tự động cho slow-body.

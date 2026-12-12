@@ -215,7 +215,7 @@ Rollback:
 
 ## 10. Giới hạn còn mở
 
-SePay sandbox đã kiểm luồng QR thành công và cancel qua API; không có tiền production, danh tính người gửi hoặc hoàn tiền ngân hàng E2E. Nút hủy hosted chỉ quay về, còn provider có thể vẫn PENDING. Polling chưa backoff/jitter/metric đầy đủ, timeout chưa bao trùm body; audit xác nhận hoàn còn thiếu. PAY-20 vẫn PARTIAL (không nhận toàn bộ free/expiry/event cancel/outage/no-oversell là PASS).
+SePay sandbox đã kiểm luồng QR thành công và cancel qua API; không có tiền production, danh tính người gửi hoặc hoàn tiền ngân hàng E2E. Nút hủy hosted chỉ quay về, còn provider có thể vẫn PENDING. Polling chưa backoff/jitter/metric đầy đủ, timeout đã ngắt body chậm trong probe cục bộ (100 ms → khoảng 107 ms), chưa có regression test tự động cho nhánh body chậm; audit xác nhận hoàn còn thiếu. PAY-20 vẫn PARTIAL (không nhận toàn bộ free/expiry/event cancel/outage/no-oversell là PASS).
 
 - **PAY-20 (PARTIAL):** QR paid success và API cancel đã chạy với Registration/Event/Identity thật; chưa nghiệm thu đủ các điều kiện TC-24..28/30/37 (free/expiry/event cancel/outage/no-oversell/full compensation).
 - **Khoảng trống test:** TC-37 chỉ có phần Payment (phần Registration/ops chờ PAY-20). TC-39 chưa kill thật giữa confirm và mark. TC-46: rollout không chồng relay là quy tắc vận hành (DEC-14), không có cơ chế khóa.

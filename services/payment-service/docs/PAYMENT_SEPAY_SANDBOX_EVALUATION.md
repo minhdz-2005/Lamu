@@ -61,7 +61,7 @@ Chưa xác minh được **danh tính chủ tài khoản ngân hàng gửi tiề
 | P0 | Trang theo dõi khoản nhận sau hủy/hết hạn và danh sách `PENDING_MANUAL`; nhật ký người xác nhận hoàn, thời điểm và mã chuyển trả | Không bỏ sót khoản nhận; một giao dịch không xác nhận hai lần; đối soát tổng tiền |
 | P1 | Luồng “Hủy thanh toán” có chủ sở hữu qua Gateway và backend gọi SePay, kiểm tra lại kết quả | Cancel/payment race không mất tiền; chỉ nhả chỗ khi có kết quả phù hợp; không tin query string |
 | P1 | Khôi phục reservation đang HELD sau refresh/back; trang return có nút kiểm tra lại/tiếp tục thanh toán | Reload không tạo reservation mới; người dùng tiếp tục đúng đơn |
-| P1 | Backoff có jitter, giới hạn song song, giới hạn lượt gọi, timeout cả body; theo dõi backlog và tuổi đơn | SePay lỗi không tạo vòng lặp nóng; không làm chậm các đơn khác vô hạn |
+| P1 | Backoff có jitter, giới hạn song song, giới hạn lượt gọi, regression test cho timeout body chậm; theo dõi backlog và tuổi đơn | SePay lỗi không tạo vòng lặp nóng; không làm chậm các đơn khác vô hạn |
 | P1 | Cảnh báo tiền chờ đối soát, chờ hoàn, DLQ và lỗi provider; retry an toàn theo giao dịch | Dashboard/cảnh báo có người xử lý và runbook rõ |
 | P2 | Bổ sung IPN đã xác thực nếu cần rút ngắn độ trễ; polling tiếp tục làm đối soát | IPN trùng/đảo thứ tự vẫn chỉ ghi một lần, không HTTP trong khóa DB |
 | P2 | Kiểm thử tải và toàn bộ saga free/failed/expiry/cancel/refund qua Gateway | Bằng chứng tải, không oversell; không tự nhận sandbox thành production-ready |
@@ -73,3 +73,5 @@ Gate trước phiên này: checkout 705 test, DB 669 test; contract, typecheck, 
 Gates cuối 12/12/2026 (tuần tự, source trước mutation và khôi phục nguyên vẹn sau mutation): checkout 52 suites/709 test PASS, coverage Payment 95.43/92.29/96.21/96.26; DB 47 suites/673 PASS; contracts, workspace typecheck, format, frontend typecheck/build (real+sepay), Event PASS. test:m1: 95 suites PASS, 1 suite bỏ qua từ trước; 944 PASS/3 skipped; coverage global 90.61/86.54/87.55/91.60. Frontend unit lượt đầu bị áp NEXT_PUBLIC_AUTH_MODE=real (48 PASS/11 FAIL với fixture mock); gỡ hai biến NEXT_PUBLIC_AUTH_MODE/NEXT_PUBLIC_PAYMENT_PROVIDER và chạy lại nguyên test: 59/59 PASS, không sửa test. Mutation mới R1..R5: 5/5 bị bắt bằng assertion failure; khôi phục rồi focused GREEN 46/46. Audit: 0 critical, 3 high, 18 moderate, 1 low (Prisma/effect HIGH còn mở).
 
 Project thử đã dọn: 0 container/network/volume có label lamu-pay20-spike; giữ .env của người dùng. Bộ ảnh gồm 11 ảnh thật; ảnh số 06 trùng thời điểm trước redirect không dùng làm bằng chứng riêng.
+
+Probe bổ sung 12/12: HTTP stub trả headers rồi giữ body chưa hoàn tất; SepayHttpClient timeout 100 ms đã ngắt đọc sau khoảng 107 ms. Nhận xét timeout không bao trùm body ở bản ghi nháp là không đúng; phần cần bổ sung là regression test tự động và backoff. Không thay mã runtime.
