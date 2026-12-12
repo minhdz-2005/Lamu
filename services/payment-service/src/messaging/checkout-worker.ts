@@ -1,3 +1,4 @@
+import { logLine } from "../logging";
 import {
   connect,
   type Channel,
@@ -124,7 +125,9 @@ export async function startPaymentCheckoutWorker(
     requireTransport();
     const consumerReport = {
       report(failure: { kind: string }) {
-        console.error(JSON.stringify(failure));
+        console.error(
+          logLine("payment-worker", "error", "consumer_failure", failure),
+        );
         if (failure.kind !== "rejected") lostTransport();
       },
     };
@@ -160,7 +163,9 @@ export async function startPaymentCheckoutWorker(
         intervalMs: RELAY_INTERVAL_MS,
         batchSize: RELAY_BATCH_SIZE,
         report(failure) {
-          console.error(JSON.stringify(failure));
+          console.error(
+            logLine("payment-worker", "error", "outbox_relay_failure", failure),
+          );
         },
       },
     );
@@ -171,7 +176,14 @@ export async function startPaymentCheckoutWorker(
           intervalMs: MOCK_POLL_INTERVAL_MS,
           batchSize: MOCK_BATCH_SIZE,
           report(failure) {
-            console.error(JSON.stringify(failure));
+            console.error(
+              logLine(
+                "payment-worker",
+                "error",
+                "mock_settlement_failure",
+                failure,
+              ),
+            );
           },
         },
       );

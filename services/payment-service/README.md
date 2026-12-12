@@ -17,7 +17,19 @@ npm run build -w @lamu/payment
 npm run worker -w @lamu/payment
 ```
 
-Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Chưa có Compose/rollout worker (PAY-18). Mục PAY-04 bên dưới là lịch sử.
+Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Mục PAY-04 bên dưới là lịch sử.
+
+Docker/Compose (PAY-18): một image (`services/payment-service/Dockerfile`, chạy bằng user `node`) cho hai process: HTTP service và worker. Profile Compose `payment` gồm `payment-migrate` (chạy `db:deploy` một lần), `payment-service` (healthcheck `/readyz`, `HTTP_LOG=1`) và `payment-worker` (`stop_grace_period: 40s` để SIGTERM drain message đang retry). Không service nào publish port ra host (BR-PAY-08); Gateway không route Payment. Cần `.env` có `PAYMENT_SIMULATE_HMAC_SECRET` ngẫu nhiên ≥ 32 byte (tạo bằng `scripts/init-local-env.cjs`, không commit). Refund cần Identity (profile `m1`), không có thì trả 502.
+
+```powershell
+docker compose --profile payment up --build -d --wait payment-service payment-worker
+```
+
+Log của worker là JSON một dòng (`time`, `level`, `service`, `event`, ví dụ `worker_ready`, `consumer_failure`); message vào DLQ được báo kèm `message_id`, `correlation_id`. Không in URL, secret hay nội dung message. Smoke Compose thật (project tạm riêng, tự dọn, không chạm stack demo; build image nên mất vài phút):
+
+```powershell
+npm run test:payment:compose
+```
 
 Refund thủ công (PAY-16): `POST /internal/payments/{paymentId}/refund` với header `X-User-Id` (UUID) và body tùy chọn `{amount?, reason?}`. Thứ tự: thiếu/sai `X-User-Id` → 401; path/body sai → 400; payment không có → 404; hỏi Identity `payment.refund` trên scope `EVENT` (`event_id`, `organization_id` lấy từ chính payment, không gọi Event) **trước khi** khóa gì; deny → 403, Identity lỗi/timeout (`PAYMENT_IDENTITY_TIMEOUT_MS`, mặc định 3000) → 502; payment chưa `SUCCEEDED`, vượt phần còn lại hoặc đã hoàn hết → 409. Deny/lỗi không ghi gì. Không có Idempotency-Key (DEC-15): nếu mất response, đọc `GET /internal/payments/{paymentId}` (`refunded_amount`) trước khi gọi lại, vì gọi lại là một refund mới (tổng không bao giờ vượt `amount`).
 

@@ -28,6 +28,15 @@ function harness(stopFails = false) {
   return { run, worker, signals, io, finish };
 }
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+// PAY-18: each write is exactly one JSON log line.
+const lines = (writes: string[]) =>
+  writes.map((text) => {
+    expect(text.endsWith("\n")).toBe(true);
+    expect(text.slice(0, -1)).not.toContain("\n");
+    const { time, ...rest } = JSON.parse(text);
+    expect(time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    return rest;
+  });
 
 describe("PAY-05 checkout worker process lifecycle", () => {
   it.each(["SIGTERM", "SIGINT"])(
@@ -35,7 +44,14 @@ describe("PAY-05 checkout worker process lifecycle", () => {
     async (signal) => {
       const test = harness();
       await tick();
-      expect(test.io.stdout).toEqual(["Payment checkout worker ready\n"]);
+      expect(lines(test.io.stdout)).toEqual([
+        {
+          level: "info",
+          service: "payment-worker",
+          event: "worker_ready",
+          message: "Payment checkout worker ready",
+        },
+      ]);
       test.signals.emit(signal);
       await test.run;
       expect(test.worker.stop).toHaveBeenCalledTimes(1);
@@ -50,8 +66,13 @@ describe("PAY-05 checkout worker process lifecycle", () => {
     await tick();
     test.finish("transport");
     await test.run;
-    expect(test.io.stderr).toEqual([
-      "Payment checkout worker transport failed\n",
+    expect(lines(test.io.stderr)).toEqual([
+      {
+        level: "error",
+        service: "payment-worker",
+        event: "worker_transport_failed",
+        message: "Payment checkout worker transport failed",
+      },
     ]);
     expect(test.io.exitCode).toBe(1);
   });
@@ -61,9 +82,15 @@ describe("PAY-05 checkout worker process lifecycle", () => {
     await tick();
     test.signals.emit("SIGTERM");
     await test.run;
-    expect(test.io.stderr).toEqual([
-      "Payment checkout worker shutdown failed\n",
+    expect(lines(test.io.stderr)).toEqual([
+      {
+        level: "error",
+        service: "payment-worker",
+        event: "worker_shutdown_failed",
+        message: "Payment checkout worker shutdown failed",
+      },
     ]);
+    expect(test.io.stderr.join("")).not.toContain("secret");
     expect(test.io.exitCode).toBe(1);
   });
 
@@ -81,12 +108,17 @@ describe("PAY-05 checkout worker process lifecycle", () => {
         io.exitCode = 1;
       },
     });
-    expect(io).toEqual({
-      stdout: [],
-      stderr: [
-        "Payment checkout worker startup failed; check configuration and dependencies\n",
-      ],
-      exitCode: 1,
-    });
+    expect(io.stdout).toEqual([]);
+    expect(io.exitCode).toBe(1);
+    expect(lines(io.stderr)).toEqual([
+      {
+        level: "error",
+        service: "payment-worker",
+        event: "worker_startup_failed",
+        message:
+          "Payment checkout worker startup failed; check configuration and dependencies",
+      },
+    ]);
+    expect(io.stderr.join("")).not.toContain("secret");
   });
 });

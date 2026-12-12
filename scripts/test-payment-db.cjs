@@ -86,6 +86,8 @@ async function main() {
   if (!process.argv.includes("--red"))
     tests.push(
       "tests/payment-config.spec.ts",
+      "tests/payment-logging.spec.ts",
+      "tests/payment-compose.spec.ts",
       "tests/payment-bootstrap.spec.ts",
       "tests/payment-readiness.spec.ts",
       "tests/payment-startup.spec.cjs",
