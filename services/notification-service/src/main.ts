@@ -15,6 +15,7 @@ async function bootstrap() {
         }),
     );
     app.useGlobalFilters(new ErrorEnvelopeFilter());
+    app.enableShutdownHooks();
     const port = Number(process.env.PORT ?? 8080);
     await app.listen(port, "0.0.0.0");
     console.log(`[notification-service] listening on port ${port}`);

@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import amqp, { Channel, ChannelModel, ConsumeMessage } from "amqplib";
-import { NotificationIngestService } from "../application/notification-ingest.service";
+import { NotificationIngestService, EmailDeliveryFailedError } from "../application/notification-ingest.service";
 import { parseNotificationEvent } from "../domain/notification-event";
 
 const SOURCE_EXCHANGE = "luma.registration";
@@ -28,6 +28,8 @@ const MAX_INITIAL_CONNECT_ATTEMPTS = 10;
 @Injectable()
 export class RabbitMqConsumer implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RabbitMqConsumer.name);
+  private consumerTag: string | null = null;
+  private readonly inFlight = new Set<Promise<void>>();
   private connection: ChannelModel | null = null;
   private channel: Channel | null = null;
   private closing = false;
@@ -40,16 +42,32 @@ export class RabbitMqConsumer implements OnModuleInit, OnModuleDestroy {
       ? fromEnv.split(",").map((v) => Number(v.trim())).filter((n) => n >= 0)
       : DEFAULT_RETRY_DELAYS_MS;
   }
-
+  isReady(): boolean{
+    return Boolean(
+      this.connection && this.channel && !this.closing && !this.reconnecting
+    );
+  }
   async onModuleInit() {
     await this.connectWithRetry(MAX_INITIAL_CONNECT_ATTEMPTS);
   }
-
   async onModuleDestroy() {
     this.closing = true;
     try {
+      // 1. Báo RabbitMQ ngừng đẩy thêm tin MỚI vào consumer này
+      if (this.channel && this.consumerTag) {
+        await this.channel.cancel(this.consumerTag);
+      }
+      // 2. Chờ các tin đang gửi dở (in-flight) xử lý & ack xong hẳn
+      if (this.inFlight.size > 0) {
+        this.logger.log(
+          `Draining ${this.inFlight.size} in-flight message(s) before shutdown...`,
+        );
+        await Promise.allSettled([...this.inFlight]);
+      }
+      // 3. Mới đóng channel và TCP connection gọn gàng
       await this.channel?.close();
       await this.connection?.close();
+      this.logger.log("RabbitMQ consumer shut down cleanly");
     } catch (err) {
       this.logger.warn(`Error closing RabbitMQ connection: ${String(err)}`);
     }
@@ -159,14 +177,18 @@ export class RabbitMqConsumer implements OnModuleInit, OnModuleDestroy {
       `RabbitMQ topology ready. Consuming queue="${MAIN_QUEUE}" (prefetch=${PREFETCH_COUNT})`,
     );
 
-    await this.channel.consume(
+    const { consumerTag } = await this.channel.consume(
       MAIN_QUEUE,
       (msg) => {
         if (!msg) return;
-        void this.handleWithRetry(msg);
+        const task = this.handleWithRetry(msg).finally(() => {
+          this.inFlight.delete(task);
+        });
+        this.inFlight.add(task);
       },
       { noAck: false },
     );
+    this.consumerTag = consumerTag;
   }
 
   private async handleWithRetry(msg: ConsumeMessage) {
@@ -180,16 +202,24 @@ export class RabbitMqConsumer implements OnModuleInit, OnModuleDestroy {
     for (let attempt = 1; attempt <= this.retryDelaysMs.length; attempt++) {
       try {
         const event = parseNotificationEvent(rawBody, amqpMessageId);
-        await this.ingestService.ingest(event);
+        await this.ingestService.ingest(event, correlationId);
 
         // Chỉ ack SAU KHI DB transaction đã commit thành công
         ch.ack(msg);
         return;
       } catch (err) {
+        if (err instanceof EmailDeliveryFailedError) {
+          this.logger.error(
+            `SMTP retries exhausted (routingKey=${msg.fields.routingKey}, correlation_id=${correlationId ?? "-"}), ` +
+            `sending message to DLQ "${DLQ_QUEUE}": ${err.message}`,
+          );
+          ch.nack(msg, false, false);
+          return;
+        }
         const errMsg = err instanceof Error ? err.message : String(err);
         this.logger.warn(
           `Failed attempt ${attempt}/${this.retryDelaysMs.length} ` +
-            `(routingKey=${msg.fields.routingKey}, correlation_id=${correlationId ?? "-"}): ${errMsg}`,
+          `(routingKey=${msg.fields.routingKey}, correlation_id=${correlationId ?? "-"}): ${errMsg}`,
         );
 
         if (attempt < this.retryDelaysMs.length) {
