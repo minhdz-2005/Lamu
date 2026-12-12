@@ -8,7 +8,7 @@
 npm run test:payment:checkout
 ```
 
-Gate comprehensive (cũng là `npm run test:payment`): build runtime/Payment, cấp PostgreSQL disposable qua `scripts/test-db.cjs`, các broker specs tự cấp RabbitMQ disposable; **cần Docker**. Gồm kill/restart compiled worker process. `test:payment:db` và `test:payment:messaging` vẫn chạy riêng với source mới.
+Gate comprehensive (cũng là `npm run test:payment`): build runtime/Payment, cấp PostgreSQL disposable qua `scripts/test-db.cjs`, các broker specs tự cấp RabbitMQ disposable; **cần Docker**. Gồm kill/restart compiled worker process. `test:payment:db` và `test:payment:messaging` vẫn chạy riêng với source mới. Spec mới `tests/payment-*.spec.*` phải được thêm vào `scripts/test-payment-checkout.cjs` (và `test-payment-db.cjs` nếu không cần RabbitMQ): `tests/payment-test-discovery.spec.ts` (PAY-19) sẽ fail nếu quên, kể cả khi ai đó hạ ngưỡng coverage 80% hoặc thu hẹp phạm vi coverage. Ma trận bằng chứng TC-PAY-01..48: [Evidence PAY-19](docs/PAYMENT_TEST_PLAN.md#evidence-pay-19--2026-12-11).
 
 Worker opt-in (không tự start trong HTTP `main.ts`), subscribe `payment.checkout` và `payment.event-cancelled` (PAY-15, channel riêng), dùng chung `paymentConfig` (DATABASE_URL, RABBITMQ_URL, IDENTITY_URL, PAYMENT_SIMULATE_HMAC_SECRET, scheduling):
 

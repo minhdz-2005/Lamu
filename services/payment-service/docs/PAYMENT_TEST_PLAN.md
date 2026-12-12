@@ -876,3 +876,56 @@ TDD:
 Smoke Compose thật (`npm run test:payment:compose`): lần 1 (trước khi thêm bước pending work) PASS trong 2 phút 26 giây; lần 2 (đủ các bước) PASS trong 48 giây (image đã cache), `result: "PASS"`, `secrets_in_logs: 0`. Sau mỗi lần: 0 container, 0 volume, 0 network của project smoke; stack demo `lumasoa` và container khác không bị chạm.
 
 Gates (2026-12-11, chạy tuần tự, mỗi gate một lần, không chạy lại): `test:payment:checkout` 41 suites / 607 test (coverage Payment 95.45/92.75/95.91/95.83; `logging.ts` 100% statements/lines, branch 0/1 là giá trị mặc định `fields = {}` không caller nào dùng; `worker-process.ts` 100%, `checkout-worker.ts` 100/93.75, `consumer.ts` 93.44/87.09); `test:payment:db` 37 / 573; `contracts:check`, `typecheck`, `format:check`, `git diff --check`, frontend build `NEXT_PUBLIC_AUTH_MODE=real`: PASS. `test:m1`: 85 suites, 848 pass, 3 skipped có từ trước (coverage 89.81/85.44/86.65/90.70), không timeout. `payment-compose.spec.ts` gọi `docker compose config` nên cần Docker; nằm trong `test:payment:checkout`, `test:payment:db`, `test:m1` và `npm test` (đều vốn cần Docker).
+
+## Evidence PAY-19 — 2026-12-11
+
+Phạm vi: PAY-19 tổng hợp bằng chứng TC-PAY-01..48 từ PAY-05 → PAY-18 và thêm guard cho toolchain kiểm thử (TC-PAY-45). Người dùng chọn (2026-12-11): làm guard phát hiện spec và cập nhật ma trận; **không** viết thêm test cho TC-23 (worker tắt qua thời điểm đến hạn), TC-37 (phần Payment) và TC-41 (EventCancelled sai schema qua broker thật). Ba mục đó ghi là khoảng trống bên dưới. Không đổi code `src/`, contract, migration.
+
+| Thành phần | Nội dung |
+| --- | --- |
+| `tests/payment-test-discovery.spec.ts` | Mọi `tests/payment-*.spec.{ts,cjs}` phải chạy trong `test:payment:checkout`; mọi spec không cần broker (tên không kết thúc `-broker.spec.ts`) phải chạy trong `test:payment:db`; ba runner Payment chỉ liệt kê file có thật, không trùng; hai runner có coverage đo trên toàn bộ `services/payment-service/src/**/*.ts` (chỉ loại `main.ts`, `generated`); `jest.config.cjs` giữ ngưỡng ≥ 80% (4 chỉ số) cho Payment và global; `jest --listTests` thấy mọi spec Payment. |
+| `scripts/test-payment-checkout.cjs` | Thêm `payment-test-discovery`, `payment-runtime-contracts`, `payment-broker` (trước đây chỉ chạy ở `test:m1`/`test:payment:messaging`). |
+| `scripts/test-payment-db.cjs` | Thêm `payment-test-discovery`, `payment-runtime-contracts`, `payment-mock-settlement-worker` (unit, không cần broker). |
+
+TDD:
+
+- RED: 2 fail đúng lý do: checkout thiếu `payment-broker`, `payment-runtime-contracts` (và spec mới); DB thiếu `payment-mock-settlement-worker`, `payment-runtime-contracts` (và spec mới). 8 guard PASS ngay (runner không có file ma/trùng, coverage đúng phạm vi, ngưỡng 80%, `--listTests`).
+- GREEN: 10/10 sau khi thêm vào runner.
+- Mutation (8/8 bị bắt, mỗi cái đúng test dự kiến, file đã khôi phục): N1 checkout bỏ `payment-broker`; N2 DB bỏ `payment-mock-settlement-worker`; N3 liệt kê trùng; N4 trỏ tới file không tồn tại; N5 loại `messaging/` khỏi coverage; N6 runner DB bỏ `--coverage`; N7 hạ ngưỡng Payment xuống 70; N8 Jest không còn tìm `.spec.cjs`.
+
+### Ma trận bằng chứng TC-PAY-01..48 (tại commit PAY-19)
+
+PASS = có test tự động trên PostgreSQL/RabbitMQ thật (hoặc unit/HTTP với Nest app thật) chạy trong gate hiện hành; chi tiết ở mục Evidence ghi trong cột cuối. Không có TC nào dùng mock frontend làm bằng chứng.
+
+| TC | Kết quả | Bằng chứng chính (spec) | Evidence |
+| --- | --- | --- | --- |
+| 01, 02, 03 | PASS | `payment-create-db`, `payment-checkout-broker` | PAY-05 |
+| 04 | PASS | `payment-settlement-db`, `payment-checkout-broker` | PAY-07/08/09 |
+| 05, 06, 07, 34 | PASS | `payment-simulate-http`, `payment-simulate-hmac` | PAY-11 |
+| 08 | PASS | `payment-lifecycle-db`, `payment-simulate-http` (10 vòng cạnh tranh) | PAY-07/08/09, PAY-11 |
+| 09, 32, 36 | PASS | `payment-settlement`, `payment-settlement-db` | PAY-14 |
+| 10, 11, 12, 31, 35, 43 | PASS | `payment-cancel-db`, `payment-checkout-broker` | PAY-15 |
+| 13, 16 | PASS | `payment-refund`, `payment-refund-db` | PAY-13 |
+| 14, 15, 17, 18, 40 | PASS | `payment-refund-http`, `payment-identity-client` | PAY-13, PAY-16 |
+| 19, 20, 42 | PASS | `payment-outbox-broker`, `payment-outbox-relay` | PAY-10 |
+| 21, 22, 38 | PASS | `payment-dlq-replay-broker`, `payment-checkout-broker` | PAY-17 |
+| 29 | PASS | `payment-lookup-http` | PAY-12 |
+| 33 | PASS | `payment-lifecycle` (parse/format, `1e3`, scale, overflow), `payment-database` (ràng buộc NUMERIC) | PAY-03, PAY-06 |
+| 44 | PASS | `payment-refund-db`, `payment-cancel-db` (race 10 vòng), `payment-refund-http` | PAY-13, PAY-15, PAY-16 |
+| 45 | PASS | `payment-migrations` (deploy rỗng, nâng cấp fixture, không drift), `payment-test-discovery` (spec/coverage thật sự được chạy) | PAY-03, PAY-19 |
+| 47 | PASS | `payment-create-db`, `payment-checkout-broker` (kill/restart không reset due) | PAY-05, PAY-07/08/09 |
+| 48 | PASS | `payment-create-db`, `payment-refund-db`, `payment-settlement-db`, `payment-cancel-db` (rollback) | PAY-05, PAY-13, PAY-14, PAY-15 |
+| 23 | Một phần | Kill trước hạn rồi khởi động lại: PASS (`payment-checkout-broker`). Worker tắt qua thời điểm đến hạn: **NOT RUN** (khoảng trống, người dùng chưa chọn làm). | PAY-07/08/09 |
+| 26 | Một phần | Phía Payment: reservation miễn phí được ACK, không tạo payment (`payment-checkout-broker`). Luồng đặt vé miễn phí qua Registration: chờ PAY-20. | PAY-05 |
+| 27 | Một phần | Phía Payment: cả hai thứ tự thắng, không over-refund, 10 vòng song song (`payment-cancel-db`). Registration chặn confirm sai: chờ PAY-20. | PAY-15 |
+| 28 | Một phần | Không publish port (`payment-compose`, `compose-exposure`, smoke), Gateway không route (`payment-simulate-exposure`, `payment-refund-http`). E2E qua Gateway: chờ PAY-20. | PAY-11, PAY-16, PAY-18 |
+| 30 | Một phần | Ops refund cho payment đã thành công (`payment-refund-http`). Release sớm liên service: chờ PAY-20. | PAY-16 |
+| 39 | Một phần | Mark lỗi sau confirm → gửi lại cùng `event_id` (`payment-outbox-broker`). Chưa kill process thật đúng khoảnh khắc giữa confirm và mark. | PAY-10 |
+| 41 | Một phần | Schema/metadata sai → retry rồi DLQ trên broker thật cho `payment.checkout` (`payment-broker`); payload bất biến lệch → DLQ (`payment-checkout-broker`); EventCancelled lệch tổ chức → DLQ (PAY-15); decode từng queue ở `payment-consumer`/`payment-event-contracts`. EventCancelled **sai schema** qua worker + broker thật: **NOT RUN** (khoảng trống). | PAY-04, PAY-05, PAY-15 |
+| 46 | Một phần | SIGTERM drain, pending work sau restart (smoke), `stop()` chờ confirm (PAY-10). Rollout không chồng relay là quy tắc vận hành DEC-14. | PAY-10, PAY-18 |
+| 24, 25 | BLOCKED | E2E cần Registration/Event/Identity chạy thật: PAY-20. | — |
+| 37 | NOT RUN | Phần Payment (settle trước hạn khi broker tắt, hết hạn, broker lên lại → publish `event_id`/`occurred_at` gốc, không tự refund) chưa có test riêng (khoảng trống, người dùng chưa chọn làm); phần Registration/ops: PAY-20. Hành vi relay giữ nguyên `event_id` khi broker hồi phục đã có ở TC-19/20. | — |
+
+Tổng: 37 PASS, 8 một phần, 2 BLOCKED (PAY-20), 1 NOT RUN.
+
+Gates (2026-12-11, chạy tuần tự): lượt 1 dừng vì Docker Desktop tắt giữa chừng (`test:payment:checkout`/`db` exit 1 sau 12 s/1 s với lỗi kết nối Docker, chưa chạy test nào; các gate không cần Docker PASS); khởi động lại Docker rồi chạy lại cả 8 gate, không sửa gì. Lượt 2: `test:payment:checkout` 44 suites / 629 test (coverage Payment 95.54/93.10/95.91/95.93); `test:payment:db` 40 / 597 (95.35/92.58/95.91/95.73); `contracts:check`, `typecheck`, `format:check`, `git diff --check`, frontend build `NEXT_PUBLIC_AUTH_MODE=real`: PASS; `test:m1` 86 suites, 858 pass, 3 skipped có từ trước (89.81/85.44/86.65/90.70).
