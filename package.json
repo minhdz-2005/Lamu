@@ -36,7 +36,8 @@
     "test:payment:db": "node scripts/test-payment-db.cjs",
     "test:payment:messaging": "node scripts/test-payment-messaging.cjs",
     "test:payment:checkout": "node scripts/test-payment-checkout.cjs",
-    "test:payment:compose": "node scripts/payment-compose-smoke.cjs"
+    "test:payment:compose": "node scripts/payment-compose-smoke.cjs",
+    "demo:payment": "node scripts/payment-demo.cjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "12.1.0",

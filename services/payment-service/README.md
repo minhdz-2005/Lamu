@@ -1,5 +1,9 @@
 # Payment Service
 
+## Bắt đầu nhanh
+
+Người nhận bàn giao đọc [Runbook vận hành, demo và bàn giao](docs/PAYMENT_RUNBOOK.md): cấu hình, build/migrate/test, chạy Compose, hợp đồng API/event, vận hành (log, DLQ, refund), demo nghiệm thu `npm run demo:payment`, bù trừ, rollback, giới hạn còn mở và checklist bàn giao. Các mục bên dưới là lịch sử theo task.
+
 ## Stage 2 PAY-05 hiện tại — 2026-12-10
 
 **PAY-05 IMPLEMENTED / SCOPED VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** `ReservationCreated` có phí tạo đúng một payment PENDING (mock: due = thời điểm xử lý + delay; manual: due NULL), vé miễn phí không tạo payment, tombstone có sẵn tạo FAILED `EVENT_CANCELLED`; marker `processed_messages` và payment cùng một transaction dưới event advisory lock; ACK chỉ sau commit; payload immutable mâu thuẫn → DLQ sau 4 attempts. [Evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10).
@@ -130,13 +134,13 @@ Một câu: ghi nhận **một lượt giữ chỗ có phí đã trả hay chưa
 
 Nguồn hợp đồng là [docs/api/catalog.md](../../docs/api/catalog.md). Bảng này không định nghĩa API mới.
 
-| API                                                     | Dùng để làm gì                                                                            | Ai gọi                                                   | Quyền              |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
-| `GET /internal/payments/{paymentId}`                    | Trạng thái một giao dịch                                                                  | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ             |
-| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát                                 | Lời gọi trong network nội bộ                             | Nội bộ             |
-| `POST /internal/payments/{paymentId}/simulate`          | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm              | Người vận hành demo                                      | Nội bộ             |
-| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền thủ công toàn phần hoặc một phần cho ngoại lệ (PAY-16); hủy sự kiện thì refund tự động qua `EventCancelled` (PAY-15) | Người vận hành, lời gọi trong network nội bộ | `payment.refund`   |
-| `GET /healthz`                                          | Liveness: process còn sống; không kiểm dependency                                         | Docker Compose                                           | Không qua cổng vào |
+| API                                                     | Dùng để làm gì                                                                                                                 | Ai gọi                                                   | Quyền              |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- | ------------------ |
+| `GET /internal/payments/{paymentId}`                    | Trạng thái một giao dịch                                                                                                       | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ             |
+| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát                                                                      | Lời gọi trong network nội bộ                             | Nội bộ             |
+| `POST /internal/payments/{paymentId}/simulate`          | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm                                                   | Người vận hành demo                                      | Nội bộ             |
+| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền thủ công toàn phần hoặc một phần cho ngoại lệ (PAY-16); hủy sự kiện thì refund tự động qua `EventCancelled` (PAY-15) | Người vận hành, lời gọi trong network nội bộ             | `payment.refund`   |
+| `GET /healthz`                                          | Liveness: process còn sống; không kiểm dependency                                                                              | Docker Compose                                           | Không qua cổng vào |
 
 Bốn API trên là toàn bộ phần cổng của service này; frontend không gọi bất kỳ API nào trong số đó trực tiếp.
 
