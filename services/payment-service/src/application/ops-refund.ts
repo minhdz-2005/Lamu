@@ -3,6 +3,8 @@ import { RefundRequestError, validateRefundRequest } from "../domain/refund";
 import type { PaymentLookupRepository } from "./lookup-payment";
 import {
   refundPayment,
+  type ConfirmRefundResult,
+  type ManualRefundRepository,
   type RefundRepository,
   type RefundResult,
 } from "./refund-payment";
@@ -70,4 +72,45 @@ export async function requestOpsRefund(
     reason: input.reason,
     actorUserId: input.actorUserId,
   });
+}
+
+// PAY-23 / ADR-0012 DEC-40: ops returned the money outside Lamu and confirms
+// it with the bank reference. Same permission and order as a refund: input,
+// owner lookup, Identity, then the locked change (no HTTP under locks).
+const BANK_REFERENCE = /^[\x21-\x7e]{1,128}$/;
+
+export interface ManualRefundDependencies {
+  readonly authorizer: RefundAuthorizer;
+  readonly manual: ManualRefundRepository;
+}
+
+export interface ConfirmManualRefundInput {
+  readonly refundId: string;
+  readonly actorUserId: string;
+  readonly bankReference: string;
+  readonly requestId: string | null;
+}
+
+export async function confirmManualRefund(
+  dependencies: ManualRefundDependencies,
+  input: ConfirmManualRefundInput,
+): Promise<ConfirmRefundResult | { readonly kind: "FORBIDDEN" }> {
+  if (!UUID_REGEX.test(input.actorUserId))
+    throw new RefundRequestError("INVALID_REFUND_ACTOR");
+  if (
+    !UUID_REGEX.test(input.refundId) ||
+    !BANK_REFERENCE.test(input.bankReference)
+  )
+    throw new RefundRequestError("INVALID_REFUND_CONFIRMATION");
+  const refundId = input.refundId.toLowerCase();
+  const owner = await dependencies.manual.findRefundOwner(refundId);
+  if (!owner) return { kind: "NOT_FOUND" };
+  const allowed = await dependencies.authorizer.authorizeRefund({
+    actorUserId: input.actorUserId,
+    eventId: owner.eventId,
+    organizationId: owner.organizationId,
+    requestId: input.requestId,
+  });
+  if (!allowed) return { kind: "FORBIDDEN" };
+  return dependencies.manual.confirmManual(refundId, input.bankReference);
 }

@@ -24,7 +24,8 @@ export interface RefundCommand {
 export type RefundRecord = Readonly<{
   refundId: string;
   paymentId: string;
-  status: "SUCCEEDED";
+  // PENDING_MANUAL: a SePay refund waiting for ops (ADR-0012 DEC-40).
+  status: "SUCCEEDED" | "PENDING_MANUAL";
   amount: string;
   currency: string;
 }>;
@@ -36,6 +37,27 @@ export type RefundResult =
 
 export interface RefundRepository {
   refund(command: RefundCommand): Promise<RefundResult>;
+}
+
+// PAY-23 / ADR-0012 DEC-40: ops confirms a PENDING_MANUAL refund.
+export interface RefundOwner {
+  readonly paymentId: string;
+  readonly eventId: string;
+  readonly organizationId: string;
+}
+
+export type ConfirmRefundResult =
+  | { readonly kind: "CONFIRMED"; readonly refund: RefundRecord }
+  | { readonly kind: "NOT_PENDING" }
+  | { readonly kind: "NOT_FOUND" };
+
+export interface ManualRefundRepository {
+  // Immutable owner ids, read before any lock so Identity can be asked first.
+  findRefundOwner(refundId: string): Promise<RefundOwner | null>;
+  confirmManual(
+    refundId: string,
+    bankReference: string,
+  ): Promise<ConfirmRefundResult>;
 }
 
 export interface RefundInput extends RefundRequest {

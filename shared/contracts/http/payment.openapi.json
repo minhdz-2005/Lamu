@@ -123,6 +123,67 @@
         }
       }
     },
+    "/internal/payments/checkout": {
+      "post": {
+        "operationId": "startSepayCheckout",
+        "tags": ["Internal Payments"],
+        "description": "PAY-23 / ADR-0012 DEC-35. Only in PAYMENT_PROVIDER_MODE=sepay_sandbox (404 otherwise). Returns the signed SePay sandbox checkout form for the caller's own PENDING payment; the browser submits it to action_url, where SePay shows the transfer QR. Idempotent: one SePay order per payment. The money result still reaches the UI only through the reservation (BR-PAY-08).",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestIdHeader" },
+          { "$ref": "#/components/parameters/ActorUserIdHeader" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SepayCheckoutRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed SePay checkout form",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SepayCheckoutResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (no payment for this reservation and caller yet, or not sepay_sandbox mode)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "PAYMENT_NOT_PENDING (already settled) or RESERVATION_EXPIRED (hold expired by the database clock)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/payments/{paymentId}/simulate": {
       "post": {
         "operationId": "simulatePayment",
@@ -261,6 +322,89 @@
           }
         }
       }
+    },
+    "/internal/payments/refunds/{refundId}/confirm": {
+      "post": {
+        "operationId": "confirmManualRefund",
+        "tags": ["Internal Payments"],
+        "description": "PAY-23 / ADR-0012 DEC-40: ops confirms a PENDING_MANUAL refund after returning the money outside the system. PENDING_MANUAL -> SUCCEEDED with the bank reference, and RefundCompleted in the same transaction. Same authorization as refunds (payment.refund on EVENT scope).",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestIdHeader" },
+          { "$ref": "#/components/parameters/ActorUserIdHeader" },
+          {
+            "name": "refundId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ConfirmManualRefundRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Refund confirmed",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RefundResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (missing payment.refund permission on EVENT scope)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT (refund is not PENDING_MANUAL)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE (Identity authorization check failed)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -320,7 +464,8 @@
       },
       "RefundStatus": {
         "type": "string",
-        "enum": ["SUCCEEDED", "FAILED"]
+        "enum": ["SUCCEEDED", "FAILED", "PENDING_MANUAL"],
+        "description": "PENDING_MANUAL (PAY-23, ADR-0012 DEC-40): a SePay refund that ops must return outside SePay; no RefundCompleted is emitted for it."
       },
       "PaymentDetail": {
         "type": "object",
@@ -400,6 +545,57 @@
           "provider_reference": { "type": "string" }
         }
       },
+      "SepayCheckoutRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reservation_id"],
+        "properties": {
+          "reservation_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "SepayCheckoutField": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "value"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "value": { "type": "string" }
+        }
+      },
+      "SepayCheckoutResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payment_id",
+          "reservation_id",
+          "provider",
+          "action_url",
+          "method",
+          "fields",
+          "amount",
+          "currency",
+          "expires_at"
+        ],
+        "properties": {
+          "payment_id": { "type": "string", "format": "uuid" },
+          "reservation_id": { "type": "string", "format": "uuid" },
+          "provider": { "type": "string", "enum": ["sepay"] },
+          "action_url": {
+            "type": "string",
+            "enum": ["https://pay-sandbox.sepay.vn/v1/checkout/init"]
+          },
+          "method": { "type": "string", "enum": ["POST"] },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Hidden form fields in order; signature is last.",
+            "items": { "$ref": "#/components/schemas/SepayCheckoutField" }
+          },
+          "amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+          "currency": { "type": "string", "enum": ["VND"] },
+          "expires_at": { "type": "string", "format": "date-time" }
+        }
+      },
       "RefundPaymentRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -410,6 +606,18 @@
             "description": "Optional decimal string; omits to refund full remaining amount (DEC-04)."
           },
           "reason": { "type": "string", "minLength": 1, "maxLength": 300 }
+        }
+      },
+      "ConfirmManualRefundRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bank_reference"],
+        "properties": {
+          "bank_reference": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{1,128}$",
+            "description": "Bank transaction reference of the returned transfer"
+          }
         }
       },
       "RefundResponse": {

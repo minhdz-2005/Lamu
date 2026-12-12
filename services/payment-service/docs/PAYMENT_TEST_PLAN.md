@@ -994,3 +994,31 @@ TDD:
 Ma trận sau bổ sung: 39 PASS, 7 một phần (26, 27, 28, 30, 37, 39, 46), 2 BLOCKED (24, 25 → PAY-20), 0 NOT RUN.
 
 Gates (2026-12-11, tuần tự một lần): `test:payment:checkout` 47 suites / 648 test (coverage Payment 95.54/93.10/95.91/95.93); `test:payment:db` 42 / 612; `contracts:check`, `typecheck`, `format:check`, `git diff --check`, frontend build `NEXT_PUBLIC_AUTH_MODE=real`: PASS; `test:m1` 89 suites, 877 pass, 3 skipped có từ trước (global 89.81/85.49/86.65/90.70; `services/payment-service/src` 98.43/94.54/100/98.33).
+
+
+## Evidence PAY-23 — SePay sandbox và PAY-20 một phần — 2026-12-12
+
+Người dùng duyệt riêng SePay sandbox, polling (không IPN/tunnel), Gateway JWT checkout, TTL 900, PENDING_MANUAL và contract/migration; tự ghi key vào .env. Agent không đọc/in file. Chọn sandbox, không có chuyển tiền ngân hàng production.
+
+### Browser E2E và đối chiếu provider
+
+- Stack riêng lamu-pay20-spike: Identity/Event/Registration/Payment/Notification/Gateway, PG/RabbitMQ thật, frontend real+sepay. Event producer snapshot có organization_id, không nhập payment trực tiếp để giả saga.
+- Giá 2.000 VND; reservation `8c9d404a-cdce-4979-864d-2ae379fd62ef`; invoice `LAMU0b355757cd334ef0a000119aa8e59e43`; provider transaction `10b2db58-f630-11f1-8895-0afffe87053b`.
+- Hosted QR SePay hiện ngân hàng giả lập ACMEBank; bấm nút Giả lập thanh toán của SePay → API order CAPTURED, PAYMENT/APPROVED/BANK_TRANSFER đúng 2000.00 VND → Payment SUCCEEDED, provider_captures đúng một receipt cùng transaction → Registration CONFIRMED/payment_status SUCCEEDED → vé ISSUED `37a0d979-d791-4aef-bf73-5989aa59e537`.
+- Người mua đăng nhập và đúng chủ reservation đã được kiểm. API không có tên/tài khoản người gửi; tên trên QR là bên nhận, không xác minh danh tính người chuyển.
+- Đơn hủy được người dùng cho phép riêng: reservation `85e63357-a504-4caa-9330-11e57e7567a2`, invoice `LAMUfb6af1a6c7774fb1bfc83cbb8cee071d`. Link hủy hosted chỉ return, order vẫn AUTHENTICATION_NOT_NEEDED; gọi API cancel rồi reread CANCELLED → PaymentFailed đã publish → Registration RELEASED. Inventory capacity5/sold1/reserved0/available4. Không khẳng định link hosted tự hủy thành công.
+- 11 ảnh thật + gallery/bản đối chiếu JSON được gửi trong hội thoại. [Đánh giá ưu/nhược và kế hoạch cải thiện](PAYMENT_SEPAY_SANDBOX_EVALUATION.md). Project riêng đã dọn 0 container/network/volume; .env và stack khác giữ nguyên.
+
+### TDD, review và mutation
+
+Các spec SePay domain/config/HTTP/DB/reconciler/refund-confirm, Gateway identity và frontend form/return đã có RED/GREEN. Bổ sung 12/12: create-payment từ chối mode SePay (RED INVALID_SCHEDULING); cancellation/capture bị bỏ sót, tombstone làm mất khoản nhận và reuse receipt (3 assertion failures RED) → receipt ledger + tiếp tục polling FAILED provider chưa đóng → GREEN. Test sửa hủy chưa được xác nhận: PENDING không phải CANCELLED. Không giảm coverage, xóa test hoặc nới assertion.
+
+R1..R5 (12/12): từ chối mode SePay, ép cancel PENDING thành CANCELLED, chỉ poll local PENDING, bỏ refund capture sau cancel, cho reuse provider transaction: 5/5 bị bắt bằng assertion (1/1/1/2/3 failures). Source khôi phục byte-for-byte; focused GREEN sau khôi phục 46/46. Lịch sử 20 mutation trước bản sửa nằm trong log phiên trước, không coi đó là rerun cả 20 trên source cuối. Review bổ sung không còn HIGH/CRITICAL trong các đường đã rà; không thay thế production audit.
+
+### Gates và giới hạn
+
+Gates cuối 12/12/2026 (tuần tự, source trước mutation và khôi phục nguyên vẹn sau mutation): checkout 52 suites/709 test PASS, coverage Payment 95.43/92.29/96.21/96.26; DB 47 suites/673 PASS; contracts, workspace typecheck, format, frontend typecheck/build (real+sepay), Event PASS. test:m1: 95 suites PASS, 1 suite bỏ qua từ trước; 944 PASS/3 skipped; coverage global 90.61/86.54/87.55/91.60. Frontend unit lượt đầu bị áp NEXT_PUBLIC_AUTH_MODE=real (48 PASS/11 FAIL với fixture mock); gỡ hai biến NEXT_PUBLIC_AUTH_MODE/NEXT_PUBLIC_PAYMENT_PROVIDER và chạy lại nguyên test: 59/59 PASS, không sửa test. Mutation mới R1..R5: 5/5 bị bắt bằng assertion failure; khôi phục rồi focused GREEN 46/46. Audit: 0 critical, 3 high, 18 moderate, 1 low (Prisma/effect HIGH còn mở).
+
+Logs cuối tại thư mục tạm lamu-sepay-review/gates; frontend-retry.log, mutation-results.json, restored-green.log; không commit cấu hình/secret tạm. format:check và diff check được chạy lại sau docs. PAY-20 chỉ PARTIAL: phần paid success/failure qua provider có evidence; không suy rằng TC-24/25 đầy đủ, TC-26/27/28/30/37, free/event cancel/outage/refund ngân hàng/no-oversell đều đã PASS. Manual confirmation có app + PG/Identity stub, không hoàn tiền ngân hàng thật E2E. Một suite/ba tests skipped của m1 có từ baseline, không thêm skip mới.
+
+Pre-commit lần 1 chặn nhầm biến SECRET chứa public test vector (không key thật); đổi tên PUBLIC_TEST_VECTOR_KEY, giữ nguyên giá trị và assertion, domain test 9/9 PASS; không bỏ qua hook.

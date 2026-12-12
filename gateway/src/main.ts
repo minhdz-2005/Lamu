@@ -9,6 +9,7 @@ async function main() {
     loadEventUrl(process.env),
     loadUpstreamUrl(process.env, "REGISTRATION_URL"),
     loadNotificationUrl(process.env),
+    loadUpstreamUrl(process.env, "PAYMENT_URL"),
   );
   await app.listen(config.port, "0.0.0.0");
 }

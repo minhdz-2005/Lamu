@@ -9,6 +9,7 @@ import {
   payment,
   prisma,
   snapshot,
+  afterSepayMigration,
 } from "./payment-database-helpers";
 
 describe("PAY-06 single terminal outcome on isolated PostgreSQL", () => {
@@ -199,7 +200,7 @@ describe("PAY-06 final-status guard migrates populated databases", () => {
       "202612010002_payment_constraints",
     ]);
     prisma(db.url, ["migrate", "deploy"]);
-    expect(await snapshot(db.pool)).toEqual(before);
+    expect(await snapshot(db.pool)).toEqual(afterSepayMigration(before));
     await expect(
       db.pool.query("UPDATE payments SET status='FAILED' WHERE id=$1", [
         succeeded,

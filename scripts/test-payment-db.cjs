@@ -123,6 +123,11 @@ async function main() {
       "tests/payment-dlq-replay.spec.ts",
       "tests/payment-no-requeue.spec.ts",
       "tests/payment-checkout-worker.spec.ts",
+      "tests/payment-sepay-domain.spec.ts",
+      "tests/payment-sepay-db.spec.ts",
+      "tests/payment-sepay-reconciler.spec.ts",
+      "tests/payment-sepay-http.spec.ts",
+      "tests/payment-refund-confirm-http.spec.ts",
       "tests/payment-worker-process.spec.ts",
       "tests/payment-checkout-startup.spec.cjs",
     );

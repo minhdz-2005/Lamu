@@ -30,6 +30,7 @@ interface LockedPayment {
   settlement_due_at: Date | null;
   correlation_id: string | null;
   origin_message_id: string;
+  provider: string;
 }
 
 async function writeOutbox(
@@ -73,6 +74,15 @@ export function mockProviderReference(paymentId: string): string {
   return `MOCK-${paymentId.toLowerCase()}`;
 }
 
+// A real provider's proof of payment (PAY-23 SePay); the mock has none.
+export interface ProviderSettlement {
+  // null: the provider never confirmed a payment (a cancelled or expired order).
+  readonly reference: string | null;
+  readonly paymentMethod: string | null;
+  readonly paidAt: string | null;
+  readonly orderId: string | null;
+}
+
 export class PostgresSettlementRepository implements SettlementRepository {
   constructor(private readonly database: PaymentDatabase) {}
 
@@ -103,6 +113,7 @@ export class PostgresSettlementRepository implements SettlementRepository {
     candidate: DueCandidate,
     settlement: Settlement,
     trigger: SettlementTrigger = "SCHEDULED",
+    provider: ProviderSettlement | null = null,
   ): Promise<SettleResult> {
     if (!UUID.test(candidate.paymentId) || !UUID.test(candidate.eventId))
       return "NOT_FOUND";
@@ -116,12 +127,12 @@ export class PostgresSettlementRepository implements SettlementRepository {
             ? await transaction.$queryRaw<LockedPayment[]>`
           SELECT id::text, event_id::text, reservation_id::text, organization_id::text, amount::text,
             currency, status,
-            expires_at, settlement_due_at, correlation_id, origin_message_id::text
+            expires_at, settlement_due_at, correlation_id, origin_message_id::text, provider
           FROM payments WHERE id=${candidate.paymentId}::uuid FOR UPDATE`
             : await transaction.$queryRaw<LockedPayment[]>`
           SELECT id::text, event_id::text, reservation_id::text, organization_id::text, amount::text,
             currency, status,
-            expires_at, settlement_due_at, correlation_id, origin_message_id::text
+            expires_at, settlement_due_at, correlation_id, origin_message_id::text, provider
           FROM payments WHERE id=${candidate.paymentId}::uuid FOR UPDATE SKIP LOCKED`;
         if (!rows.length) {
           const exists = await transaction.$queryRaw<{ event_id: string }[]>`
@@ -138,6 +149,48 @@ export class PostgresSettlementRepository implements SettlementRepository {
         // DEC-21: read the decision clock once, after every required lock.
         const [{ now }] = await transaction.$queryRaw<{ now: Date }[]>`
           SELECT clock_timestamp() AS now`;
+        if (provider?.reference && settlement.outcome === "SUCCEEDED") {
+          const previous = await transaction.$queryRaw<
+            { transaction_id: string }[]
+          >`
+            SELECT transaction_id FROM provider_captures WHERE payment_id=${payment.id}::uuid`;
+          if (previous.length) {
+            if (previous[0].transaction_id !== provider.reference)
+              throw new Error("Payment has a different provider capture");
+            return "ALREADY_FINAL";
+          }
+          // Unique transaction_id prevents attributing the same bank receipt
+          // to two payments. Receipt and all downstream writes commit together.
+          await transaction.$executeRaw`
+            INSERT INTO provider_captures(transaction_id,payment_id,amount,currency,received_at)
+            VALUES(${provider.reference},${payment.id}::uuid,${payment.amount}::numeric,${payment.currency},${now})`;
+          await transaction.$executeRaw`
+            UPDATE payments SET provider_reference=${provider.reference},
+              provider_payment_method=${provider.paymentMethod},provider_paid_at=${provider.paidAt},
+              provider_order_id=${provider.orderId},provider_closed_at=${now}
+            WHERE id=${payment.id}::uuid`;
+          if (payment.status === "FAILED" || tombstone.length > 0) {
+            if (payment.status === "PENDING")
+              await finalizePayment(transaction, payment.id, {
+                outcome: "FAILED",
+                reason: "EVENT_CANCELLED",
+              });
+            const refund = await refundLockedPayment(
+              transaction,
+              { ...payment, status: "SUCCEEDED" },
+              {
+                amountMinor: null,
+                reason: "EVENT_CANCELLED",
+                actorUserId: null,
+                causationId: payment.origin_message_id,
+              },
+              now,
+            );
+            if (refund.kind !== "REFUNDED")
+              throw new Error("Capture refund was not recorded");
+            return "CANCELLED";
+          }
+        }
         const decision = decideSettlement(
           {
             status: payment.status,
@@ -150,14 +203,25 @@ export class PostgresSettlementRepository implements SettlementRepository {
           trigger,
         );
         if (decision.kind === "SKIP") return decision.reason;
+        const reference = provider
+          ? provider.reference
+          : mockProviderReference(payment.id);
+        const recordProvider = async () => {
+          if (!provider) return;
+          await transaction.$executeRaw`
+            UPDATE payments SET provider_payment_method=${provider.paymentMethod},
+              provider_paid_at=${provider.paidAt}, provider_order_id=${provider.orderId}
+            WHERE id=${payment.id}::uuid`;
+        };
         if (decision.kind === "LATE_SUCCESS") {
           const applied = await finalizePayment(
             transaction,
             payment.id,
             decision.settlement,
-            mockProviderReference(payment.id),
+            reference,
           );
           if (applied !== "APPLIED") return applied;
+          await recordProvider();
           // BR-PAY-04: refund everything in this TX; no PaymentSucceeded.
           const refund = await refundLockedPayment(
             transaction,
@@ -181,9 +245,10 @@ export class PostgresSettlementRepository implements SettlementRepository {
           payment.id,
           decision.settlement,
           // A cancelled event never reached the provider.
-          decision.event === null ? null : mockProviderReference(payment.id),
+          decision.event === null ? null : reference,
         );
         if (applied !== "APPLIED") return applied;
+        if (decision.event !== null) await recordProvider();
         if (decision.event === null) return "CANCELLED";
         await writeOutbox(
           transaction,

@@ -50,7 +50,14 @@ function mergeGatewayOwned(gateway, doc, label, fileName) {
   gateway.info.description +=
     " " + label + " from " + fileName + " " + doc.info.version + ".";
 }
-function project(identity, event, composition, registration, notification) {
+function project(
+  identity,
+  event,
+  composition,
+  registration,
+  notification,
+  payment,
+) {
   const gateway = JSON.parse(JSON.stringify(identity));
   gateway.info.title = identity.info.title.replace(/^Identity/, "Gateway");
   gateway.servers = [{ url: "http://localhost:8080" }];
@@ -78,6 +85,13 @@ function project(identity, event, composition, registration, notification) {
       "Notification routes",
       "gateway-notification.openapi.json",
     );
+  if (payment)
+    mergeGatewayOwned(
+      gateway,
+      payment,
+      "Payment routes",
+      "gateway-payment.openapi.json",
+    );
   return gateway;
 }
 module.exports = { project };
@@ -93,12 +107,13 @@ if (require.main === module) {
         read("gateway-composition.openapi.json"),
         read("gateway-registration.openapi.json"),
         read("gateway-notification.openapi.json"),
+        read("gateway-payment.openapi.json"),
       ),
       null,
       2,
     ) + "\n",
   );
   console.log(
-    "Generated Gateway projection from Identity, Event, composition, registration and notification contracts",
+    "Generated Gateway projection from Identity, Event, composition, registration, notification and payment contracts",
   );
 }

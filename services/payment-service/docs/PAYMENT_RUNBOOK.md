@@ -1,6 +1,6 @@
 # Payment Service — Runbook vận hành, demo và bàn giao
 
-Cập nhật: 2026-12-11 (PAY-21). Tài liệu này dành cho người nhận bàn giao: dựng, chạy, kiểm thử, demo, vận hành và rollback Payment Service mà không cần đọc lịch sử phát triển. Lịch sử từng task nằm ở [README](../README.md) và các mục Evidence trong [PAYMENT_TEST_PLAN.md](PAYMENT_TEST_PLAN.md).
+Cập nhật: 2026-12-12 (PAY-23 sandbox; PAY-21 runbook). Tài liệu này dành cho người nhận bàn giao: dựng, chạy, kiểm thử, demo, vận hành và rollback Payment Service mà không cần đọc lịch sử phát triển. Lịch sử từng task nằm ở [README](../README.md) và các mục Evidence trong [PAYMENT_TEST_PLAN.md](PAYMENT_TEST_PLAN.md).
 
 Mọi lệnh chạy từ gốc repo (`E:\SEM7\02_KTHDV\Lamu` hoặc bản clone của bạn), trên Windows PowerShell hoặc Git Bash, với Docker Desktop đang chạy. Runbook này **được kiểm bằng test**: `tests/payment-runbook.spec.ts` kiểm rằng mọi biến môi trường, lệnh npm, route HTTP, exchange, routing key, queue và link trong file này khớp với code.
 
@@ -8,7 +8,7 @@ Mọi lệnh chạy từ gốc repo (`E:\SEM7\02_KTHDV\Lamu` hoặc bản clone 
 
 - Package `@lamu/payment` (`services/payment-service`): NestJS + Prisma 7.10.1 + PostgreSQL 16 (`payment_db` riêng, ADR-0001) + RabbitMQ 4.4. Tiền là chuỗi decimal 2 chữ số, wire `snake_case`.
 - Hai process từ **một image**:
-  - **HTTP service** (`dist/main.js`, cổng 8080 trong network `backend`): `/healthz`, `/readyz` và 4 route nội bộ `/internal/...`. **Không public**: không publish port ra host, Gateway không route (BR-PAY-08).
+  - **HTTP service** (`dist/main.js`, cổng 8080 trong network `backend`): `/healthz`, `/readyz` và các route `/internal/...`. Không publish port ra host; Gateway chỉ route checkout có JWT, không route lookup/refund/simulate (BR-PAY-08, ADR-0012).
   - **Worker** (`dist/messaging/worker.main.js`): consumer `payment.checkout` (tạo payment từ `ReservationCreated`), consumer `payment.event-cancelled` (hủy sự kiện → FAILED/refund), mock poller (chốt payment tới hạn), outbox relay (một relay duy nhất, DEC-14) phát `PaymentSucceeded`, `PaymentFailed`, `RefundCompleted` ra exchange `luma.payment`.
 - Bảo đảm chính: outbox ghi cùng transaction với thay đổi nghiệp vụ; consumer chống trùng theo `message_id` trong cùng transaction rồi mới ACK; retry 1s/5s/25s rồi `nack(requeue=false)` vào DLQ; không gọi HTTP/AMQP khi giữ lock; event lock trước row lock (DEC-13); `clock_timestamp()` đọc một lần sau lock (DEC-21).
 - Quyết định: [ADR-0009](../../../docs/adr/0009-payment-service-decisions.md) (DEC-01..11), [ADR-0010](../../../docs/adr/0010-payment-reliability-and-data-decisions.md) (DEC-12..21), [ADR-0008](../../../docs/adr/0008-messaging-dlq-and-late-refund.md) (DLQ, refund trễ). Kiến trúc chi tiết: [PAYMENT_ARCHITECTURE_DESIGN.md](PAYMENT_ARCHITECTURE_DESIGN.md).
@@ -17,20 +17,28 @@ Mọi lệnh chạy từ gốc repo (`E:\SEM7\02_KTHDV\Lamu` hoặc bản clone 
 
 Đọc tại `src/config.ts`; giá trị sai thì service **từ chối khởi động** (log `startup_failed` / `worker_startup_failed`, không in giá trị). File mẫu: [.env.example](../../../.env.example) (không chứa secret). `.env` thật không bao giờ commit.
 
-| Biến                                    | Bắt buộc | Mặc định    | Ý nghĩa                                                                                                            |
-| --------------------------------------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                          | có       | —           | `postgresql://...` tới `payment_db`.                                                                               |
-| `RABBITMQ_URL`                          | có       | —           | `amqp://...` hoặc `amqps://...`.                                                                                   |
-| `IDENTITY_URL`                          | có       | —           | Identity nội bộ cho RBAC refund, không chứa user/password/query. Compose: `http://identity-service:8080`.          |
-| `PAYMENT_SIMULATE_HMAC_SECRET`          | có       | —           | Secret HMAC cho `/simulate` (DEC-05), ≥ 32 byte ngẫu nhiên, không chứa `local_dev_only`/`change_me`/`placeholder`. |
-| `PAYMENT_PROVIDER_MODE`                 | không    | `mock`      | `mock` (poller tự chốt khi tới hạn) hoặc `manual` (chỉ chốt qua `/simulate`).                                      |
-| `PAYMENT_MOCK_DELAY_SECONDS`            | không    | `5`         | Thời gian từ lúc tạo tới hạn chốt mock; phải nhỏ hơn TTL giữ chỗ.                                                  |
-| `RESERVATION_HOLD_TTL_SECONDS`          | không    | `120`       | TTL giữ chỗ (khớp Registration).                                                                                   |
-| `PAYMENT_PROBE_TIMEOUT_MS`              | không    | `3000`      | Timeout kiểm DB/broker của `/readyz`.                                                                              |
-| `PAYMENT_IDENTITY_TIMEOUT_MS`           | không    | `3000`      | Timeout gọi Identity; quá hạn → 502.                                                                               |
-| `PORT`                                  | không    | `8080`      | Cổng HTTP trong container.                                                                                         |
-| `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | không    | `100`, `20` | Giới hạn tần suất request HTTP.                                                                                    |
-| `HTTP_LOG`                              | không    | tắt         | `1` bật request log JSON (có `request_id`); Compose bật cho `payment-service`.                                     |
+| Biến                                    | Bắt buộc | Mặc định        | Ý nghĩa                                                                                                            |
+| --------------------------------------- | -------- | --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                          | có       | —               | `postgresql://...` tới `payment_db`.                                                                               |
+| `RABBITMQ_URL`                          | có       | —               | `amqp://...` hoặc `amqps://...`.                                                                                   |
+| `IDENTITY_URL`                          | có       | —               | Identity nội bộ cho RBAC refund, không chứa user/password/query. Compose: `http://identity-service:8080`.          |
+| `PAYMENT_SIMULATE_HMAC_SECRET`          | có       | —               | Secret HMAC cho `/simulate` (DEC-05), ≥ 32 byte ngẫu nhiên, không chứa `local_dev_only`/`change_me`/`placeholder`. |
+| `PAYMENT_PROVIDER_MODE`                 | không    | `mock`          | `mock` (poller tự chốt khi tới hạn), `manual` (chỉ chốt qua `/simulate`) hoặc `sepay_sandbox` (PAY-23, ADR-0012).  |
+| `PAYMENT_MOCK_DELAY_SECONDS`            | không    | `5`             | Thời gian từ lúc tạo tới hạn chốt mock; phải nhỏ hơn TTL giữ chỗ.                                                  |
+| `RESERVATION_HOLD_TTL_SECONDS`          | không    | `120`           | TTL giữ chỗ (khớp Registration); đặt 900 cho SePay sandbox.                                                                                   |
+| `PAYMENT_PROBE_TIMEOUT_MS`              | không    | `3000`          | Timeout kiểm DB/broker của `/readyz`.                                                                              |
+| `PAYMENT_IDENTITY_TIMEOUT_MS`           | không    | `3000`          | Timeout gọi Identity; quá hạn → 502.                                                                               |
+| `PORT`                                  | không    | `8080`          | Cổng HTTP trong container.                                                                                         |
+| `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | không    | `100`, `20`     | Giới hạn tần suất request HTTP.                                                                                    |
+| `HTTP_LOG`                              | không    | tắt             | `1` bật request log JSON (có `request_id`); Compose bật cho `payment-service`.                                     |
+| `SEPAY_MERCHANT_ID`                     | sepay    | —               | MERCHANT ID sandbox (`[A-Za-z0-9_-]`, ≤ 64). Chỉ đọc khi `sepay_sandbox`.                                          |
+| `SEPAY_SECRET_KEY`                      | sepay    | —               | SECRET KEY sandbox, bắt buộc tiền tố `spsk_test_` (key `spsk_live_` bị từ chối). Chỉ nằm trong `.env`.             |
+| `SEPAY_CHECKOUT_URL`                    | không    | sandbox         | Chỉ nhận `https://pay-sandbox.sepay.vn/v1/checkout/init`.                                                          |
+| `SEPAY_API_URL`                         | không    | sandbox         | Chỉ nhận `https://pgapi-sandbox.sepay.vn`.                                                                         |
+| `SEPAY_RETURN_URL`                      | sepay    | —               | Trang frontend người mua quay về sau SePay; Compose: `http://localhost:3000/payments/return`.                      |
+| `SEPAY_PAYMENT_METHOD`                  | không    | `BANK_TRANSFER` | `BANK_TRANSFER` (QR VietQR) hoặc `NAPAS_BANK_TRANSFER`.                                                            |
+| `SEPAY_POLL_INTERVAL_SECONDS`           | không    | `5`             | Khoảng tối thiểu giữa lần hỏi lại (1–60); backlog/network có thể làm lâu hơn.                                                       |
+| `SEPAY_TIMEOUT_MS`                      | không    | `5000`          | Timeout mỗi lần gọi API SePay.                                                                                     |
 
 Tạo secret HMAC (in ra một lần trên máy bạn, dán vào `.env`, không gửi đi đâu):
 
@@ -48,7 +56,7 @@ npm run db:validate -w @lamu/payment
 npm run db:deploy -w @lamu/payment
 ```
 
-`db:deploy` chạy `prisma migrate deploy` trên `DATABASE_URL` (ba migration trong `prisma/migrations`, chỉ tiến, không có migration ngược). Trong Compose, việc này do job `payment-migrate` làm.
+`db:deploy` chạy `prisma migrate deploy` trên `DATABASE_URL` (các migration trong `prisma/migrations`, chỉ tiến, không có migration ngược). Trong Compose, việc này do job `payment-migrate` làm.
 
 Gates (chạy **tuần tự**, cần Docker; test tự tạo PostgreSQL/RabbitMQ riêng, không đụng `.env` hay stack demo):
 
@@ -79,6 +87,10 @@ docker compose --profile payment logs -f payment-worker
 
 Refund cần Identity: thêm profile `m1` (`docker compose --profile m1 --profile payment up -d --wait`). Không có Identity thì refund trả 502, đúng thiết kế.
 
+**SePay sandbox (PAY-23 đã duyệt).** Chủ dự án tự ghi merchant/key test trong .env; không in file hoặc gửi key qua chat. Đặt PAYMENT_PROVIDER_MODE=sepay_sandbox, RESERVATION_HOLD_TTL_SECONDS=900 cho cả Registration và Payment, SEPAY_RETURN_URL=http://localhost:3000/payments/return. Dựng cả profile m1/event/payment để có producer, consumer và Identity. Frontend cần NEXT_PUBLIC_AUTH_MODE=real, NEXT_PUBLIC_PAYMENT_PROVIDER=sepay, trỏ proxy về Gateway. Không IPN/tunnel. Xác nhận tiền chỉ từ API provider; link quay về không chốt trạng thái. Không dùng QR thử với app ngân hàng production.
+
+**Queue cũ:** Event đã bỏ x-message-ttl riêng của payment.event-cancelled để khớp declaration của Payment. Broker cũ còn queue có TTL sẽ báo precondition_failed. Không tự xóa queue chứa dữ liệu: dừng producer/consumer, kiểm backlog, thống nhất drain/replay và kế hoạch recreate trước. Chỉ queue rỗng của project spike riêng đã được recreate trong lần thử; không coi thao tác đó là migration an toàn cho production.
+
 **Local (không Docker cho app).** Cần PostgreSQL và RabbitMQ có sẵn, các biến ở mục 2 trong môi trường shell:
 
 ```powershell
@@ -93,14 +105,16 @@ Không bao giờ chạy hai worker cùng lúc trên một `payment_db` (DEC-14: 
 
 - HTTP: [payment.openapi.json](../../../shared/contracts/http/payment.openapi.json). Lỗi theo `ErrorResponse {error:{code,message,request_id}}`. Bảng tổng: [catalog.md](../../../docs/api/catalog.md).
 
-| Route                                                   | Dùng cho                              | Ghi chú                                                                                                                                                        |
-| ------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `GET /healthz`                                          | Liveness                              | Không kiểm phụ thuộc.                                                                                                                                          |
-| `GET /readyz`                                           | Readiness                             | 503 `SERVICE_UNAVAILABLE` khi DB hoặc broker lỗi.                                                                                                              |
-| `GET /internal/payments/{paymentId}`                    | Tra cứu, đối soát                     | Có `refunded_amount` (chỉ tính refund `SUCCEEDED`).                                                                                                            |
-| `GET /internal/payments/by-reservation/{reservationId}` | Registration/ops tra theo reservation | 404 nếu chưa có.                                                                                                                                               |
-| `POST /internal/payments/{paymentId}/simulate`          | Demo/QA chốt kết quả                  | Header `X-Lamu-Timestamp` + `X-Lamu-Signature: sha256=<hex>` = HMAC-SHA256 của `<timestamp>.<paymentId>.<outcome>`, cửa sổ ±300 s; body `{"outcome":"SUCCESS"  | "FAILURE"}`; 401/400/404/409. |
-| `POST /internal/payments/{paymentId}/refund`            | Ops hoàn tiền                         | Header `X-User-Id`; body `{amount?, reason?}`; thứ tự 401 → 400 → 404 → Identity `payment.refund` scope EVENT → 403/502 → 409. Không Idempotency-Key (DEC-15). |
+| Route                                                   | Dùng cho                              | Ghi chú                                                                                                                                                                                             |
+| ------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `GET /healthz`                                          | Liveness                              | Không kiểm phụ thuộc.                                                                                                                                                                               |
+| `GET /readyz`                                           | Readiness                             | 503 `SERVICE_UNAVAILABLE` khi DB hoặc broker lỗi.                                                                                                                                                   |
+| `GET /internal/payments/{paymentId}`                    | Tra cứu, đối soát                     | Có `refunded_amount` (chỉ tính refund `SUCCEEDED`).                                                                                                                                                 |
+| `GET /internal/payments/by-reservation/{reservationId}` | Registration/ops tra theo reservation | 404 nếu chưa có.                                                                                                                                                                                    |
+| `POST /internal/payments/checkout`                      | Người mua mở SePay (PAY-23)           | Chỉ có ở `sepay_sandbox`; Gateway `POST /api/payments/checkout`. Header `X-User-Id`; body `{reservation_id}`; trả form đã ký; 401/400/404/409.                                                      |
+| `POST /internal/payments/{paymentId}/simulate`          | Demo/QA chốt kết quả                  | Header `X-Lamu-Timestamp` + `X-Lamu-Signature: sha256=<hex>` = HMAC-SHA256 của `<timestamp>.<paymentId>.<outcome>`, cửa sổ ±300 s; body `{"outcome":"SUCCESS" \| "FAILURE"}`; 401/400/404/409; không đăng ký ở SePay. |
+| `POST /internal/payments/{paymentId}/refund`            | Ops hoàn tiền                         | Header `X-User-Id`; body `{amount?, reason?}`; thứ tự 401 → 400 → 404 → Identity `payment.refund` scope EVENT → 403/502 → 409. Không Idempotency-Key (DEC-15).                                      |
+| `POST /internal/payments/refunds/{refundId}/confirm`    | Ops xác nhận refund thủ công (PAY-23) | Refund SePay ở `PENDING_MANUAL`: ops chuyển trả ngoài hệ thống rồi gọi với body `{bank_reference}` → `SUCCEEDED` + `RefundCompleted` cùng TX. Cùng quyền `payment.refund`; 401/400/404/403/502/409. |
 
 - Event: [payment.catalog.v1.json](../../../shared/contracts/events/payment.catalog.v1.json), schema cùng thư mục, quy ước ở [messaging.md](../../../docs/api/messaging.md).
 
@@ -162,21 +176,23 @@ Kịch bản (mock delay 20 s, TTL 120 s):
 
 Kết quả in ra là một JSON `result: "PASS"` (hoặc `FAIL` kèm bước lỗi). Bằng chứng lần chạy: [Evidence PAY-21](PAYMENT_TEST_PLAN.md#evidence-pay-21--2026-12-11). Nếu FAIL: JSON có `step` (bước lỗi) và `step_error` (dòng lỗi Docker, secret đã che). Kiểm Docker Desktop, chạy lại một lần; vẫn FAIL thì báo kèm JSON đó.
 
-Demo đầy đủ qua Gateway (checkout, xuất vé, Registration giải phóng chỗ) thuộc PAY-20, chưa làm được (mục 10).
+SePay sandbox browser E2E ngày 12/12/2026: checkout → QR → nút giả lập của provider → polling → vé; API cancel đơn thứ hai → giải phóng chỗ. [Báo cáo và giới hạn](PAYMENT_SEPAY_SANDBOX_EVALUATION.md). Các nhánh còn lại của PAY-20 chưa nghiệm thu đầy đủ.
 
 ## 8. Bù trừ và đối soát
 
 Tự động (không cần người):
 
-- **Thanh toán trễ** (quyết định sau `expires_at`, so sánh `>` nghiêm ngặt, DEC-21): payment thành `SUCCEEDED` kèm refund 100% `LATE_SUCCESS` trong cùng transaction; không phát `PaymentSucceeded` (PAY-14).
-- **Hủy sự kiện**: payment `PENDING` → `FAILED` `EVENT_CANCELLED` (không phát `PaymentFailed`); payment đã thu → refund phần còn lại + `RefundCompleted` (PAY-15). Reservation tới sau khi hủy → `FAILED` ngay.
+- **Mock: thanh toán trễ** (quyết định sau `expires_at`, so sánh `>` nghiêm ngặt, DEC-21): payment thành `SUCCEEDED` kèm refund 100% `LATE_SUCCESS` trong cùng transaction; không phát `PaymentSucceeded` (PAY-14).
+- **Mock: hủy sự kiện**: payment `PENDING` → `FAILED` `EVENT_CANCELLED` (không phát `PaymentFailed`); payment đã thu → refund phần còn lại + `RefundCompleted` (PAY-15). Reservation tới sau khi hủy → `FAILED` ngay.
+
+SePay: tiền đến muộn hoặc sau EventCancelled được ghi provider_captures và PENDING_MANUAL trong cùng transaction; không phát PaymentSucceeded. Local FAILED không đảo trạng thái. Chỉ phát RefundCompleted sau khi ops xác nhận đã hoàn. Tổng SUCCEEDED + PENDING_MANUAL không vượt amount.
 
 Thủ công (ops, TC-PAY-30, TC-PAY-37, DEC-20). Áp dụng khi Registration đã giải phóng/hết hạn reservation nhưng Payment đã thu tiền (ví dụ `PaymentSucceeded` tới muộn sau khi broker hồi phục). Không có hoàn tiền tự động theo `ReservationReleased` (PAY-22 là STRETCH).
 
 1. Tra `GET /internal/payments/by-reservation/{reservationId}` (hoặc `GET /internal/payments/{paymentId}`): ghi lại `status`, `amount`, `refunded_amount`.
 2. Xác nhận với Registration rằng không có vé hợp lệ cho reservation đó.
 3. Gọi `POST /internal/payments/{paymentId}/refund` với `X-User-Id` của người có quyền `payment.refund` trên sự kiện, body `{}` (hoàn phần còn lại, reason `OPS_REFUND`) hoặc `{"amount":"..."}`.
-4. **Mất response hoặc timeout: không gọi lại ngay.** Không có Idempotency-Key (DEC-15), gọi lại là một refund mới. Tra lại `refunded_amount` trước; chỉ gọi tiếp nếu số tiền chưa đủ. Tổng refund không bao giờ vượt `amount` (409 khi vượt).
+4. **Với SePay:** refund trả PENDING_MANUAL, chưa chuyển trả tiền; ops tra cả refund đang chờ (lookup refunded_amount chỉ cộng SUCCEEDED), thực hiện hoàn ngoài hệ thống rồi xác nhận qua route confirm ở bảng mục 5. Xác nhận lưu bank_reference, chưa lưu audit actor/time bền vững. **Mất response hoặc timeout: không gọi lại ngay.** Không có Idempotency-Key (DEC-15), gọi lại là một refund mới. Mock: tra lại `refunded_amount` và kết quả yêu cầu cũ trước. SePay: phải đối chiếu cả bản ghi SUCCEEDED/PENDING_MANUAL và kết quả yêu cầu cũ; riêng `refunded_amount` chưa đủ không cho phép gửi lại. Khi chưa rõ kết quả thì dừng retry và đối soát, không tạo yêu cầu hoàn mới. Tổng refund không bao giờ vượt `amount` (409 khi vượt).
 5. 403: người gọi không có quyền. 502: Identity lỗi/timeout, không có gì bị ghi, thử lại sau. 409: payment chưa `SUCCEEDED` hoặc đã hoàn đủ.
 
 Đối soát định kỳ: so `payments`/`refunds` với outbox đã publish; row outbox chưa publish lâu (log `unroutable`/`publish-failed` lặp lại) là dấu hiệu broker hoặc consumer phía nhận có vấn đề.
@@ -193,18 +209,20 @@ Thứ tự triển khai phiên bản mới:
 
 Rollback:
 
-- **Code/image**: checkout tag/commit phát hành trước, build lại image và lặp bước 4–5. An toàn khi schema hiện tại tương thích với code cũ (ba migration hiện có chỉ thêm bảng/ràng buộc/trigger).
+- **Code/image**: checkout tag/commit phát hành trước, build lại image và lặp bước 4–5. An toàn khi schema hiện tại tương thích với code cũ (các migration tiến hiện có; kiểm tương thích cả mode provider trước rollback).
 - **Schema**: migration chỉ tiến, không có lệnh lùi. Không xóa migration đã áp dụng. Cần lùi schema thì khôi phục `payment_db` từ bản sao lưu trước khi migrate và chấp nhận mất dữ liệu sau thời điểm đó; message chưa xử lý vẫn nằm trong queue/DLQ và được xử lý lại nhờ chống trùng.
 - **Không** dùng `docker compose down -v` trên stack thật: xóa volume `payment_db`.
 
 ## 10. Giới hạn còn mở
 
-- **PAY-20 (BLOCKED):** chưa có E2E saga với Registration/Event/Identity thật: TC-24, TC-25 và phần liên service của TC-26/27/28/30/37.
+SePay sandbox đã kiểm luồng QR thành công và cancel qua API; không có tiền production, danh tính người gửi hoặc hoàn tiền ngân hàng E2E. Nút hủy hosted chỉ quay về, còn provider có thể vẫn PENDING. Polling chưa backoff/jitter/metric đầy đủ, timeout chưa bao trùm body; audit xác nhận hoàn còn thiếu. PAY-20 vẫn PARTIAL (không nhận toàn bộ free/expiry/event cancel/outage/no-oversell là PASS).
+
+- **PAY-20 (PARTIAL):** QR paid success và API cancel đã chạy với Registration/Event/Identity thật; chưa nghiệm thu đủ các điều kiện TC-24..28/30/37 (free/expiry/event cancel/outage/no-oversell/full compensation).
 - **Khoảng trống test:** TC-37 chỉ có phần Payment (phần Registration/ops chờ PAY-20). TC-39 chưa kill thật giữa confirm và mark. TC-46: rollout không chồng relay là quy tắc vận hành (DEC-14), không có cơ chế khóa.
 - **DEC-15:** không Idempotency-Key cho refund; phải đối soát trước khi gọi lại.
 - **Relay:** polling 500 ms, không backoff, chưa có metric tuổi outbox; log `unroutable` lặp lại khi Registration chưa chạy.
 - **Refund trong Compose** cần Identity (profile `m1`); demo chỉ chứng minh nhánh 502.
-- **Cổng thật (SePay, ADR-0012 PROPOSED)**, PAY-22/24/25: STRETCH, chưa làm.
+- **SePay sandbox:** ADR-0012 ACCEPTED phạm vi đã duyệt, evidence QR và API thật có ở báo cáo; production không được mở. PAY-22/24/25 ngoài lát cắt đã duyệt vẫn STRETCH, chưa làm.
 - **Bảo mật:** `npm audit` còn finding HIGH bắc cầu từ Prisma; một flake hiếm ở `payment-create-db.spec.ts` (P2010) chưa tái hiện.
 - **Review nhóm:** tài liệu cần thành viên khác chạy lại theo runbook và xác nhận (checklist mục 11).
 

@@ -20,7 +20,7 @@ describe("PAY-03 Payment persistence on isolated PostgreSQL", () => {
     await db.close();
   });
 
-  it("deploys exactly five service-owned tables and redeploys without data loss or drift", async () => {
+  it("deploys the service-owned tables and capture ledger without data loss or drift", async () => {
     await fixture(db.pool);
     const before = await snapshot(db.pool);
     prisma(db.url, ["migrate", "deploy"]);
@@ -38,7 +38,7 @@ describe("PAY-03 Payment persistence on isolated PostgreSQL", () => {
         .query(`SELECT tablename FROM pg_tables WHERE schemaname='public'
       AND tablename <> '_prisma_migrations' ORDER BY tablename`)
     ).rows.map((row) => row.tablename);
-    expect(names).toEqual([...tables].sort());
+    expect(names).toEqual([...tables, "provider_captures"].sort());
     const fks = (
       await db.pool.query(`SELECT conrelid::regclass::text AS child,
       confrelid::regclass::text AS parent,confdeltype FROM pg_constraint WHERE contype='f'
@@ -100,6 +100,7 @@ describe("PAY-03 Payment persistence on isolated PostgreSQL", () => {
     ).rows;
     expect(constraints.map((row) => row.conname).sort()).toEqual([
       "payments_idempotency_key_key",
+      "payments_provider_order_ref_key",
       "payments_reservation_id_key",
     ]);
     expect(

@@ -11,6 +11,7 @@ import { redirectToAuth, isAuthenticated } from "@/lib/auth";
 import { ApiException, describeError } from "@/lib/errors";
 import { formatDateTime, formatDateTimeWithZone, formatMoney, isPast, msLeft } from "@/lib/format";
 import { idKey } from "@/lib/idKey";
+import { isSepayCheckout, submitCheckout } from "@/lib/sepayCheckout";
 import { useToast } from "@/components/Toast";
 import type {
   AvailabilityItem,
@@ -322,6 +323,42 @@ export function EventDetailPage({ slug, degradedParam }: { slug: string; degrade
     }
   };
 
+  // PAY-23: Payment creates its row from ReservationCreated, a moment after the
+  // hold; a 404 right after reserving means "not yet", so retry briefly.
+  const [paying, setPaying] = useState(false);
+  const paySepay = async () => {
+    if (phase.kind !== "held") return;
+    const reservationId = phase.reservation_id;
+    setPaying(true);
+    setBookingError(null);
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const checkout = await request<unknown>("/payments/checkout", {
+            method: "POST",
+            body: { reservation_id: reservationId },
+          });
+          if (!isSepayCheckout(checkout)) {
+            setBookingError({ message: "Không mở được trang thanh toán SePay, thử lại." });
+            return;
+          }
+          submitCheckout(checkout);
+          return;
+        } catch (err) {
+          if (err instanceof ApiException && err.status === 404 && attempt < 5) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1000));
+            continue;
+          }
+          throw err;
+        }
+      }
+    } catch (err) {
+      setBookingError(describeError(err));
+    } finally {
+      setPaying(false);
+    }
+  };
+
   const checkAgain = async () => {
     if (phase.kind !== "held") return;
     const id = phase.reservation_id;
@@ -457,6 +494,8 @@ export function EventDetailPage({ slug, degradedParam }: { slug: string; degrade
             onCancelHold={() => void cancelHold()}
             onReloadAvailability={() => void loadComposition()}
             onCheckAgain={() => void checkAgain()}
+            onPaySepay={() => void paySepay()}
+            paying={paying}
           />
           {event?.status === "PUBLISHED" && (
             <p className="muted small no-print" style={{ marginTop: 10 }}>

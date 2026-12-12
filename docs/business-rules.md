@@ -121,13 +121,13 @@ Enum khóa. Không service, không seed, không UI nào được thêm giá tr�
 | ID | Luật | Chỗ chặn | Ghi chú |
 |---|---|---|---|
 | BR-PAY-01 | Một `reservation_id` tạo đúng một giao dịch, kể cả khi `ReservationCreated` tới hai lần (`idempotency_key = reservation_id`). | Payment | messaging §7 |
-| BR-PAY-02 | Mock tự chốt SUCCESS sau `PAYMENT_MOCK_DELAY_SECONDS` (mặc định 5). Không có cổng thật ở MUST. | Payment | — |
+| BR-PAY-02 | Mock tự chốt SUCCESS sau PAYMENT_MOCK_DELAY_SECONDS; SePay sandbox (PAY-23 được duyệt, ADR-0012) chỉ xác nhận từ API provider, không chạy simulate/mock poller. | Payment | — |
 | BR-PAY-03 | `payments.status` đã `SUCCEEDED`/`FAILED` thì không đổi được nữa; `simulate` lần hai → 409. | Payment | — |
-| BR-PAY-04 | Chuẩn bị `SUCCEEDED` mà `now > expires_at` → **không** phát `PaymentSucceeded`; ghi `SUCCEEDED`, tạo `refunds` toàn phần, phát `RefundCompleted`. | Payment | kiến trúc §4.2 |
+| BR-PAY-04 | Chuẩn bị SUCCEEDED mà now > expires_at: không phát PaymentSucceeded; ghi khoản nhận và refund toàn phần. Mock hoàn ngay; SePay tạo PENDING_MANUAL, RefundCompleted chỉ sau ops xác nhận. | Payment | kiến trúc §4.2 |
 | BR-PAY-05 | Nhận `EventCancelled` mà giao dịch còn `PENDING` → chuyển `FAILED`, không phát `PaymentSucceeded`. | Payment | kiến trúc §4.2 |
-| BR-PAY-06 | `EventCancelled` → refund 100% mọi giao dịch `SUCCEEDED` của cùng `event_id`, phát `RefundCompleted`, idempotent theo `message_id` (quyết định 7). Không màn hình nào bấm thay. | Payment | 04 §3 dòng phụ "hoàn tiền tự động" |
-| BR-PAY-07 | Refund không vượt số tiền còn lại của giao dịch; `amount` bỏ trống = toàn phần. Hoàn một phần là khả năng API, MUST không có UI. | Payment | 409 |
-| BR-PAY-08 | Frontend không bao giờ gọi Payment. Kết quả tiền chỉ tới UI qua `GET /reservations/{id}` (`payment_status`). | Gateway (không route `/internal`) | 00 §1, 03 §4 |
+| BR-PAY-06 | EventCancelled tạo refund phần còn lại của khoản đã thu. Mock hoàn ngay; SePay chờ PENDING_MANUAL. Khoản nhận SePay sau hủy vẫn ghi receipt/refund, không đảo FAILED hay phát vé. | Payment | 04 §3 dòng phụ "hoàn tiền tự động" |
+| BR-PAY-07 | Tổng refund SUCCEEDED + PENDING_MANUAL không vượt amount; amount bỏ trống là phần còn lại. refunded_amount lookup chỉ tính SUCCEEDED; đối soát phải xem cả pending. | Payment | 409 |
+| BR-PAY-08 | Frontend chỉ lấy form SePay qua POST /api/payments/checkout có JWT và kiểm chủ reservation. Kết quả tiền vẫn chỉ qua GET /reservations/{id} (payment_status); không route lookup/refund/simulate/internal cho client. | Gateway (không route `/internal`) | 00 §1, 03 §4 |
 
 ## 6. Bất đồng bộ và chống trùng
 

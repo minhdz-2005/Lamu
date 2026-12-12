@@ -68,6 +68,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/payments/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description PAY-23 / ADR-0012 DEC-35. Only in PAYMENT_PROVIDER_MODE=sepay_sandbox (404 otherwise). Returns the signed SePay sandbox checkout form for the caller's own PENDING payment; the browser submits it to action_url, where SePay shows the transfer QR. Idempotent: one SePay order per payment. The money result still reaches the UI only through the reservation (BR-PAY-08). */
+        post: operations["startSepayCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/payments/{paymentId}/simulate": {
         parameters: {
             query?: never;
@@ -100,6 +117,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/payments/refunds/{refundId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description PAY-23 / ADR-0012 DEC-40: ops confirms a PENDING_MANUAL refund after returning the money outside the system. PENDING_MANUAL -> SUCCEEDED with the bank reference, and RefundCompleted in the same transaction. Same authorization as refunds (payment.refund on EVENT scope). */
+        post: operations["confirmManualRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -110,8 +144,11 @@ export interface components {
         };
         /** @enum {string} */
         PaymentStatus: "PENDING" | "SUCCEEDED" | "FAILED";
-        /** @enum {string} */
-        RefundStatus: "SUCCEEDED" | "FAILED";
+        /**
+         * @description PENDING_MANUAL (PAY-23, ADR-0012 DEC-40): a SePay refund that ops must return outside SePay; no RefundCompleted is emitted for it.
+         * @enum {string}
+         */
+        RefundStatus: "SUCCEEDED" | "FAILED" | "PENDING_MANUAL";
         PaymentDetail: {
             /** Format: uuid */
             payment_id: string;
@@ -161,10 +198,41 @@ export interface components {
             status: "SUCCEEDED" | "FAILED";
             provider_reference: string;
         };
+        SepayCheckoutRequest: {
+            /** Format: uuid */
+            reservation_id: string;
+        };
+        SepayCheckoutField: {
+            name: string;
+            value: string;
+        };
+        SepayCheckoutResponse: {
+            /** Format: uuid */
+            payment_id: string;
+            /** Format: uuid */
+            reservation_id: string;
+            /** @enum {string} */
+            provider: "sepay";
+            /** @enum {string} */
+            action_url: "https://pay-sandbox.sepay.vn/v1/checkout/init";
+            /** @enum {string} */
+            method: "POST";
+            /** @description Hidden form fields in order; signature is last. */
+            fields: components["schemas"]["SepayCheckoutField"][];
+            amount: string;
+            /** @enum {string} */
+            currency: "VND";
+            /** Format: date-time */
+            expires_at: string;
+        };
         RefundPaymentRequest: {
             /** @description Optional decimal string; omits to refund full remaining amount (DEC-04). */
             amount?: string;
             reason?: string;
+        };
+        ConfirmManualRefundRequest: {
+            /** @description Bank transaction reference of the returned transfer */
+            bank_reference: string;
         };
         RefundResponse: {
             /** Format: uuid */
@@ -334,6 +402,70 @@ export interface operations {
             };
         };
     };
+    startSepayCheckout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Required actor UUID verified against Identity payment.refund permission (DEC-09, DEC-10). */
+                "X-User-Id": components["parameters"]["ActorUserIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SepayCheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed SePay checkout form */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SepayCheckoutResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description NOT_FOUND (no payment for this reservation and caller yet, or not sepay_sandbox mode) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PAYMENT_NOT_PENDING (already settled) or RESERVATION_EXPIRED (hold expired by the database clock) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     simulatePayment: {
         parameters: {
             query?: never;
@@ -467,6 +599,90 @@ export interface operations {
                 };
             };
             /** @description CONFLICT (payment not SUCCEEDED, remaining <= 0, or amount exceeds remaining) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UPSTREAM_UNAVAILABLE (Identity authorization check failed) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmManualRefund: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Required actor UUID verified against Identity payment.refund permission (DEC-09, DEC-10). */
+                "X-User-Id": components["parameters"]["ActorUserIdHeader"];
+            };
+            path: {
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmManualRefundRequest"];
+            };
+        };
+        responses: {
+            /** @description Refund confirmed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description FORBIDDEN (missing payment.refund permission on EVENT scope) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description CONFLICT (refund is not PENDING_MANUAL) */
             409: {
                 headers: {
                     [name: string]: unknown;

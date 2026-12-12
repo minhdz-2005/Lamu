@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { Controller, Get, Inject, Module } from "@nestjs/common";
+import { PAYMENT_URL, PaymentsController } from "./routes/payments.controller";
 import { NestFactory } from "@nestjs/core";
 import { type Config, setupHttp, fail } from "@lamu/runtime";
 import { AuthController } from "./routes/auth.controller";
@@ -54,6 +55,7 @@ export async function createGatewayApp(
   eventUrl?: string,
   registrationUrl?: string,
   notificationUrl?: string,
+  paymentUrl?: string,
 ) {
   @Module({
     controllers: [
@@ -70,6 +72,7 @@ export async function createGatewayApp(
       RegistrationsController,
       PublicTicketCatalogController,
       UserNotificationsController,
+      PaymentsController,
     ],
     providers: [
       ProxyService,
@@ -78,6 +81,7 @@ export async function createGatewayApp(
       { provide: EVENT_URL, useValue: eventUrl },
       { provide: REGISTRATION_URL, useValue: registrationUrl },
       { provide: NOTIFICATION_URL, useValue: notificationUrl },
+      { provide: PAYMENT_URL, useValue: paymentUrl },
     ],
   })
   class GatewayModule {}

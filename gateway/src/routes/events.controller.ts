@@ -25,7 +25,7 @@ export function loadEventUrl(env: NodeJS.ProcessEnv): string | undefined {
 
 export function loadUpstreamUrl(
   env: NodeJS.ProcessEnv,
-  name: "EVENT_URL" | "REGISTRATION_URL" | "NOTIFICATION_URL",
+  name: "EVENT_URL" | "REGISTRATION_URL" | "NOTIFICATION_URL" | "PAYMENT_URL",
 ): string | undefined {
   const raw = env[name]?.trim();
   if (!raw) return undefined;

@@ -6,6 +6,7 @@ import { Countdown } from "@/components/Countdown";
 import { Badge, Banner, Button, PaymentBadge, SalesBadge, Skeleton, cx } from "@/components/ui";
 import { authMode } from "@/lib/authMode";
 import { formatDateTime, formatMoney, msLeft } from "@/lib/format";
+import { paymentProvider } from "@/lib/sepayCheckout";
 import type { AvailabilityItem, IssuedTicket, PaymentStatus } from "@/lib/types";
 
 export type BookingPhase =
@@ -39,6 +40,9 @@ export interface BookingView {
   onCancelHold: () => void;
   onReloadAvailability: () => void;
   onCheckAgain: () => void;
+  /** PAY-23: opens the SePay sandbox page (transfer QR) for the held reservation. */
+  onPaySepay?: () => void;
+  paying?: boolean;
 }
 
 function waitLabel(status: PaymentStatus): string {
@@ -167,7 +171,7 @@ export function BookingPanel(view: BookingView) {
 
       {cancelled && (
         <Banner kind="error">
-          Sự kiện đã bị hủy. Bạn đã giữ chỗ/đã mua sẽ được hoàn tiền tự động.
+          Sự kiện đã bị hủy. Nếu bạn đã thanh toán, yêu cầu hoàn tiền sẽ được xử lý theo phương thức thanh toán.
         </Banner>
       )}
 
@@ -219,13 +223,32 @@ export function BookingPanel(view: BookingView) {
             <span className="mono small">{formatMoney(phase.total_amount, phase.currency)}</span>
             <PaymentBadge status={phase.payment_status} />
           </div>
-          <p className="muted small" style={{ margin: 0 }}>
-            {authMode === "mock" ? (
-              <>Chúng tôi đang xử lý giao dịch mock, không cần bấm thêm nút thanh toán.</>
-            ) : (
-              <>Môi trường này chưa có cổng thanh toán, nên chỗ chỉ được giữ tới khi hết hạn rồi tự giải phóng.</>
-            )}
-          </p>
+          {authMode === "real" && paymentProvider === "sepay" && phase.payment_status === "PENDING" && view.onPaySepay ? (
+            <>
+              <Button
+                variant="accent"
+                size="lg"
+                block
+                loading={view.paying}
+                disabled={view.paying}
+                onClick={view.onPaySepay}
+              >
+                {view.paying ? "Đang mở SePay..." : "Thanh toán qua SePay (QR chuyển khoản)"}
+              </Button>
+              <p className="muted small" style={{ margin: 0 }}>
+                Bạn sẽ sang trang SePay để quét mã QR chuyển khoản. Hệ thống tự đối soát với SePay và phát vé
+                khi tiền về; bạn không cần gửi biên lai.
+              </p>
+            </>
+          ) : (
+            <p className="muted small" style={{ margin: 0 }}>
+              {authMode === "mock" ? (
+                <>Chúng tôi đang xử lý giao dịch mock, không cần bấm thêm nút thanh toán.</>
+              ) : (
+                <>Môi trường này chưa có cổng thanh toán, nên chỗ chỉ được giữ tới khi hết hạn rồi tự giải phóng.</>
+              )}
+            </p>
+          )}
           {phase.slow && (
             <Banner kind="warn">Chờ lâu bất thường.</Banner>
           )}

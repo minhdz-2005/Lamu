@@ -478,7 +478,7 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | Related Files                  | root tests/payment-\*.spec.ts; future isolated integration harness                                                                                                           |
 | Risks                          | HIGH; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                                            |
 | Test Cases                     | 24..28,30,37                                                                                                                                                                 |
-| Current Status                 | BLOCKED cho nghiệm thu end-to-end                                                                                                                                            |
+| Current Status | PARTIAL / SANDBOX E2E VERIFIED 2026-12-12: paid success qua Gateway/QR/API → CONFIRMED + vé ISSUED; cancel API → FAILED/RELEASED, quota sold=1 reserved=0 available=4. Free/expiry/event cancel/full compensation/outage/no-oversell E2E NOT RUN; chưa đóng PAY-20. Evidence PAY-23 trong PAYMENT_TEST_PLAN.md. |
 | Definition of Ready            | Kế thừa baseline; DEC-12..21 ACCEPTED theo ADR-0010, vẫn chờ implementation approval và dependency evidence                                                                  |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                             |
 
@@ -538,17 +538,17 @@ Mỗi record dưới đủ19trường yêu cầu bằng nội dung riêng và c�
 | User Story nguồn               | Là Người mua vé, tôi muốn thanh toán qua provider thật.                                                                                                           |
 | Business Value                 | thanh toán qua provider thật.                                                                                                                                     |
 | Priority / Scope / Story Point | P2 / STRETCH / 13                                                                                                                                                 |
-| Sprint gốc / Stage đóng        | Không xếp / DEFERRED                                                                                                                                              |
+| Sprint gốc / Stage đóng | PAY-23 STRETCH được duyệt riêng, sandbox scoped verified 12/12/2026; production DEFERRED |
 | Dependencies nguồn             | 07,13; nhóm duyệt                                                                                                                                                 |
-| Dependencies tinh chỉnh        | 07,13; nhóm duyệt                                                                                                                                                 |
-| Business Rules / Source        | STRETCH; chưa freeze provider contract; Architecture §3.4 STRETCH                                                                                                 |
+| Dependencies tinh chỉnh | PAY-07/10/13/14/15/16; ADR-0012 ACCEPTED theo người dùng; review nhóm còn chờ |
+| Business Rules / Source | ADR-0012 DEC-33..44 ACCEPTED; BR-PAY-02/04/06/07/08 được sửa cho sandbox |
 | Acceptance Criteria nguồn      | Chọn provider sau duyệt; sandbox, webhook xác thực, idempotency, đối chiếu kết quả, không lưu dữ liệu thẻ; test refund và lỗi; không thay MUST.                   |
-| Acceptance Criteria tinh chỉnh | Given provider approval; When webhook/refund sandbox; Then auth/idempotency đúng contract mới; không lưu card data.                                               |
-| Related Files                  | Chưa cho phép tạo file; cần provider decision riêng                                                                                                               |
+| Acceptance Criteria tinh chỉnh | Given sandbox được duyệt; When JWT owner checkout + signed form + polling CAPTURED/APPROVED đúng invoice/amount/currency; Then receipt idempotent + saga phát vé; cancel được xác nhận mới fail; late/cancel capture tạo PENDING_MANUAL; ops confirm mới RefundCompleted; không IPN/card data/tiền production. |
+| Related Files | src/domain/sepay.ts; src/infrastructure/sepay.client.ts, sepay.repository.ts; src/messaging/sepay-reconciler.worker.ts; api/checkout.controller.ts; refund confirm; prisma/migrations; Gateway/Frontend/contracts; tests/payment-sepay-*.spec.ts |
 | Risks                          | MEDIUM; xem findings trong requirements và DEC-12..21 khi liên quan                                                                                               |
-| Test Cases                     | PROPOSED provider cases                                                                                                                                           |
-| Current Status                 | NOT IMPLEMENTED — STRETCH/DEFERRED; provider đề xuất SePay sandbox theo ADR-0012 (PROPOSED 2026-12-10, thay ADR-0011 VNPAY); chờ duyệt, PAY-10 và PAY-13/14 trước |
-| Definition of Ready            | Kế thừa baseline; STRETCH cần approval feature/contract riêng                                                                                                     |
+| Test Cases | payment-sepay-domain/db/http/reconciler, gateway-payment-checkout, payment-refund-confirm-http, frontend sepayCheckout; Evidence PAY-23 browser success + API cancel; refund ngân hàng/production NOT RUN |
+| Current Status | IMPLEMENTED / SCOPED SANDBOX VERIFIED 2026-12-12; người dùng duyệt STRETCH, contract/migration và ADR-0012 ACCEPTED. Polling, JWT checkout/owner check, hosted QR, receipt ledger, manual refund confirm. Key sandbox thật, không tiền production; danh tính người gửi không được API cung cấp; hoàn ngân hàng E2E và production NOT RUN. Xem Evidence PAY-23 và PAYMENT_SEPAY_SANDBOX_EVALUATION.md. |
+| Definition of Ready | Approval feature/contract/migration đã có trong hội thoại; key sandbox do người dùng tự ghi; không suy thành ký nhận của mọi service owner |
 | Definition of Done             | Kế thừa baseline                                                                                                                                                  |
 
 ## PAY-24 — Khởi tạo giao dịch qua REST nội bộ

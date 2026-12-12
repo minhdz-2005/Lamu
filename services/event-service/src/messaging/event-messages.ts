@@ -24,14 +24,11 @@ export const CONSUMER_QUEUES = Object.freeze([
     name: "registration.event-snapshot",
     routes: [ROUTES.EventPublished, ROUTES.EventUpdated, ROUTES.EventCancelled],
   },
-  // Payment has no consumer yet, so its queue carries a message TTL: an
-  // unconsumed backlog ages into payment.event-cancelled.dlq instead of growing
-  // silently forever. The snapshot queue has no TTL because a Registration
-  // restart must not cost events.
+  // Payment consumes this queue (PAY-15) and declares it with the same §3
+  // arguments; an extra x-message-ttl here made its assertQueue fail.
   {
     name: "payment.event-cancelled",
     routes: [ROUTES.EventCancelled],
-    ttlMs: 86_400_000,
   },
 ] as const);
 

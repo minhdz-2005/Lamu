@@ -41,6 +41,9 @@ function assertLocalRefsOnly(value) {
   const notification = readJson(
     path.join(httpBase, "gateway-notification.openapi.json"),
   );
+  const gatewayPayment = readJson(
+    path.join(httpBase, "gateway-payment.openapi.json"),
+  );
 
   for (const doc of [
     identity,
@@ -48,6 +51,7 @@ function assertLocalRefsOnly(value) {
     composition,
     registration,
     notification,
+    gatewayPayment,
     gateway,
     payment,
   ])
@@ -62,6 +66,7 @@ function assertLocalRefsOnly(value) {
       composition,
       registration,
       notification,
+      gatewayPayment,
     ),
     gateway,
   );
