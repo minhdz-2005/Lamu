@@ -25,4 +25,4 @@ COPY tests ./tests
 ENV NODE_ENV=production
 ENV PORT=8080
 EXPOSE 8080
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/main.js"]
