@@ -11,6 +11,14 @@ import {
   SimulateController,
 } from "./api/simulate.controller";
 import type { PaymentLookupRepository } from "./application/lookup-payment";
+import { OPS_REFUNDS, RefundController } from "./api/refund.controller";
+import type {
+  OpsRefundDependencies,
+  RefundAuthorizer,
+} from "./application/ops-refund";
+import type { RefundRepository } from "./application/refund-payment";
+import { IdentityRefundAuthorizer } from "./infrastructure/identity.client";
+import { PostgresRefundRepository } from "./infrastructure/refund.repository";
 import type { SettlementRepository } from "./application/settle-payment";
 import { createReadiness, type Readiness } from "./infrastructure/readiness";
 import { createPaymentDatabase } from "./infrastructure/database";
@@ -22,25 +30,45 @@ export async function createPaymentApp(
   dependencies: Readiness = createReadiness(config),
   settlements?: SettlementRepository,
   lookups?: PaymentLookupRepository,
+  refunds: {
+    readonly authorizer?: RefundAuthorizer;
+    readonly repository?: RefundRepository;
+  } = {},
 ) {
   // The app owns the database client only when it created it.
   const database =
-    settlements && lookups
+    settlements && lookups && refunds.repository
       ? undefined
       : createPaymentDatabase(config.databaseUrl);
   const repository = settlements ?? new PostgresSettlementRepository(database!);
   const reader = lookups ?? new PostgresPaymentLookup(database!);
+  const opsRefunds: OpsRefundDependencies = {
+    lookups: reader,
+    authorizer:
+      refunds.authorizer ??
+      new IdentityRefundAuthorizer(
+        config.identityUrl,
+        config.identityTimeoutMs,
+      ),
+    refunds: refunds.repository ?? new PostgresRefundRepository(database!),
+  };
   class DatabaseLifecycle implements OnApplicationShutdown {
     async onApplicationShutdown() {
       await database?.$disconnect();
     }
   }
   @Module({
-    controllers: [HealthController, SimulateController, PaymentsController],
+    controllers: [
+      HealthController,
+      SimulateController,
+      PaymentsController,
+      RefundController,
+    ],
     providers: [
       { provide: PAYMENT_READINESS, useValue: dependencies },
       { provide: PAYMENT_SETTLEMENTS, useValue: repository },
       { provide: PAYMENT_LOOKUPS, useValue: reader },
+      { provide: OPS_REFUNDS, useValue: opsRefunds },
       { provide: SIMULATE_SECRET, useValue: config.simulateHmacSecret },
       DatabaseLifecycle,
     ],

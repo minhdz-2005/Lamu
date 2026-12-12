@@ -16,6 +16,7 @@ describe("PAY-02 Payment configuration", () => {
     expect(config).toMatchObject({
       port: 8080,
       probeTimeoutMs: 3000,
+      identityTimeoutMs: 3000,
       rateLimit: 100,
       authRateLimit: 20,
       providerMode: "mock",
@@ -45,6 +46,9 @@ describe("PAY-02 Payment configuration", () => {
     ["PORT", "3.5"],
     ["PAYMENT_PROBE_TIMEOUT_MS", "0"],
     ["PAYMENT_PROBE_TIMEOUT_MS", "60001"],
+    ["PAYMENT_IDENTITY_TIMEOUT_MS", "0"],
+    ["PAYMENT_IDENTITY_TIMEOUT_MS", "60001"],
+    ["PAYMENT_IDENTITY_TIMEOUT_MS", "1.5"],
     ["RATE_LIMIT_MAX", "-1"],
     ["AUTH_RATE_LIMIT_MAX", "no"],
     ["PAYMENT_PROVIDER_MODE", "stripe"],
@@ -65,12 +69,14 @@ describe("PAY-02 Payment configuration", () => {
         IDENTITY_URL: "https://identity.example",
         PAYMENT_PROVIDER_MODE: "manual",
         PAYMENT_PROBE_TIMEOUT_MS: "50",
+        PAYMENT_IDENTITY_TIMEOUT_MS: "250",
         RATE_LIMIT_MAX: "10",
       }),
     ).toMatchObject({
       port: 8081,
       providerMode: "manual",
       probeTimeoutMs: 50,
+      identityTimeoutMs: 250,
       rateLimit: 10,
     });
   });

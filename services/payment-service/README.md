@@ -19,6 +19,8 @@ npm run worker -w @lamu/payment
 
 Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Chưa có Compose/rollout worker (PAY-18). Mục PAY-04 bên dưới là lịch sử.
 
+Refund thủ công (PAY-16): `POST /internal/payments/{paymentId}/refund` với header `X-User-Id` (UUID) và body tùy chọn `{amount?, reason?}`. Thứ tự: thiếu/sai `X-User-Id` → 401; path/body sai → 400; payment không có → 404; hỏi Identity `payment.refund` trên scope `EVENT` (`event_id`, `organization_id` lấy từ chính payment, không gọi Event) **trước khi** khóa gì; deny → 403, Identity lỗi/timeout (`PAYMENT_IDENTITY_TIMEOUT_MS`, mặc định 3000) → 502; payment chưa `SUCCEEDED`, vượt phần còn lại hoặc đã hoàn hết → 409. Deny/lỗi không ghi gì. Không có Idempotency-Key (DEC-15): nếu mất response, đọc `GET /internal/payments/{paymentId}` (`refunded_amount`) trước khi gọi lại, vì gọi lại là một refund mới (tổng không bao giờ vượt `amount`).
+
 Replay DLQ thủ công (PAY-17, BR-ASY-04), chỉ cần `RABBITMQ_URL`, mỗi lần tối đa 100 message, mặc định 1:
 
 ```powershell
@@ -121,7 +123,7 @@ Nguồn hợp đồng là [docs/api/catalog.md](../../docs/api/catalog.md). Bả
 | `GET /internal/payments/{paymentId}`                    | Trạng thái một giao dịch                                                                  | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ             |
 | `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát                                 | Lời gọi trong network nội bộ                             | Nội bộ             |
 | `POST /internal/payments/{paymentId}/simulate`          | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm              | Người vận hành demo                                      | Nội bộ             |
-| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền toàn phần hoặc một phần; bản MUST chỉ dùng cho luồng tự động khi sự kiện bị hủy | Lời gọi trong network nội bộ                             | `payment.refund`   |
+| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền thủ công toàn phần hoặc một phần cho ngoại lệ (PAY-16); hủy sự kiện thì refund tự động qua `EventCancelled` (PAY-15) | Người vận hành, lời gọi trong network nội bộ | `payment.refund`   |
 | `GET /healthz`                                          | Liveness: process còn sống; không kiểm dependency                                         | Docker Compose                                           | Không qua cổng vào |
 
 Bốn API trên là toàn bộ phần cổng của service này; frontend không gọi bất kỳ API nào trong số đó trực tiếp.

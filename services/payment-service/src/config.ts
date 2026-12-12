@@ -8,6 +8,8 @@ export interface PaymentConfig {
   readonly mockDelaySeconds: number;
   readonly holdTtlSeconds: number;
   readonly probeTimeoutMs: number;
+  // PAY-16: Identity authorization check; a timeout answers 502.
+  readonly identityTimeoutMs: number;
   readonly rateLimit: number;
   readonly authRateLimit: number;
 }
@@ -73,6 +75,7 @@ export function paymentConfig(env: NodeJS.ProcessEnv): Readonly<PaymentConfig> {
     mockDelaySeconds,
     holdTtlSeconds,
     probeTimeoutMs: integer("PAYMENT_PROBE_TIMEOUT_MS", 3000, 60000),
+    identityTimeoutMs: integer("PAYMENT_IDENTITY_TIMEOUT_MS", 3000, 60000),
     rateLimit: integer("RATE_LIMIT_MAX", 100, 100000),
     authRateLimit: integer("AUTH_RATE_LIMIT_MAX", 20, 100000),
   });

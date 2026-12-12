@@ -43,6 +43,18 @@ describe("PAY-11 simulate is not exposed through the Gateway", () => {
   });
 
   it.each([
+    "/api/payments/{id}/refund",
+    "/api/internal/payments/{id}/refund",
+    "/internal/payments/{id}/refund",
+  ])("answers 404 for the PAY-16 refund POST %s", async (path) => {
+    const response = await request(gateway.getHttpServer())
+      .post(path.replace("{id}", randomUUID()))
+      .set("x-user-id", randomUUID())
+      .send({});
+    expect(response.status).toBe(404);
+  });
+
+  it.each([
     "/api/payments/{id}",
     "/api/payments/by-reservation/{id}",
     "/api/internal/payments/{id}",
