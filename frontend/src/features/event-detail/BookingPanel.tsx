@@ -16,6 +16,7 @@ import { authMode } from "@/lib/authMode";
 import { formatDateTime, formatMoney, msLeft } from "@/lib/format";
 import { paymentProvider } from "@/lib/sepayCheckout";
 import type { CancellationNotice } from "@/lib/sepayCancellation";
+import type { CheckoutPreparationProgress } from "@/lib/checkoutReadiness";
 import type {
   AvailabilityItem,
   IssuedTicket,
@@ -64,6 +65,12 @@ export interface BookingView {
   /** PAY-23: opens the SePay sandbox page (transfer QR) for the held reservation. */
   onPaySepay?: () => void;
   paying?: boolean;
+  checkoutProgress?: CheckoutPreparationProgress | null;
+  checkoutNotice?: string | null;
+  checkoutRetry?: boolean;
+  checkoutRedirecting?: boolean;
+  checkoutRecovery?: boolean;
+  onRecoverCheckout?: () => void;
   confirmingCancellation?: boolean;
   cancellationNotice?: CancellationNotice | null;
   onDismissCancellation?: () => void;
@@ -86,7 +93,7 @@ export function BookingPanel(view: BookingView) {
     cancelled,
     degradedAvailability,
   } = view;
-  const busy = view.submitting || !!view.paying;
+  const busy = view.submitting || !!view.paying || !!view.checkoutRedirecting;
   const locked =
     cancelled ||
     disabled !== null ||
@@ -326,7 +333,8 @@ export function BookingPanel(view: BookingView) {
           </div>
           {authMode === "real" &&
           paymentProvider === "sepay" &&
-          phase.payment_status === "PENDING" &&
+          (phase.payment_status === null ||
+            phase.payment_status === "PENDING") &&
           view.onPaySepay ? (
             <>
               <Button
@@ -337,10 +345,49 @@ export function BookingPanel(view: BookingView) {
                 disabled={busy || view.paymentBlocked}
                 onClick={view.onPaySepay}
               >
-                {view.paying
-                  ? "Đang mở SePay..."
-                  : "Thanh toán qua SePay (QR chuyển khoản)"}
+                {view.checkoutRedirecting
+                  ? "Đang mở SePay…"
+                  : view.paying
+                    ? "Đang chuẩn bị thanh toán…"
+                    : view.checkoutRetry
+                      ? "Thử lại thanh toán cho giữ chỗ này"
+                      : "Thanh toán qua SePay (QR chuyển khoản)"}
               </Button>
+              <div role="status" aria-live="polite" aria-atomic="true">
+                {view.paying && (
+                  <p className="muted small" style={{ margin: 0 }}>
+                    {view.checkoutRedirecting
+                      ? "Đang chuyển đến SePay…"
+                      : "Đang chuẩn bị thanh toán…"}
+                    {view.checkoutProgress && (
+                      <>
+                        {" "}
+                        Lần thử {view.checkoutProgress.attempt}.
+                        {view.checkoutProgress.retryInMs !== null && (
+                          <>
+                            {" "}
+                            Thử lại sau{" "}
+                            {Math.ceil(view.checkoutProgress.retryInMs / 100) /
+                              10}{" "}
+                            giây.
+                          </>
+                        )}
+                      </>
+                    )}
+                  </p>
+                )}
+                {view.checkoutNotice && (
+                  <Banner kind="warn">{view.checkoutNotice}</Banner>
+                )}
+              </div>
+              {view.checkoutRecovery && (
+                <Button
+                  disabled={view.submitting || view.paying}
+                  onClick={view.onRecoverCheckout}
+                >
+                  Kiểm tra giữ chỗ để thử lại
+                </Button>
+              )}
               <p className="muted small" style={{ margin: 0 }}>
                 Bạn sẽ sang trang SePay để quét mã QR chuyển khoản. Hệ thống tự
                 đối soát với SePay và phát vé khi tiền về; bạn không cần gửi

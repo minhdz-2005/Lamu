@@ -87,6 +87,16 @@ bấm Giữ chỗ
 
 Cấm: không gọi trực tiếp Payment hoặc route internal; lệnh checkout/hủy SePay chỉ qua Gateway đã duyệt, không gọi `POST /api/reservations/{id}/confirm` (endpoint nội bộ, saga tự confirm), không bấm "Thanh toán" giả.
 
+### Chuẩn bị checkout SePay (13/12/2026)
+
+Luồng chuẩn bị checkout chỉ tự thử lại khi nhận HTTP 404, với tối đa 6 lần gửi. Các khoảng chờ lần lượt là 500, 1000, 2000, 3000 và 4000 ms, tổng cộng 10,5 giây. Ngân sách 12 giây bao gồm các lệnh POST và khoảng chờ, nên mạng chậm có thể khiến luồng dừng trước lần gửi thứ 6. Khi hết lượt hoặc hết thời gian, người dùng có thể thử lại với cùng giữ chỗ; không tạo giữ chỗ mới hoặc chuyển sang DELETE.
+
+Nút Thử lại sau khi hết lượt hoặc hết ngân sách và đường khôi phục chuyển trang đều đọc GET mới của cùng giữ chỗ trước khi cho phép chuẩn bị checkout tiếp. GET này dùng timeout 10 giây hiện có của API client và nằm ngoài ngân sách 12 giây của helper. Lỗi mạng hoặc form không hợp lệ chỉ hiển thị BookingError; nút thanh toán thông thường có thể bắt đầu lượt chuẩn bị mới mà không qua bước GET dành riêng cho nút Thử lại. Với HTTP 409, luồng đọc lại giữ chỗ bằng GET trong cùng khóa thao tác. Mỗi POST vẫn được backend kiểm tra trạng thái `PENDING` và xử lý invoice theo cơ chế idempotent. Cơ chế làm mới phiên đăng nhập của API client được giữ nguyên và xử lý riêng; giới hạn readiness không có nghĩa là mọi HTTP 401 chỉ dẫn đến một request.
+
+Sau khi gửi form, luồng giữ khóa chặn thao tác đồng thời và hiển thị “Đang mở SePay”. Sau 5 giây, nếu trang vẫn mở, người dùng có thể chọn khôi phục bằng GET mới trước khi thử lại; khi quay về từ BFCache, sự kiện `pageshow` cũng kích hoạt GET để khôi phục. Khi GET xác nhận trạng thái cuối (`CONFIRMED` hoặc `RELEASED`), checkout bị vô hiệu hóa trước khi chờ tải vé. Đồng hồ hết hạn phía client chỉ dừng checkout, không tự chuyển giữ chỗ sang `RELEASED` hoặc xóa con trỏ phục hồi. Luồng hủy vẫn giữ cơ chế thử lại 3 lần, với tổng khoảng chờ 900 ms.
+
+Nút thanh toán hỗ trợ giữ chỗ `HELD` có `payment_status` là `PENDING` hoặc `null`. Vùng `aria-live="polite"` thông báo tiến độ chuẩn bị, lần thử và khoảng chờ; sau khi gửi form, thông báo chuyển thành “Đang mở SePay”. Trong khi chuẩn bị hoặc chờ chuyển trang, thao tác thanh toán và hủy giữ chỗ bị chặn để tránh chạy đồng thời. Hết lượt thử, request lỗi hoặc form trả về muộn không phải là bằng chứng thanh toán thành công hay giữ chỗ đã được giải phóng. Khi GET đã xác nhận trạng thái cuối nhưng vé vẫn đang tải, không được mở thêm checkout.
+
 ## 5. Chờ kết quả thanh toán mock (vé có phí)
 
 ```text
