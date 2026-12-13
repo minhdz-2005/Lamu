@@ -1,65 +1,52 @@
-# Hủy thanh toán SePay qua backend — 13/12/2026
+# Hợp nhất Hủy giữ chỗ với SePay — 13/12/2026
 
-Luồng người mua trên trình duyệt đã chạy thành công với key sandbox phía máy chủ. Không dùng Payment simulate và không chuyển tiền production.
+Đã chạy giao diện thật qua Gateway, PostgreSQL, RabbitMQ và SePay sandbox bằng key phía máy chủ. Không dùng endpoint simulate của Payment, không chuyển tiền ngân hàng production. 20 ảnh là ảnh trình duyệt thật; ảnh tổng hợp log sẽ được ghi nhãn riêng.
 
-## Kết quả đối chiếu
+## Kết quả thực tế
 
-| Bước | Kết quả thực tế |
-|---|---|
-| Giữ chỗ | Vé 2.000 VND, TTL 900 giây, quota ban đầu 3 |
-| Hosted checkout | QR SePay cho invoice LAMUbe56735ddda7469f91ad34e3f21c7d17 |
-| Quay về | Hộp thoại SePay nói chỉ chuyển hướng về nhà bán hàng; Lamu vẫn hiển thị HELD |
-| Xác nhận hủy tại Lamu | POST /api/payments/cancel có JWT → backend gọi SePay rồi đọc lại → 200 CANCELLED |
-| Saga | Payment FAILED/PROVIDER_CANCELLED, đúng một PaymentFailed đã publish; Registration RELEASED/FAILED |
-| Quota sau hủy | capacity3/sold0/reserved0/available3; không có vé, capture hoặc refund |
-| Gọi hủy lại | 200 CANCELLED, không tạo event hoặc giao dịch mới |
-| Đơn đối chứng đã trả | Invoice LAMUe2acbaae0a634a1b952bf646a7879020, CAPTURED/APPROVED, đúng một receipt |
-| Hủy sau khi trả | Backend 409 PAYMENT_NOT_PENDING; UI không còn nút hủy; reservation CONFIRMED và vé còn hiệu lực |
-| Quota cuối | capacity3/sold1/reserved0/available2 |
+| Trường hợp                                            | Kết quả                                                                                                                                                                          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hủy trước khi mở checkout                             | Nút Hủy giữ chỗ → xác nhận → POST payments/cancel trả 200; Payment FAILED, một PaymentFailed đã publish; Registration RELEASED. Không invoice, capture hoặc refund.              |
+| Mở QR, quay lại và reload sự kiện                     | Khôi phục đúng reservation đang HELD; không tạo giữ chỗ mới. Dữ liệu tiền và trạng thái lấy lại từ server.                                                                       |
+| Đóng hộp xác nhận                                     | Không phát lệnh hủy; giữ nguyên chỗ.                                                                                                                                             |
+| Hủy đơn đã mở QR từ trang sự kiện                     | Trước lệnh: SePay AUTHENTICATION_NOT_NEEDED, Payment PENDING. Sau lệnh: SePay CANCELLED, Payment FAILED/PROVIDER_CANCELLED, một PaymentFailed đã publish, Registration RELEASED. |
+| Đơn đối chứng thanh toán thử thành công               | QR → nút giả lập của SePay → CAPTURED → một receipt, PaymentSucceeded đã publish → CONFIRMED và một vé ISSUED.                                                                   |
+| Gọi backend hủy đơn đã trả                            | 409 PAYMENT_NOT_PENDING; receipt/vé giữ nguyên, không refund sai.                                                                                                                |
+| Tồn kho cuối                                          | capacity 3, sold 1, reserved 0, available 2.                                                                                                                                     |
+| Giao diện gọi DELETE reservation trong các lượt SePay | 0 lần.                                                                                                                                                                           |
 
-Reservation hủy: `2f1ab96b-2f9c-475f-9e1b-02e39e93afb1`. Reservation đối chứng: `ae6a5b6a-db3c-4145-a788-3201c4f6ce12`. Giao dịch đối chứng SePay: `d7f77d42-f65c-11f1-8895-0afffe87053b`.
-
-Bộ ảnh 20 ảnh thật và JSON đối chiếu được gửi riêng trong hội thoại/ZIP, không commit ảnh, key hoặc cấu hình riêng.
-
-## Cách xử lý và bảo đảm
-
-- Chỉ người sở hữu reservation mới được gọi; Gateway xác thực JWT và ghi đè identity headers. Người khác/không tìm thấy → cùng 404, không gọi provider.
-- Đây là hủy checkout SePay đã mở. Chưa có invoice → 409 PAYMENT_NOT_READY; không tự chuyển sang luồng hủy giữ chỗ trước checkout.
-- 200 CANCELLED chỉ khi provider đã xác nhận hủy và local failure đã commit. UI vẫn chờ GET reservation để biết đã nhả quota.
-- 202 PROCESSING là kết quả chưa chắc chắn. Không đóng provider, không chuyển FAILED, không hứa đã nhả chỗ. Người mua có thể thử lại; không có cancellation job/intent bền vững mới.
-- Nếu provider hoặc worker xác nhận thu tiền trong cuộc đua, dùng receipt/settlement đã có và trả 409, không làm mất tiền/biên nhận hoặc tự phát lệnh refund sai.
-- HTTP ngoài lock; mutation/outbox dùng event lock → payment row lock → decision clock theo protocol có sẵn. Không migration hoặc event schema mới.
-- Toàn chu kỳ provider dùng chung deadline 2 giây; Gateway cho route hủy 8 giây, frontend proxy 8 giây, browser 10 giây. Timeout là kết quả chưa biết, cần đọc lại/retry; không coi timeout là đã hủy.
+ID và kết quả đối chiếu trong `browser-evidence.json`, `final-api.json`, `local-before/after.json`, `qr-before/after.json`, `paid-after.json`. Không lưu access token, key hoặc form ký trong bằng chứng.
 
 ## Ưu điểm
 
-Nút hủy giờ thực sự điều khiển backend/provider; không còn nhầm liên kết quay về là đã hủy. Có xác nhận trước khi gửi, chặn bấm lặp, và vẫn lấy trạng thái vé/quota từ Registration. Chống cuộc đua capture/cancel bằng đối soát và đọc trạng thái đã commit. Retry không tạo nhiều PaymentFailed.
+- Người mua dùng cùng một nút hủy tại sự kiện trước và sau checkout, có xác nhận và chặn thao tác thanh toán/hủy đồng thời.
+- Hủy trước checkout được ghi nguyên tử, chặn tạo form sau khi hủy. Nếu checkout thắng cuộc đua, backend chuyển sang đối soát provider.
+- Không nhả chỗ dựa trên phản hồi mơ hồ, URL quay về hoặc lỗi mạng. GET reservation vẫn quyết định trạng thái cuối.
+- Quay lại/reload không làm mất đơn đang giữ. Con trỏ chỉ chứa ID, gắn với phiên, sự kiện và tab; dữ liệu tiền lấy từ server.
+- Capture thắng hủy được giữ đúng; sự kiện thất bại không bị phát trùng khi retry.
 
-## Hạn chế và cải thiện
+## Nhược điểm và phương án cải thiện
 
-| Ưu tiên | Hạn chế | Cải thiện / nghiệm thu |
-|---|---|---|
-| P1 | 202 không lưu ý định hủy bền vững; đóng trang có thể cần chờ expiry hoặc thử lại | Nếu cần tự retry hủy trước expiry sau restart, thiết kế cancellation intent có migration được duyệt; test restart/provider outage |
-| P1 | Deadline provider 2s có thể chặt khi mạng chậm; transport timeout vẫn là unknown | Đo p95/p99, bổ sung metric và chính sách retry/backoff; không nhả chỗ dựa trên timeout |
-| P1 | Sau RELEASED giao diện dùng thông báo FAILED chung, chưa thể hiện rõ lý do hủy của người mua | Cải thiện copy/nguồn lý do đã được xác minh; reload vẫn hiển thị đúng, không tin URL |
-| P1 | Nút Hủy giữ chỗ trên trang sự kiện vẫn là luồng Registration hiện hữu; chưa hợp nhất với hủy SePay trên return page | Thiết kế chung khi có nhu cầu; bảo vệ checkout/cancel race, không làm mất khoản nhận muộn. Không coi task này đã đóng khoảng thu tiền sau ReservationReleased (PAY-22) |
-| P0 trước tiền thật | Chưa kiểm chứng production, dữ liệu người gửi và hoàn tiền ngân hàng | Review production riêng, audit hoàn tiền và đối soát; không mở live bằng đổi key/host |
+| Ưu tiên          | Quan sát / giới hạn                                                                                                                                                                                | Phương án và tiêu chí nghiệm thu                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1               | Checkout đơn đối chứng từng trả 404 do Payment chưa nhận xong ReservationCreated. Ba lần thử với tổng thời gian chờ retry 900 ms (chưa tính thời gian request) chưa đủ; bấm lại sau đó thành công. | Hiển thị rõ “Đang chuẩn bị thanh toán”, dùng backoff có giới hạn theo thời gian và nút thử lại; test độ trễ event, không tạo reservation mới hoặc đổi sang DELETE.      |
+| P1               | 202 chưa lưu ý định hủy bền vững; đóng trang có thể cần thử lại hoặc chờ expiry.                                                                                                                   | Thiết kế intent/retry job riêng nếu được duyệt migration; test restart, provider outage, capture đến trong khi retry. Không hứa tự hủy trước expiry khi chưa có intent. |
+| P1               | Giới hạn provider 2 giây có thể chặt khi mạng chậm.                                                                                                                                                | Đo p95/p99 và tuổi outbox, theo dõi PROCESSING/timeout; điều chỉnh ngân sách theo số đo, giữ nguyên nguyên tắc unknown không nhả chỗ.                                   |
+| P2               | Con trỏ phục hồi chỉ trong cùng tab/phiên. Hook mới có test helper và browser flow; chưa có bộ test hook điều phối đầy đủ mọi thứ tự response.                                                     | Bổ sung test hook với poll/restore/cancel/checkout chồng nhau; xác định chính sách phục hồi nhiều tab trước khi mở rộng lưu trữ.                                        |
+| Trước production | Đây là tiền thử; chưa xác minh người chuyển khoản, chuyển tiền ngân hàng thật hoặc hoàn tiền ngân hàng E2E. Audit actor/thời điểm ops xác nhận hoàn tiền chưa lưu bền vững từ baseline.            | Review production, audit hoàn tiền và đối soát riêng; không suy danh tính người gửi từ tên nhà bán hàng trên QR.                                                        |
 
-Tranh chấp chính xác capture/cancel, provider lỗi/chờ/missing, recovery closure và concurrent cancels được kiểm bằng app + PostgreSQL thật với provider điều khiển trong test. Sandbox browser chứng minh nhánh hủy pending và từ chối hủy đơn đã trả; không tuyên bố đã tái tạo cuộc đua ngân hàng thật.
+PAY-22 tự động bù trừ toàn bộ trường hợp ReservationReleased và toàn bộ PAY-20 chưa được tuyên bố hoàn tất. Không thêm migration trong lượt hợp nhất này.
 
-## Test và trạng thái bàn giao
+## Kiểm chứng và bàn giao
 
-Focused GREEN 74 test; frontend 66/66. RED API có 9 failure 404 trước khi nối controller; RED client 5 failure do còn che HTTP401/403/408/429 và bỏ signal; unit RED thiếu use case trước implementation; frontend/Gateway có RED riêng. Mutation C1..C7: 7/7 bị bắt bằng assertion, source khôi phục nguyên byte trước build sandbox. Review đọc mã không có HIGH/CRITICAL trong đường đã rà.
+Focused backend GREEN 34/34. Mutation backend: 6/6 bị bắt; hai mutation sống sót ở lượt đầu đã dẫn đến bổ sung test invoice-only trực tiếp và owner thay đổi khi chờ khóa, sau đó đều bị bắt. Frontend mutation 3/3 bị bắt bằng assertion, khôi phục nguyên byte. Kiểm tra source không phát hiện HIGH/CRITICAL trong đường đã rà.
 
-Checkout 54 suites/736 tests PASS (Payment coverage statements/branches/functions/lines 95.43/92.50/96.29/96.41); DB 49 suites/700 tests PASS (95.30/92.17/96.29/96.27). Contracts, workspace typecheck, format, diff, frontend typecheck, frontend 66/66 và build real+sepay PASS. test:m1: 97 suites PASS, một suite skipped từ baseline; 977 PASS/3 skipped (global 90.70/86.76/87.67/91.75). Chạy tuần tự một lượt; không hạ ngưỡng hoặc thêm skip. Audit: 0 CRITICAL, 3 HIGH, 18 MODERATE và 1 LOW; các cảnh báo phụ thuộc vẫn còn mở. Stack sandbox vừa chạy đã dọn 0 container/network/volume đúng project; không xóa .env, không đụng hotel hoặc stack demo.
+Gates tuần tự PASS: checkout 748, DB 712, m1 989 và frontend 83; contracts, workspace/frontend typecheck, format, diff và build real+sepay PASS. Coverage Payment checkout 95.38 / 92.5 / 96.34 / 96.51; DB 95.25 / 92.18 / 96.34 / 96.37; global m1 90.74 / 86.85 / 87.72 / 91.84. Log m1: 3 skipped, 989 passed, 992 total; 1 skipped, 97 passed, 97 of 98 total. Không hạ ngưỡng hoặc thêm skip. Audit hiện tại: 0 CRITICAL, 3 HIGH, 18 MODERATE, 1 LOW; các cảnh báo phụ thuộc giữ nguyên và chưa được xử lý trong task này. Project thử nghiệm đã dọn sạch: 0 container, network và volume theo `cleanup.json`.
 
-## Đối chiếu bổ sung trước/sau backend
+[Bằng chứng chi tiết và checkpoint lịch sử](PAYMENT_TEST_PLAN.md#evidence-pay-23--hợp-nhất-hủy-giữ-chỗ--2026-12-13). Bộ ảnh và JSON được gửi riêng, không commit vào repo.
 
-Một lượt stack mới, chỉ thêm bằng chứng trên cùng mã đã qua gate. Reservation `6ae70654-3eae-428c-b2bd-b86d763d39b0`, invoice `LAMU02d9d5c474924bde82ca6d20b65e6149`:
+### Hồi quy phản hồi vé đến muộn
 
-1. Mở QR SePay rồi đi tới return URL do checkout cung cấp, **không bấm hủy trên SePay**.
-2. API trước lệnh: AUTHENTICATION_NOT_NEEDED, Payment PENDING, provider chưa đóng, 0 capture, outbox rỗng.
-3. Bấm Xác nhận hủy trên Lamu → POST Gateway → 200 CANCELLED.
-4. API sau lệnh: SePay CANCELLED, Payment FAILED/PROVIDER_CANCELLED, provider đóng, 0 capture, đúng một PaymentFailed đã publish; Registration RELEASED/FAILED; quota3/0/0/3.
+Bổ sung sau lượt gate chính: hai yêu cầu lấy vé cho giữ chỗ cũ được giữ chờ; hoàn tất một yêu cầu, đặt vé miễn phí mới, rồi trả phản hồi cũ còn lại. Lượt RED thực sự thất bại bằng assertion vì vé mới bị ghi đè; sau khi xóa activeReservation và cập nhật phaseRef đồng bộ trước success mới, lượt GREEN PASS. Đây là browser fixture local điều khiển phản hồi, tách khỏi 20 ảnh và dữ liệu SePay sandbox thật. Không dùng nó để tuyên bố toàn bộ free E2E qua các service đã chạy. Backend không đổi sau gate; các kiểm tra frontend sau sửa được lưu riêng.
 
-Bốn ảnh 17–20 và JSON before/after/command/saga bổ sung bằng chứng backend chủ động đổi trạng thái provider, tách khỏi liên kết quay về của SePay. Lượt này có dữ liệu riêng với lượt hai đơn ở trên; không trộn quota của hai lượt.
+Sau bản sửa frontend bổ sung: typecheck, 83/83 unit, build real+SePay, contracts, format/diff và 29 kiểm thử runbook/discovery/Gateway đều PASS. Backend không đổi so với lượt gate chính. Browser fixture ban đầu không dựng được CSS trong thư mục tạm; các lỗi setup được tách khỏi lượt RED assertion hợp lệ và GREEN trên frontend local trực tiếp. Log tại Temp/lamu-unified-cancel/post-fix và synthetic-booking-race; không nới timeout/assertion của các suite hiện hữu.

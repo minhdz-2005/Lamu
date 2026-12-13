@@ -71,7 +71,7 @@ test("provider confirmation waits for reservation release; processing offers a r
     kind: "ok",
     retry: false,
     message:
-      "SePay đã xác nhận hủy thanh toán. Đang chờ cập nhật giải phóng chỗ.",
+      "Yêu cầu hủy thanh toán đã được xác nhận. Đang chờ cập nhật giải phóng chỗ.",
   });
   assert.deepEqual(cancellationNotice("PROCESSING"), {
     kind: "warn",

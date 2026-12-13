@@ -1,4 +1,4 @@
-# ADR 0012: Cổng thanh toán SePay sandbox (`DEC-33` – `DEC-44`)
+# ADR 0012: Cổng thanh toán SePay sandbox (`DEC-33` – `DEC-45`)
 
 - **Trạng thái:** ACCEPTED cho phạm vi sandbox được người dùng phê duyệt trong hội thoại Payment; chưa phải ký nhận của mọi service owner hoặc chấp thuận production.
 - **Ngày:** 2026-12-10; cập nhật 2026-12-13 (Asia/Saigon).
@@ -75,6 +75,12 @@ Browser E2E do agent thực hiện ngày 12/12/2026: QR 2.000 VND → nút Giả
 Relay/Registration saga và late/cancel refund là phụ thuộc của mode. Chưa đóng toàn PAY-20: free, expiry, event cancel, no-oversell, broker-outage/full compensation chưa chạy đủ E2E. Manual refund confirmation có test app + PG/Identity stub, chưa có chuyển hoàn ngân hàng E2E.
 
 Production cần quyết định riêng về key/host, audit hoàn, dữ liệu người gửi, cảnh báo, hạn API, timeout toàn response và kiểm thử tải. Không mở production chỉ bằng đổi URL/key.
+
+### DEC-45 — Hợp nhất hủy tại sự kiện và trước checkout (13/12/2026)
+
+Mode SePay dùng POST Gateway payments/cancel cho cả EventDetail và return, có xác nhận; không fallback Registration DELETE khi provider lỗi/missing/unknown. Chưa checkout chỉ được đóng sau khi khóa event→owned payment và kiểm lại cả provider_order_ref/checkout_started_at, capture và tombstone. Failure, closure và canonical PaymentFailed cùng transaction, event cancellation giữ ưu tiên và không phát PaymentFailed. Chỉ transition thật mới ghi outbox; retry giữ nguyên lý do. Nếu checkout đã bắt đầu trong cuộc đua, đọc lại owner-scoped và chuyển provider protocol, không nhả chỗ sớm. Không migration/intent bền vững mới.
+
+Frontend chia sẻ flight gate đồng bộ, loại response cũ theo phiên/event/reservation/mount; GET reservation quyết định final. Con trỏ sessionStorage chỉ ID, gắn generation+slug+event, được kiểm bằng server và catalog loại vé trước restore; chưa rõ kết quả thì chặn tạo hold mới. Mock/manual giữ luồng cũ. Sandbox ba đơn và test DB khóa có điều khiển được ghi trong Evidence hợp nhất; không coi là đóng PAY-22, toàn PAY-20 hoặc production.
 
 ## Phương án đã cân nhắc
 

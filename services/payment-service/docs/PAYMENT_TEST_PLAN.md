@@ -995,7 +995,6 @@ Ma trận sau bổ sung: 39 PASS, 7 một phần (26, 27, 28, 30, 37, 39, 46), 2
 
 Gates (2026-12-11, tuần tự một lần): `test:payment:checkout` 47 suites / 648 test (coverage Payment 95.54/93.10/95.91/95.93); `test:payment:db` 42 / 612; `contracts:check`, `typecheck`, `format:check`, `git diff --check`, frontend build `NEXT_PUBLIC_AUTH_MODE=real`: PASS; `test:m1` 89 suites, 877 pass, 3 skipped có từ trước (global 89.81/85.49/86.65/90.70; `services/payment-service/src` 98.43/94.54/100/98.33).
 
-
 ## Evidence PAY-23 — SePay sandbox và PAY-20 một phần — 2026-12-12
 
 Người dùng duyệt riêng SePay sandbox, polling (không IPN/tunnel), Gateway JWT checkout, TTL 900, PENDING_MANUAL và contract/migration; tự ghi key vào .env. Agent không đọc/in file. Chọn sandbox, không có chuyển tiền ngân hàng production.
@@ -1027,31 +1026,30 @@ Probe body chậm cục bộ: timeout 100 ms ngắt đọc JSON sau khoảng 107
 
 Pre-push wrapper lần 1: 943 PASS/1 FAIL/3 skipped (94 suites PASS, 1 failed, 1 skipped). Test p4-env khởi động Identity/Gateway vượt timeout con 10 giây, status null thay vì1; không lỗi Payment. Không nới timeout/assertion, không sửa source; chạy focused lại p4-env nguyên test: 3/3 PASS (5.531s). Wrapper lần1 dọn PG/Mailpit riêng và không push; cần chạy lại full wrapper.
 
-
 ## Evidence PAY-23 follow-up — Hủy checkout qua backend — 2026-12-13
 
 Người dùng yêu cầu triển khai tiếp chức năng hủy qua backend, kiểm thử sandbox và chụp toàn bộ quy trình. Bằng chứng thuộc nhánh `codex/payment-sepay-cancel`, tách từ `014a8b1` (#37); chưa nhập `main` tại `3d47c26` hoặc Notification #36. Phần hủy không thêm migration hoặc thay đổi event schema. Không đọc hoặc in tệp `.env`; Compose sử dụng khóa sandbox do người dùng đã cấu hình. Không sử dụng tiền production hoặc xác minh danh tính người gửi qua ngân hàng.
 
 ### TDD, mutation và review
 
-| Phạm vi | Bằng chứng RED → GREEN |
-| --- | --- |
-| Unit | RED vì chưa có use case (`module missing`) → 12 kiểm thử PASS. |
-| API app và PostgreSQL | RED: 9 kiểm thử thất bại với HTTP `404`, 1 PASS trước khi nối controller → 10 PASS. |
-| Provider client | RED: 5 kiểm thử thất bại do che lỗi HTTP `401`/`403`/`408`/`429` và bỏ qua shared abort signal → 19 PASS. |
-| Gateway | RED: 5 kiểm thử thất bại với HTTP `404`, 5 kiểm thử checkout PASS → 11 PASS, gồm contract và deadline. |
-| Frontend | Policy RED → 7 kiểm thử mới PASS; tổng frontend 66 PASS. |
-| Focused trước mutation | 7 suites, 74 kiểm thử PASS. |
+| Phạm vi                | Bằng chứng RED → GREEN                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| Unit                   | RED vì chưa có use case (`module missing`) → 12 kiểm thử PASS.                                            |
+| API app và PostgreSQL  | RED: 9 kiểm thử thất bại với HTTP `404`, 1 PASS trước khi nối controller → 10 PASS.                       |
+| Provider client        | RED: 5 kiểm thử thất bại do che lỗi HTTP `401`/`403`/`408`/`429` và bỏ qua shared abort signal → 19 PASS. |
+| Gateway                | RED: 5 kiểm thử thất bại với HTTP `404`, 5 kiểm thử checkout PASS → 11 PASS, gồm contract và deadline.    |
+| Frontend               | Policy RED → 7 kiểm thử mới PASS; tổng frontend 66 PASS.                                                  |
+| Focused trước mutation | 7 suites, 74 kiểm thử PASS.                                                                               |
 
-| Mutation | Thay đổi cố ý | Số assertion failures |
-| --- | --- | --- |
-| C1 | Bỏ điều kiện chủ sở hữu trong SQL. | 1 |
-| C2 | Chốt hủy khi kết quả provider còn chưa chắc chắn. | 3 |
-| C3 | Bỏ kiểm tra capture trong dữ liệu local. | 1 |
-| C4 | Dùng snapshot cũ thay cho trạng thái đã commit. | 2 |
-| C5 | Che lỗi xác thực hoặc throttling của provider. | 4 |
-| C6 | Bỏ kiểm tra danh tính đã xác thực. | 1 |
-| C7 | Cho UI hủy payment đã final. | 1 |
+| Mutation | Thay đổi cố ý                                     | Số assertion failures |
+| -------- | ------------------------------------------------- | --------------------- |
+| C1       | Bỏ điều kiện chủ sở hữu trong SQL.                | 1                     |
+| C2       | Chốt hủy khi kết quả provider còn chưa chắc chắn. | 3                     |
+| C3       | Bỏ kiểm tra capture trong dữ liệu local.          | 1                     |
+| C4       | Dùng snapshot cũ thay cho trạng thái đã commit.   | 2                     |
+| C5       | Che lỗi xác thực hoặc throttling của provider.    | 4                     |
+| C6       | Bỏ kiểm tra danh tính đã xác thực.                | 1                     |
+| C7       | Cho UI hủy payment đã final.                      | 1                     |
 
 Kết quả: **7/7 mutations bị phát hiện (`killed`)** bằng assertion failures, không chỉ bằng lỗi biên dịch. Các tệp được khôi phục nguyên byte trong `finally`; source đã khôi phục được build sandbox và qua toàn bộ gates GREEN. Không thêm skip, nới assertion hoặc hạ ngưỡng coverage.
 
@@ -1063,16 +1061,16 @@ Review đọc code không phát hiện HIGH/CRITICAL còn lại trên các đư�
 
 Lượt chính sử dụng Registration, reservation, AMQP, Payment và Gateway thật cùng khóa sandbox:
 
-| Luồng | Định danh | Kết quả quan sát |
-| --- | --- | --- |
-| Hủy checkout | Reservation `2f1ab96b-2f9c-475f-9e1b-02e39e93afb1`; invoice `LAMUbe56735ddda7469f91ad34e3f21c7d17` | UI nhận `200 CANCELLED` → Payment `FAILED`, lý do `PROVIDER_CANCELLED` → đúng một `PaymentFailed` được publish → Registration `RELEASED`. Không có capture, refund hoặc ticket. Quota: `3/0/0/3`. Retry trả `200`, không thêm event. |
+| Luồng                   | Định danh                                                                                                                                              | Kết quả quan sát                                                                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Hủy checkout            | Reservation `2f1ab96b-2f9c-475f-9e1b-02e39e93afb1`; invoice `LAMUbe56735ddda7469f91ad34e3f21c7d17`                                                     | UI nhận `200 CANCELLED` → Payment `FAILED`, lý do `PROVIDER_CANCELLED` → đúng một `PaymentFailed` được publish → Registration `RELEASED`. Không có capture, refund hoặc ticket. Quota: `3/0/0/3`. Retry trả `200`, không thêm event.             |
 | Đối chứng đã thanh toán | Reservation `ae6a5b6a-db3c-4145-a788-3201c4f6ce12`; invoice `LAMUe2acbaae0a634a1b952bf646a7879020`; transaction `d7f77d42-f65c-11f1-8895-0afffe87053b` | SePay `CAPTURED`/`APPROVED` → đúng một capture và một `PaymentSucceeded` được publish → reservation `CONFIRMED`, ticket `ISSUED`. API hủy trả `409 PAYMENT_NOT_PENDING`; UI không còn nút hủy và vé được giữ nguyên. Quota cuối lượt: `3/1/0/2`. |
 
 Lượt bổ sung **không bấm nút hủy của nhà cung cấp**: quay về return URL, ghi nhận trạng thái provider trước khi xác nhận hủy trên UI Lamu. Reservation `6ae70654-3eae-428c-b2bd-b86d763d39b0`, invoice `LAMU02d9d5c474924bde82ca6d20b65e6149` có kết quả:
 
-| Thời điểm | Provider và Payment | Saga và quota |
-| --- | --- | --- |
-| Trước lệnh backend | Provider `AUTHENTICATION_NOT_NEEDED`; Payment `PENDING`, provider chưa đóng; 0 capture, outbox rỗng. | Chưa có kết quả hủy. |
+| Thời điểm                 | Provider và Payment                                                                                                          | Saga và quota                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Trước lệnh backend        | Provider `AUTHENTICATION_NOT_NEEDED`; Payment `PENDING`, provider chưa đóng; 0 capture, outbox rỗng.                         | Chưa có kết quả hủy.                               |
 | Sau xác nhận trên UI Lamu | `200 CANCELLED`; provider `CANCELLED`; Payment `FAILED`, provider đã đóng; 0 capture, đúng một `PaymentFailed` được publish. | Registration `RELEASED`/`FAILED`; quota `3/0/0/3`. |
 
 Lượt bổ sung chứng minh backend chủ động đổi trạng thái provider, không suy kết quả từ query string hoặc hộp thoại của nhà cung cấp. Lượt này chạy image cùng source; source không đổi từ sau các gates, ngoại trừ tài liệu và metadata. Hai lượt dùng dữ liệu riêng; không gộp quota. Các số quota được giữ theo thứ tự của bằng chứng từng lượt.
@@ -1089,13 +1087,13 @@ Các project được nhận diện đúng bằng label/prefix và dọn sau t�
 
 Coverage trong bảng theo thứ tự **statements / branches / functions / lines**:
 
-| Gate | Kết quả | Coverage (%) |
-| --- | --- | --- |
-| Checkout | 54 suites, 736 kiểm thử PASS. | Payment: `95.43 / 92.50 / 96.29 / 96.41` |
-| DB | 49 suites, 700 kiểm thử PASS. | Payment: `95.30 / 92.17 / 96.29 / 96.27` |
-| `test:m1` | 97 suites PASS; 1 suite skipped từ baseline. 977 kiểm thử PASS, 3 skipped. | Toàn bộ gate: `90.70 / 86.76 / 87.67 / 91.75` |
-| Frontend | 66/66 kiểm thử PASS; typecheck và build với cấu hình real + SePay PASS. | Không suy rộng từ coverage backend. |
-| Kiểm tra khác | Contracts, workspace typecheck, format và diff PASS. | Không áp dụng. |
+| Gate          | Kết quả                                                                    | Coverage (%)                                  |
+| ------------- | -------------------------------------------------------------------------- | --------------------------------------------- |
+| Checkout      | 54 suites, 736 kiểm thử PASS.                                              | Payment: `95.43 / 92.50 / 96.29 / 96.41`      |
+| DB            | 49 suites, 700 kiểm thử PASS.                                              | Payment: `95.30 / 92.17 / 96.29 / 96.27`      |
+| `test:m1`     | 97 suites PASS; 1 suite skipped từ baseline. 977 kiểm thử PASS, 3 skipped. | Toàn bộ gate: `90.70 / 86.76 / 87.67 / 91.75` |
+| Frontend      | 66/66 kiểm thử PASS; typecheck và build với cấu hình real + SePay PASS.    | Không suy rộng từ coverage backend.           |
+| Kiểm tra khác | Contracts, workspace typecheck, format và diff PASS.                       | Không áp dụng.                                |
 
 Các gates chạy tuần tự một lượt; không hạ ngưỡng hoặc thêm skip. Audit ghi nhận từ baseline: `0 critical / 3 HIGH / 18 moderate / 1 low`; không coi gates PASS là đã xử lý các cảnh báo audit này.
 
@@ -1108,3 +1106,44 @@ Logs nằm tại `Temp/lamu-sepay-cancel/gates`. Các bằng chứng RED/GREEN v
 - Nút “Hủy giữ chỗ” tại EventDetail vẫn thuộc Registration, tách biệt với lệnh hủy checkout này; khoảng trống PAY-22 chưa được đóng.
 - Chưa chạy exact race trên ngân hàng thật, outage production, load, xác minh danh tính người gửi hoặc E2E hoàn tiền ngân hàng. Sandbox thực chứng minh hủy order đang chờ và từ chối hủy order đã trả tiền; race/recovery được kiểm bằng PostgreSQL thật và provider điều khiển.
 - Không tuyên bố sẵn sàng production hoặc đóng toàn bộ PAY-20; PAY-20 vẫn PARTIAL.
+
+## Evidence PAY-23 — Hợp nhất Hủy giữ chỗ — 2026-12-13
+
+Checkpoint này thay thế các giới hạn ở checkpoint trước: nút Hủy giữ chỗ tại EventDetail không còn chỉ gọi Registration trong mode SePay; hủy trước checkout không còn mặc định trả `409 PAYMENT_NOT_READY` khi chưa có invoice. Các mục Evidence trước được giữ làm lịch sử. Phạm vi này không đóng PAY-22 hoặc toàn bộ PAY-20.
+
+### RED, GREEN và mutation
+
+Lượt backend HTTP RED đầu tiên có fixture tombstone dùng sai cột, sau đó đã sửa. Lượt RED sau khi sửa fixture có 4 FAIL / 10 PASS vì hủy trước checkout vẫn trả 409. Bộ kiểm thử backend tập trung cuối cùng đạt GREEN 34/34, bao gồm: hủy cục bộ, hủy đồng thời và lặp lại, rollback khi ghi outbox lỗi, ưu tiên tombstone hủy sự kiện, từng marker checkout tồn tại riêng, checkout thắng cuộc đua và chủ sở hữu thay đổi trong lúc chờ khóa event, chặn capture, kết quả provider chưa rõ và cuộc đua với thanh toán thành công. Các kiểm tra marker và chủ sở hữu được gọi trực tiếp trên PostgreSQL thật; không nới timeout hoặc assertion. Frontend RED ban đầu do thiếu module, sau đó thiếu các export mới; bằng chứng chỉ có trong đầu ra công cụ, không có tệp log RED gốc và không được tính là RED do assertion. Kiểm thử bổ sung cho chặn thao tác đồng thời có implementation từ trước nên PASS ngay.
+
+Mutation backend lượt đầu bắt được 4/6 lỗi cố ý; hai mutation bỏ kiểm tra invoice và chủ sở hữu dưới khóa chưa bị bắt vì bộ test chưa gọi trực tiếp đúng đường. Sau khi bổ sung test, cả 2/2 mutation còn lại đều bị bắt bằng assertion, đạt tổng cộng 6/6. Frontend bắt được 3/3 mutation bằng assertion: fallback DELETE, chặn thao tác đồng thời và kiểm tra phiên/sự kiện; không tính lỗi biên dịch là bắt được mutation. Source được khôi phục nguyên byte; bộ frontend tập trung đạt 17/17.
+
+Review backend trên source đã khôi phục không phát hiện HIGH, CRITICAL hoặc MEDIUM có ảnh hưởng đáng kể trong đường đã rà. Review frontend ghi nhận một MEDIUM: kết quả lấy vé đang chờ của giữ chỗ cũ có thể ghi đè màn hình thành công của lần đặt vé miễn phí mới. Test trình duyệt local với phản hồi điều khiển đã tái hiện bằng AssertionError: kết quả lấy vé cũ ghi đè vé miễn phí mới. Sau khi xóa activeReservation và cập nhật phaseRef đồng bộ ở nhánh miễn phí, lượt GREEN PASS. Đây là fixture local riêng, không phải bằng chứng SePay hay toàn bộ free E2E qua các service. Bản sửa frontend này được bổ sung sau gate m1; backend không đổi, frontend được kiểm tra lại riêng trước commit. Đã có kiểm thử helper và lượt trình duyệt quay lại, tải lại, hủy; chưa có bộ kiểm thử hook bao phủ đầy đủ mọi thứ tự phản hồi.
+
+### Browser SePay sandbox thực
+
+| Nhánh              | Đối chiếu                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Trước checkout     | Reservation `b50dfc75-b202-4a4f-b468-508407bd928a`: chưa có invoice, Payment `PENDING` → lệnh hủy từ UI trả 200 → `FAILED / PROVIDER_CANCELLED`, một `PaymentFailed` đã publish → Reservation `RELEASED`; không có capture hoặc refund.                                                                                                                            |
+| Sau QR             | Reservation `c6560aa5-e7d3-418e-9d8f-a6372c5aa8ec`, invoice `LAMUd8ccb97d5f9a419d98ae376dd72fef3e`: quay lại và tải lại vẫn khôi phục đúng đơn `HELD`; đóng hộp xác nhận không gửi POST hủy. Provider `AUTHENTICATION_NOT_NEEDED` → hủy tại EventDetail trả 200 → provider `CANCELLED`, Payment `FAILED` → Reservation `RELEASED`; một `PaymentFailed` đã publish. |
+| Đã thanh toán      | Reservation `37de1158-f536-4a4b-8a91-077c45ed652d`, invoice `LAMU9fe04d360a934909bbc889d46ef72a5b`: nút giả lập của SePay → `CAPTURED` → một capture và `PaymentSucceeded` → Reservation `CONFIRMED`, vé `ISSUED`. Lệnh hủy trả `409 PAYMENT_NOT_PENDING`, giữ nguyên vé và receipt; không có refund.                                                              |
+| Tồn kho và request | `capacity = 3`, `sold = 1`, `reserved = 0`, `available = 2`; không có request DELETE reservation, có 3 POST tạo reservation cho 3 đơn. GET cuối ghi nhận hai đơn `RELEASED / FAILED`, một đơn `CONFIRMED / SUCCEEDED`.                                                                                                                                             |
+
+Có 20 ảnh UI thật cùng JSON đã loại dữ liệu nhạy cảm, gallery và báo cáo tại `C:/Users/NGOCTHAO/.codex/visualizations/2026/12/12/01a26a63-fc7e-7280-b9bd-d9bbb9165614/unified-hold-cancel-2026-12-13`. Ảnh 16a ghi nhận checkout trả 404 sau 3 lần gọi, với tổng thời gian chờ giữa các lần là 900 ms, do Payment chưa tạo xong bản ghi; bấm thử lại sau đó thành công. Không che lỗi hoặc tạo giữ chỗ mới. Nhánh QR không bấm hủy tại SePay; backend đã chuyển provider từ trạng thái chờ sang `CANCELLED`. Không dùng endpoint simulate của Payment; chưa kiểm chứng tiền production, danh tính người gửi hoặc hoàn tiền ngân hàng E2E.
+
+Project thử nghiệm `lamu-unified-cancel-1797135428658` đã được dọn, còn 0 container, 0 network và 0 volume. Lần dọn đầu thất bại an toàn khi compose down chưa hoàn tất; thử lại sau khi dừng xong đạt PASS. Không dùng `down -v`, không tác động stack hotel, không đọc hoặc in tệp môi trường.
+
+### Gate tuần tự
+
+| Gate     | Kết quả                                                                                      | Coverage statements/branches/functions/lines |
+| -------- | -------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Checkout | 54/54 suite PASS; 748/748 test PASS                                                          | 95.38 / 92.5 / 96.34 / 96.51                 |
+| DB       | 49/49 suite PASS; 712/712 test PASS                                                          | 95.25 / 92.18 / 96.34 / 96.37                |
+| m1       | 97 suite PASS, 1 suite skipped (98 tổng cộng); 989 test PASS, 3 test skipped (992 tổng cộng) | Toàn cục: 90.74 / 86.85 / 87.72 / 91.84      |
+| Frontend | 83 test PASS; typecheck và build với real + SePay PASS                                       | Không suy coverage frontend từ backend       |
+| Khác     | Contracts, workspace typecheck, format và git diff check PASS                                | Không áp dụng                                |
+
+Log nằm tại `Temp/lamu-unified-cancel/gates` và các tệp GREEN/mutation tương ứng. Mười kiểm tra tuần tự đã PASS tại checkpoint này. Không hạ ngưỡng coverage, bỏ test hoặc nới assertion; các skip hiện hữu được giữ nguyên theo log m1. Tài liệu được cập nhật sau lượt gate; kiểm tra format, diff và 29 test docs guard/discovery/Gateway sau chỉnh sửa đã PASS. Các số liệu backend thuộc lượt gate chính; bản sửa race vé miễn phí được kiểm bằng browser RED/GREEN và lượt frontend riêng được ghi bên dưới.
+
+Audit hiện tại không đổi: 0 CRITICAL, 3 HIGH, 18 MODERATE và 1 LOW; các cảnh báo phụ thuộc vẫn còn mở. Kết quả commit, push và PR chỉ được ghi ở bàn giao sau khi thực hiện; không suy PASS từ việc tiến trình nền đã thoát. `202` vẫn là kết quả chưa rõ, không lưu ý định hủy bền vững. Con trỏ phục hồi chỉ có phạm vi cùng tab và phiên. Toàn bộ các luồng E2E vé miễn phí, hết hạn, hủy sự kiện, không bán vượt tồn kho, mất kết nối, production và hoàn tiền ngân hàng vẫn NOT RUN.
+
+Sau bản sửa frontend bổ sung: typecheck, 83/83 unit, build real+SePay, contracts, format/diff và 29 kiểm thử runbook/discovery/Gateway đều PASS. Backend không đổi so với lượt gate chính. Browser fixture ban đầu không dựng được CSS trong thư mục tạm; các lỗi setup được tách khỏi lượt RED assertion hợp lệ và GREEN trên frontend local trực tiếp. Log tại Temp/lamu-unified-cancel/post-fix và synthetic-booking-race; không nới timeout/assertion của các suite hiện hữu.

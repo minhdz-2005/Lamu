@@ -73,12 +73,18 @@ function fixture() {
   const cancelOrder = jest.fn(
     async (_invoice: string, _signal?: AbortSignal) => true,
   );
+  const cancelBeforeCheckout = jest.fn(
+    async (): Promise<
+      "CANCELLED" | "CHECKOUT_STARTED" | "NOT_FOUND" | "NOT_PENDING"
+    > => "CANCELLED",
+  );
   const deps: SepayCancellationDependencies = {
-    store: { findOwnedCancellation, applyOrder },
+    store: { findOwnedCancellation, applyOrder, cancelBeforeCheckout },
     gateway: { orderDetail, cancelOrder },
   };
   return {
     deps,
+    cancelBeforeCheckout,
     findOwnedCancellation,
     applyOrder,
     orderDetail,
@@ -100,7 +106,7 @@ describe("SePay buyer cancellation command", () => {
     expect(f.orderDetail).not.toHaveBeenCalled();
     expect(f.applyOrder).not.toHaveBeenCalled();
   });
-  it("rejects a captured payment and refuses checkout that has never started", async () => {
+  it("rejects a captured payment and locally cancels checkout that has never started", async () => {
     const f = fixture();
     f.set({ ...target, status: "SUCCEEDED", captured: true });
     expect(await cancelSepayPayment(f.deps, { reservationId, userId })).toEqual(
@@ -108,7 +114,48 @@ describe("SePay buyer cancellation command", () => {
     );
     f.set({ ...target, invoiceNumber: null });
     expect(await cancelSepayPayment(f.deps, { reservationId, userId })).toEqual(
-      { kind: "NOT_READY" },
+      { kind: "CANCELLED", reservationId },
+    );
+    expect(f.orderDetail).not.toHaveBeenCalled();
+  });
+  it("rereads a checkout that won the local lock race before calling SePay", async () => {
+    const f = fixture();
+    f.findOwnedCancellation.mockResolvedValueOnce({
+      ...target,
+      invoiceNumber: null,
+    });
+    f.cancelBeforeCheckout.mockResolvedValue("CHECKOUT_STARTED");
+    f.orderDetail.mockResolvedValue({ found: false });
+    expect(await cancelSepayPayment(f.deps, { reservationId, userId })).toEqual(
+      { kind: "PROCESSING", reservationId },
+    );
+    expect(f.cancelBeforeCheckout).toHaveBeenCalledWith(paymentId, userId);
+    expect(f.orderDetail).toHaveBeenCalledWith(
+      invoice,
+      expect.any(AbortSignal),
+    );
+    expect(f.applyOrder).not.toHaveBeenCalled();
+  });
+  it.each(["NOT_FOUND", "NOT_PENDING"] as const)(
+    "propagates the locked local decision %s",
+    async (kind) => {
+      const f = fixture();
+      f.set({ ...target, invoiceNumber: null });
+      f.cancelBeforeCheckout.mockResolvedValue(kind);
+      expect(
+        await cancelSepayPayment(f.deps, { reservationId, userId }),
+      ).toEqual({ kind });
+      expect(f.orderDetail).not.toHaveBeenCalled();
+    },
+  );
+  it("rejects a capture that appears while the local helper waits", async () => {
+    const f = fixture();
+    f.findOwnedCancellation
+      .mockResolvedValueOnce({ ...target, invoiceNumber: null })
+      .mockResolvedValueOnce({ ...target, captured: true });
+    f.cancelBeforeCheckout.mockResolvedValue("CHECKOUT_STARTED");
+    expect(await cancelSepayPayment(f.deps, { reservationId, userId })).toEqual(
+      { kind: "NOT_PENDING" },
     );
     expect(f.orderDetail).not.toHaveBeenCalled();
   });

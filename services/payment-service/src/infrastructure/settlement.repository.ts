@@ -18,7 +18,7 @@ import { refundLockedPayment } from "./refund.repository";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-interface LockedPayment {
+export interface LockedPayment {
   id: string;
   event_id: string;
   reservation_id: string;
@@ -33,7 +33,7 @@ interface LockedPayment {
   provider: string;
 }
 
-async function writeOutbox(
+export async function writeOutbox(
   transaction: Prisma.TransactionClient,
   payment: LockedPayment,
   event: SettlementEvent,

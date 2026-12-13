@@ -58,7 +58,7 @@ export function cancellationNotice(result: unknown): CancellationNotice {
       kind: "ok",
       retry: false,
       message:
-        "SePay đã xác nhận hủy thanh toán. Đang chờ cập nhật giải phóng chỗ.",
+        "Yêu cầu hủy thanh toán đã được xác nhận. Đang chờ cập nhật giải phóng chỗ.",
     };
   if (result === "PROCESSING")
     return {

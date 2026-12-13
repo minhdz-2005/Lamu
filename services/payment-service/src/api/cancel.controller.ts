@@ -38,8 +38,6 @@ export class CancelPaymentController {
       fail(404, "NOT_FOUND", "Payment not found");
     if (result.kind === "NOT_PENDING")
       fail(409, "PAYMENT_NOT_PENDING", "Payment cannot be cancelled");
-    if (result.kind === "NOT_READY")
-      fail(409, "PAYMENT_NOT_READY", "SePay checkout has not started");
     if (result.kind === "PROVIDER_UNAVAILABLE")
       fail(
         502,
