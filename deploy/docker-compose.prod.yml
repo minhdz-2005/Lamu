@@ -1,0 +1,534 @@
+# Production stack for a single Lightsail host.
+#
+#   Caddy (host, :80/:443 + Cloudflare Origin cert)
+#     -> frontend (Next.js, 127.0.0.1:3000)
+#          -> gateway -> identity / event / registration / payment / notification
+#
+# Images are built by .github/workflows/deploy-production.yml and pushed to
+# GHCR. Nothing is built on the instance. Only the frontend publishes a host
+# port; databases, RabbitMQ and Mailpit stay on the private compose network.
+# Mailpit's UI is bound to loopback only, reach it through an SSH tunnel.
+#
+# Required next to this file on the server (/opt/lamu):
+#   .env            production values (see deploy notes, chmod 600)
+#   IMAGE_TAG       exported by the deploy job
+#
+# .env is only read for ${...} interpolation; each service receives the
+# environment keys it actually needs (no blanket env_file), so a container
+# cannot read unrelated secrets.
+#
+# Validate from the repo:
+#   IMAGE_TAG=validation docker compose --env-file .env -f deploy/docker-compose.prod.yml config --quiet
+name: lamu-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+x-app-defaults: &app-defaults
+  restart: unless-stopped
+  logging: *default-logging
+  networks: [backend]
+
+x-db-defaults: &db-defaults
+  restart: unless-stopped
+  logging: *default-logging
+  networks: [backend]
+
+# Cloudinary media settings shared by Identity and its cleanup worker.
+x-media-env: &media-env
+  CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:?set CLOUDINARY_CLOUD_NAME}
+  CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:?set CLOUDINARY_API_KEY}
+  CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:?set CLOUDINARY_API_SECRET}
+  CLOUDINARY_AVATAR_UPLOAD_PRESET: ${CLOUDINARY_AVATAR_UPLOAD_PRESET:-lamu_avatar_signed}
+  CLOUDINARY_ORG_COVER_UPLOAD_PRESET: ${CLOUDINARY_ORG_COVER_UPLOAD_PRESET:-lamu_org_cover_signed}
+  CLOUDINARY_ASSET_PREFIX: ${CLOUDINARY_ASSET_PREFIX:-lamu/development}
+  CLOUDINARY_TIMEOUT_MS: ${CLOUDINARY_TIMEOUT_MS:-4000}
+  MEDIA_UPLOAD_INTENT_TTL_SECONDS: ${MEDIA_UPLOAD_INTENT_TTL_SECONDS:-600}
+  AVATAR_MAX_BYTES: ${AVATAR_MAX_BYTES:-5242880}
+  ORG_COVER_MAX_BYTES: ${ORG_COVER_MAX_BYTES:-10485760}
+  MEDIA_MAX_PIXELS: ${MEDIA_MAX_PIXELS:-40000000}
+  MEDIA_MAX_PENDING_INTENTS: ${MEDIA_MAX_PENDING_INTENTS:-10}
+  MEDIA_HOURLY_INTENT_LIMIT: ${MEDIA_HOURLY_INTENT_LIMIT:-30}
+
+# Password recovery / encrypted mail jobs.
+x-recovery-env: &recovery-env
+  PASSWORD_RESET_OTP_HMAC_KEY: ${PASSWORD_RESET_OTP_HMAC_KEY:?set PASSWORD_RESET_OTP_HMAC_KEY}
+  MAIL_JOB_KEY_ID: ${MAIL_JOB_KEY_ID:-v1}
+  MAIL_JOB_ENCRYPTION_KEY: ${MAIL_JOB_ENCRYPTION_KEY:?set MAIL_JOB_ENCRYPTION_KEY}
+  PASSWORD_RESET_OTP_TTL_SECONDS: ${PASSWORD_RESET_OTP_TTL_SECONDS:-600}
+  PASSWORD_RESET_TOKEN_TTL_SECONDS: ${PASSWORD_RESET_TOKEN_TTL_SECONDS:-300}
+  PASSWORD_RESET_MAX_ATTEMPTS: ${PASSWORD_RESET_MAX_ATTEMPTS:-5}
+  PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: ${PASSWORD_RESET_RESEND_COOLDOWN_SECONDS:-60}
+  PASSWORD_RESET_EMAIL_HOURLY_LIMIT: ${PASSWORD_RESET_EMAIL_HOURLY_LIMIT:-5}
+  PASSWORD_RESET_IP_HOURLY_LIMIT: ${PASSWORD_RESET_IP_HOURLY_LIMIT:-20}
+
+# Real SMTP for the Identity mail worker (Gmail app password).
+x-smtp-env: &smtp-env
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_SECURE: ${SMTP_SECURE:-true}
+  SMTP_USER: ${SMTP_USER:?set SMTP_USER}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:?set SMTP_PASSWORD}
+  MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+
+services:
+  # ---------------------------------------------------------------------------
+  # Edge app: browser traffic terminates here; /api/identity/* is proxied
+  # server-side to the Gateway.
+  # ---------------------------------------------------------------------------
+  frontend:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-frontend:${IMAGE_TAG:?set IMAGE_TAG}
+    environment:
+      PORT: "3000"
+      IDENTITY_GATEWAY_URL: http://gateway:8080
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      gateway:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    mem_limit: 384m
+
+  # ---------------------------------------------------------------------------
+  # Gateway: JWT verification, routing, API composition. Not published.
+  # Behind the Next.js proxy every request shares one socket IP, so the
+  # per-IP limits are raised here and abuse control belongs to Cloudflare.
+  # ---------------------------------------------------------------------------
+  gateway:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-gateway:${IMAGE_TAG:?set IMAGE_TAG}
+    environment:
+      IDENTITY_URL: http://identity-service:8080
+      EVENT_URL: http://event-service:8080
+      REGISTRATION_URL: http://registration-service:8080
+      NOTIFICATION_URL: http://notification-service:8080
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-3000}
+      MEDIA_UPSTREAM_TIMEOUT_MS: ${MEDIA_UPSTREAM_TIMEOUT_MS:-8000}
+      GATEWAY_TRUSTED_PROXY_CIDRS: ${GATEWAY_TRUSTED_PROXY_CIDRS:-}
+      RATE_LIMIT_MAX: ${GATEWAY_RATE_LIMIT_MAX:-6000}
+      AUTH_RATE_LIMIT_MAX: ${GATEWAY_AUTH_RATE_LIMIT_MAX:-600}
+      HTTP_LOG: "1"
+    depends_on:
+      # Identity only backs /api/auth and composition; an outage must degrade
+      # those routes instead of keeping the Gateway from starting.
+      identity-service:
+        condition: service_started
+      registration-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    mem_limit: 192m
+
+  # ---------------------------------------------------------------------------
+  # Identity: users, auth/refresh sessions, organizations, memberships, RBAC.
+  # ---------------------------------------------------------------------------
+  identity-service:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-identity:${IMAGE_TAG:?set IMAGE_TAG}
+    environment:
+      <<: [*recovery-env, *media-env]
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@identity-db:5432/identity_db
+      EVENT_URL: http://event-service:8080
+      APP_ENV: ${APP_ENV:-production}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
+      RATE_LIMIT_MAX: ${IDENTITY_RATE_LIMIT_MAX:-4000}
+      AUTH_RATE_LIMIT_MAX: ${IDENTITY_AUTH_RATE_LIMIT_MAX:-600}
+      HTTP_LOG: "1"
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/readyz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    mem_limit: 192m
+
+  identity-mail-worker:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-identity:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["node", "services/identity-service/dist/security/mail.main.js"]
+    environment:
+      <<: [*recovery-env, *smtp-env]
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@identity-db:5432/identity_db
+      APP_ENV: ${APP_ENV:-production}
+      MAIL_JOB_PREVIOUS_KEYS_JSON: ${MAIL_JOB_PREVIOUS_KEYS_JSON:-}
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    stop_grace_period: 30s
+    mem_limit: 192m
+
+  identity-media-cleanup-worker:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-identity:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["node", "services/identity-service/dist/media/cleanup.main.js"]
+    environment:
+      <<: *media-env
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@identity-db:5432/identity_db
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    stop_grace_period: 30s
+    mem_limit: 192m
+
+  identity-worker:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-identity:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["node", "services/identity-service/dist/messaging/main.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@identity-db:5432/identity_db
+      RABBITMQ_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+    depends_on:
+      identity-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    stop_grace_period: 20s
+    mem_limit: 192m
+
+  # ---------------------------------------------------------------------------
+  # Event: event lifecycle (DRAFT / PUBLISHED / CANCELLED) + outbox relay.
+  # ---------------------------------------------------------------------------
+  event-service:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-event:${IMAGE_TAG:?set IMAGE_TAG}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@event-db:5432/event_db
+      IDENTITY_URL: http://identity-service:8080
+      EVENT_AUTHORIZER: ${EVENT_AUTHORIZER:-identity}
+      APP_ENV: ${APP_ENV:-production}
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-3000}
+      RATE_LIMIT_MAX: ${EVENT_RATE_LIMIT_MAX:-6000}
+      HTTP_LOG: "1"
+    depends_on:
+      event-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/readyz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    mem_limit: 192m
+
+  event-worker:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-event:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["node", "services/event-service/dist/messaging/main.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@event-db:5432/event_db
+      RABBITMQ_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+    depends_on:
+      event-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    stop_grace_period: 20s
+    mem_limit: 192m
+
+  # ---------------------------------------------------------------------------
+  # Payment: mock settlement, workers, outbox relay.
+  # ---------------------------------------------------------------------------
+  payment-service:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-payment:${IMAGE_TAG:?set IMAGE_TAG}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@payment-db:5432/payment_db?schema=public
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?}:${RABBITMQ_PASSWORD:?}@rabbitmq:5672
+      IDENTITY_URL: http://identity-service:8080
+      PAYMENT_SIMULATE_HMAC_SECRET: ${PAYMENT_SIMULATE_HMAC_SECRET:?set PAYMENT_SIMULATE_HMAC_SECRET}
+      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-mock}
+      PAYMENT_MOCK_DELAY_SECONDS: ${PAYMENT_MOCK_DELAY_SECONDS:-5}
+      RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
+      PAYMENT_IDENTITY_TIMEOUT_MS: ${PAYMENT_IDENTITY_TIMEOUT_MS:-3000}
+      PAYMENT_PROBE_TIMEOUT_MS: ${PAYMENT_PROBE_TIMEOUT_MS:-3000}
+      RATE_LIMIT_MAX: ${PAYMENT_RATE_LIMIT_MAX:-1200}
+      AUTH_RATE_LIMIT_MAX: ${PAYMENT_AUTH_RATE_LIMIT_MAX:-300}
+      HTTP_LOG: "1"
+    depends_on:
+      payment-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/readyz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    mem_limit: 192m
+
+  payment-worker:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-payment:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["node", "services/payment-service/dist/messaging/worker.main.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@payment-db:5432/payment_db?schema=public
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?}:${RABBITMQ_PASSWORD:?}@rabbitmq:5672
+      IDENTITY_URL: http://identity-service:8080
+      PAYMENT_SIMULATE_HMAC_SECRET: ${PAYMENT_SIMULATE_HMAC_SECRET:?set PAYMENT_SIMULATE_HMAC_SECRET}
+      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-mock}
+      PAYMENT_MOCK_DELAY_SECONDS: ${PAYMENT_MOCK_DELAY_SECONDS:-5}
+      RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
+      PAYMENT_IDENTITY_TIMEOUT_MS: ${PAYMENT_IDENTITY_TIMEOUT_MS:-3000}
+    depends_on:
+      payment-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    stop_grace_period: 20s
+    mem_limit: 192m
+
+  # ---------------------------------------------------------------------------
+  # Registration (Java/Spring): ticket inventory with row locks, reservations,
+  # tickets, check-in. Flyway migrates on start.
+  # ---------------------------------------------------------------------------
+  registration-service:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-registration:${IMAGE_TAG:?set IMAGE_TAG}
+    environment:
+      DB_HOST: registration-db
+      DB_PORT: "5432"
+      DB_NAME: registration_db
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      IDENTITY_URL: http://identity-service:8080
+      RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
+      RESERVATION_EXPIRY_POLL_MS: ${RESERVATION_EXPIRY_POLL_MS:-5000}
+      RESERVATION_EXPIRY_BATCH_SIZE: ${RESERVATION_EXPIRY_BATCH_SIZE:-50}
+      OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-2000}
+      CONSUMER_RETRY_DELAYS_MS: ${CONSUMER_RETRY_DELAYS_MS:-1000,5000,25000}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx384m -XX:MaxMetaspaceSize=192m}
+    depends_on:
+      registration-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    stop_grace_period: 30s
+    mem_limit: 768m
+
+  # ---------------------------------------------------------------------------
+  # Notification: inbox rows + email jobs. In production the SMTP sink stays
+  # Mailpit on purpose; identity owns the real Gmail SMTP path.
+  # ---------------------------------------------------------------------------
+  notification-service:
+    <<: *app-defaults
+    image: ghcr.io/minhdz-2005/lamu-notification:${IMAGE_TAG:?set IMAGE_TAG}
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@notification-db:5432/notification_db?schema=public
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?}:${RABBITMQ_PASSWORD:?}@rabbitmq:5672
+      CONSUMER_RETRY_DELAYS_MS: ${CONSUMER_RETRY_DELAYS_MS:-1000,5000,25000}
+      # These must stay explicit: without NOTIFICATION_SMTP_HOST the sender
+      # falls back to SMTP_HOST, which is the real Gmail account.
+      NOTIFICATION_SMTP_HOST: mailpit
+      NOTIFICATION_SMTP_PORT: "1025"
+      NOTIFICATION_SMTP_SECURE: "false"
+      NOTIFICATION_MAIL_FROM: "Lamu Notifications <no-reply@luma.local>"
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 8
+    stop_grace_period: 20s
+    mem_limit: 192m
+
+  # ---------------------------------------------------------------------------
+  # One-shot migrations. Run by the deploy job before `up`:
+  #   docker compose -f docker-compose.prod.yml --profile migrate run --rm <svc>
+  # ---------------------------------------------------------------------------
+  identity-migrate:
+    profiles: [migrate]
+    image: ghcr.io/minhdz-2005/lamu-identity-migrate:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["npm", "run", "db:deploy", "-w", "@lamu/identity"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@identity-db:5432/identity_db
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    restart: "no"
+    logging: *default-logging
+    networks: [backend]
+
+  event-migrate:
+    profiles: [migrate]
+    image: ghcr.io/minhdz-2005/lamu-event-migrate:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["npm", "run", "db:deploy", "-w", "@lamu/event"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@event-db:5432/event_db
+    depends_on:
+      event-db:
+        condition: service_healthy
+    restart: "no"
+    logging: *default-logging
+    networks: [backend]
+
+  payment-migrate:
+    profiles: [migrate]
+    image: ghcr.io/minhdz-2005/lamu-payment-migrate:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["npm", "run", "db:deploy", "-w", "@lamu/payment"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@payment-db:5432/payment_db
+    depends_on:
+      payment-db:
+        condition: service_healthy
+    restart: "no"
+    logging: *default-logging
+    networks: [backend]
+
+  # ---------------------------------------------------------------------------
+  # Infrastructure
+  # ---------------------------------------------------------------------------
+  identity-db:
+    <<: *db-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: identity_db
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=60"]
+    volumes: [identity-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d identity_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 192m
+
+  event-db:
+    <<: *db-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: event_db
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=60"]
+    volumes: [event-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d event_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 192m
+
+  registration-db:
+    <<: *db-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: registration_db
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=60"]
+    volumes: [registration-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d registration_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 192m
+
+  payment-db:
+    <<: *db-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payment_db
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=60"]
+    volumes: [payment-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d payment_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 192m
+
+  notification-db:
+    <<: *db-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=60"]
+    volumes: [notification-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d notification_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 192m
+
+  rabbitmq:
+    <<: *db-defaults
+    image: rabbitmq:4.4.0-management-alpine@sha256:598b474e2511f37a7408f3fa580f002684638f4ad6401395102b51e3209a9a51
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+      RABBITMQ_NODENAME: rabbit@rabbitmq
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 384m
+
+  mailpit:
+    <<: *db-defaults
+    image: axllent/mailpit:latest
+    environment:
+      MP_MAX_MESSAGES: "500"
+    # Loopback only: open it through `ssh -L 8025:127.0.0.1:8025 ubuntu@host`.
+    ports:
+      - "127.0.0.1:8025:8025"
+    volumes: [mailpit-data:/data]
+    mem_limit: 128m
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  identity-data:
+  event-data:
+  registration-data:
+  payment-data:
+  notification-data:
+  rabbitmq-data:
+  mailpit-data:
