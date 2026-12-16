@@ -17,7 +17,7 @@ npm run build -w @lamu/payment
 npm run worker -w @lamu/payment
 ```
 
-Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Chưa có Compose/rollout worker (PAY-18). Mục PAY-04 bên dưới là lịch sử.
+Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Đã có Compose profile `payment` (`payment-migrate` → `payment-service` → `payment-worker`), chạy bằng `docker compose --profile payment up --build -d --wait payment-service payment-worker`; PAY-18 vẫn còn phần rollout/production. Mục PAY-04 bên dưới là lịch sử.
 
 Refund thủ công (PAY-16): `POST /internal/payments/{paymentId}/refund` với header `X-User-Id` (UUID) và body tùy chọn `{amount?, reason?}`. Thứ tự: thiếu/sai `X-User-Id` → 401; path/body sai → 400; payment không có → 404; hỏi Identity `payment.refund` trên scope `EVENT` (`event_id`, `organization_id` lấy từ chính payment, không gọi Event) **trước khi** khóa gì; deny → 403, Identity lỗi/timeout (`PAYMENT_IDENTITY_TIMEOUT_MS`, mặc định 3000) → 502; payment chưa `SUCCEEDED`, vượt phần còn lại hoặc đã hoàn hết → 409. Deny/lỗi không ghi gì. Không có Idempotency-Key (DEC-15): nếu mất response, đọc `GET /internal/payments/{paymentId}` (`refunded_amount`) trước khi gọi lại, vì gọi lại là một refund mới (tổng không bao giờ vượt `amount`).
 

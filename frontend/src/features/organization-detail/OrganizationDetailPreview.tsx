@@ -10,8 +10,13 @@ import { InvitationReceipt, RevokeInvitationDialog } from "./InvitationReceipt";
 import { OrgRoleEditor } from "./OrgRoleEditor";
 import { SentInvitationsPanel } from "./SentInvitationsPanel";
 import { createDetailFixture, defaultDetailScenario, detailScenarioNames, dialogPreviewNames, supportsOrgEditor, type DetailDialogKind, type DetailDialogPhase, type DetailFixture, type OrganizationMember } from "./detailData";
+import type { OrganizerEvent } from "@/lib/types";
 
 interface DetailDialogPreview { readonly kind: DetailDialogKind; readonly phase: DetailDialogPhase; }
+
+const previewEvents: readonly OrganizerEvent[] = [
+  { id: "e0000000-0000-4000-8000-000000000001", title: "Đêm nhạc Mùa Đông Bên Sông", slug: "dem-nhac-mua-dong-ben-song", status: "PUBLISHED", starts_at: "2026-12-20T12:00:00Z" },
+];
 
 interface OrganizationDetailPreviewProps { readonly orgId: string; }
 
@@ -52,7 +57,7 @@ function PreviewDetail({ orgId, fixture, initialDialog }: { orgId: string; fixtu
       : <MembersTable orgId={orgId} members={fixture.members.slice(page.offset, page.offset + page.limit)} state={fixture.membersState} presentation={fixture.presentation} onInvite={onInvite} onEdit={onEdit} {...page} total={fixture.members.length} onPage={onPage} />}
   </>;
   const dialog = fixture.presentation === "owner" && <>
-    {activeDialog?.kind === "invite" && <InviteMemberDialog phase={activeDialog.phase} onClose={onClose} />}
+    {activeDialog?.kind === "invite" && <InviteMemberDialog phase={activeDialog.phase} orgId={orgId} events={previewEvents} onClose={onClose} />}
     {activeDialog?.kind === "roles" && selected && <OrgRoleEditor member={selected} phase={activeDialog.phase} onClose={onClose} />}
     {activeDialog?.kind === "revoke" && fixture.receipt?.status === "PENDING" && <RevokeInvitationDialog receipt={fixture.receipt} phase={activeDialog.phase} onClose={onClose} />}
   </>;

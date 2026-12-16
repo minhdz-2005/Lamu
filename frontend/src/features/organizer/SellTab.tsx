@@ -52,8 +52,19 @@ export function SellTab({ events, eventId, onEventChange, rights, onGoToEvents }
   const [busy, setBusy] = useState(false);
   const seededFor = useRef("");
 
+  const eventStatus = event?.status ?? null;
   const load = useCallback(async () => {
     if (!eventId) return;
+    // Event DRAFT/CANCELLED chưa có event_snapshot ở Registration (chỉ EventPublished mới
+    // tạo snapshot), nên gọi availability sẽ trả 404 NOT_FOUND. Chặn trước ở client để
+    // hiện thông báo "Publish event trước khi mở bán." thay vì lỗi thô.
+    if (eventStatus !== "PUBLISHED") {
+      setRows(null);
+      setError(null);
+      setNotPublished(true);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     setNotPublished(false);
@@ -62,12 +73,13 @@ export function SellTab({ events, eventId, onEventChange, rights, onGoToEvents }
       setRows(rows);
     } catch (err) {
       setRows(null);
-      if (err instanceof ApiException && err.code === "CONFLICT") setNotPublished(true);
+      if (err instanceof ApiException && (err.code === "CONFLICT" || err.code === "NOT_FOUND"))
+        setNotPublished(true);
       else setError(describeError(err));
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, eventStatus]);
 
   useEffect(() => {
     void load();

@@ -41,7 +41,7 @@ export function DetailDialog({ title, description, pending = false, submitLabel,
     onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}
     onKeyDown={(event) => {
       if (event.key !== "Tab") return;
-      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button, input, a[href], [tabindex]"))
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button, input, select, a[href], [tabindex]"))
         .filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") && element.getClientRects().length > 0);
       const first = controls[0], last = controls[controls.length - 1];
       if (!first || !last) { event.preventDefault(); event.currentTarget.focus(); }

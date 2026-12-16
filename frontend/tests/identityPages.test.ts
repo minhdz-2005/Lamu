@@ -133,13 +133,37 @@ test("validates and trims only the name sent for auto-slug creation", () => {
   assert.equal(normalizeOrganizationName("a".repeat(101)), null);
 });
 
-test("fresh invite actions enforce PENDING and ORG scope without blocking EVENT decline", () => {
+test("fresh invite actions enforce PENDING and supported ORG/EVENT scope without blocking decline", () => {
   const organization_id = "b0000000-0000-4000-8000-000000000002";
+  const event_id = "e0000000-0000-4000-8000-000000000001";
   const base = { status: "PENDING", organization_id, roles: [] } as const;
-  const event = {
+  const speaker = {
+    ...base,
+    roles: [{ resource_type: "EVENT", resource_id: event_id, code: "SPEAKER" }],
+  };
+  const attendee = {
+    ...base,
+    roles: [{ resource_type: "EVENT", resource_id: event_id, code: "ATTENDEE" }],
+  };
+  const mixed = {
     ...base,
     roles: [
-      { resource_type: "EVENT", resource_id: organization_id, code: "SPEAKER" },
+      {
+        resource_type: "ORG",
+        resource_id: organization_id,
+        code: "ADMIN",
+      },
+      { resource_type: "EVENT", resource_id: event_id, code: "SPEAKER" },
+    ],
+  };
+  const unknownEventCode = {
+    ...base,
+    roles: [{ resource_type: "EVENT", resource_id: event_id, code: "OWNER" }],
+  };
+  const badEventId = {
+    ...base,
+    roles: [
+      { resource_type: "EVENT", resource_id: "not-a-uuid", code: "SPEAKER" },
     ],
   };
   const otherOrg = {
@@ -147,8 +171,12 @@ test("fresh invite actions enforce PENDING and ORG scope without blocking EVENT 
     roles: [{ resource_type: "ORG", resource_id: "wrong-org", code: "ADMIN" }],
   };
   assert.equal(canRespondToInvitation(base, "accept"), true);
-  assert.equal(canRespondToInvitation(event, "accept"), false);
-  assert.equal(canRespondToInvitation(event, "decline"), true);
+  assert.equal(canRespondToInvitation(speaker, "accept"), true);
+  assert.equal(canRespondToInvitation(attendee, "accept"), true);
+  assert.equal(canRespondToInvitation(mixed, "accept"), true);
+  assert.equal(canRespondToInvitation(unknownEventCode, "accept"), false);
+  assert.equal(canRespondToInvitation(badEventId, "accept"), false);
+  assert.equal(canRespondToInvitation(speaker, "decline"), true);
   assert.equal(canRespondToInvitation(otherOrg, "accept"), false);
   assert.equal(
     canRespondToInvitation({ ...base, status: "REVOKED" }, "decline"),
