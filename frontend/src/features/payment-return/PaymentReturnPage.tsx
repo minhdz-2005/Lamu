@@ -2,12 +2,21 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner, PaymentBadge, Skeleton } from "@/components/ui";
 import { Countdown } from "@/components/Countdown";
 import { request } from "@/lib/apiClient";
 import { describeError } from "@/lib/errors";
 import { formatMoney, msLeft } from "@/lib/format";
+import { paymentProvider } from "@/lib/sepayCheckout";
+import {
+  acceptsCancellationUpdate,
+  canCancelSepay,
+  cancellationNotice,
+  cancellationRequest,
+  type CancellationNotice,
+  type SepayCancellation,
+} from "@/lib/sepayCancellation";
 import type { ReservationState } from "@/lib/types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,11 +29,32 @@ export function PaymentReturnPage() {
   const params = useSearchParams();
   const raw = params.get("reservation_id") ?? "";
   const reservationId = UUID.test(raw) ? raw.toLowerCase() : null;
+  // Changing reservation resets the whole view, including confirmation and notices.
+  return (
+    <ReservationReturn
+      key={reservationId ?? "invalid"}
+      reservationId={reservationId}
+    />
+  );
+}
+
+function ReservationReturn({
+  reservationId,
+}: {
+  reservationId: string | null;
+}) {
   const [state, setState] = useState<ReservationState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [notice, setNotice] = useState<CancellationNotice | null>(null);
+  const activeReservation = useRef<string | null>(null);
+  const status = useRef<ReservationState["status"] | undefined>(undefined);
+  const flight = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!reservationId) return;
+    activeReservation.current = reservationId;
     let stopped = false;
     let timer = 0;
     const poll = async () => {
@@ -33,6 +63,7 @@ export function PaymentReturnPage() {
           `/reservations/${reservationId}`,
         );
         if (stopped) return;
+        status.current = next.status;
         setState(next);
         setError(null);
         if (next.status !== "HELD") return;
@@ -45,9 +76,56 @@ export function PaymentReturnPage() {
     void poll();
     return () => {
       stopped = true;
+      activeReservation.current = null;
+      flight.current?.abort();
+      flight.current = null;
       window.clearTimeout(timer);
     };
   }, [reservationId]);
+
+  const cancelCheckout = async () => {
+    if (
+      !reservationId ||
+      !confirming ||
+      flight.current ||
+      activeReservation.current !== reservationId ||
+      !canCancelSepay(paymentProvider, status.current) ||
+      notice?.retry === false
+    )
+      return;
+    const controller = new AbortController();
+    // Synchronous guard also blocks a second click before React renders disabled.
+    flight.current = controller;
+    setCancelling(true);
+    setNotice(null);
+    const current = () =>
+      flight.current === controller &&
+      acceptsCancellationUpdate(
+        activeReservation.current !== null,
+        activeReservation.current,
+        reservationId,
+        status.current,
+      );
+    try {
+      const spec = cancellationRequest(reservationId);
+      const result = await request<SepayCancellation>(spec.path, {
+        ...spec.options,
+        signal: controller.signal,
+      });
+      if (current()) setNotice(cancellationNotice(result.outcome));
+    } catch (err) {
+      if (current()) setNotice(cancellationNotice(err));
+    } finally {
+      if (
+        flight.current === controller &&
+        activeReservation.current === reservationId
+      ) {
+        flight.current = null;
+        setCancelling(false);
+        setConfirming(false);
+      }
+    }
+  };
 
   return (
     <div style={{ maxWidth: 640, margin: "32px auto" }}>
@@ -78,6 +156,55 @@ export function PaymentReturnPage() {
                   <p className="small" style={{ margin: 0 }}>
                     Giữ chỗ <Countdown target={state.expires_at} />
                   </p>
+                )}
+                {canCancelSepay(paymentProvider, state.status) && (
+                  <div className="stack" style={{ gap: 10 }}>
+                    {notice && (
+                      <Banner kind={notice.kind}>{notice.message}</Banner>
+                    )}
+                    {confirming ? (
+                      <div
+                        role="group"
+                        aria-label="Xác nhận hủy thanh toán"
+                        className="stack"
+                      >
+                        <p style={{ margin: 0 }}>
+                          Bạn muốn hủy thanh toán SePay đã mở? Chỗ chỉ được giải
+                          phóng sau khi hệ thống xác nhận. Nếu bạn đã chuyển
+                          khoản, hãy tiếp tục chờ.
+                        </p>
+                        <div className="spread">
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={cancelling}
+                            onClick={() => void cancelCheckout()}
+                          >
+                            {cancelling ? "Đang yêu cầu hủy…" : "Xác nhận hủy"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={cancelling}
+                            onClick={() => setConfirming(false)}
+                          >
+                            Tiếp tục chờ
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={cancelling || notice?.retry === false}
+                        onClick={() => setConfirming(true)}
+                      >
+                        {notice?.retry
+                          ? "Thử hủy thanh toán lại"
+                          : "Hủy thanh toán SePay"}
+                      </button>
+                    )}
+                  </div>
                 )}
               </>
             )}

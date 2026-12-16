@@ -267,6 +267,48 @@ describe("PAY-23 SePay HTTP client against a local stub", () => {
     }
   });
 
+  it.each([401, 403, 408, 429])(
+    "does not hide cancellation HTTP %s as a state conflict",
+    async (status) => {
+      const s = await stub(() => [status, "{}"]);
+      const client = new SepayHttpClient({
+        apiUrl: s.url,
+        merchantId: "SP-TEST",
+        secretKey: "spsk_test_key",
+        timeoutMs: 2000,
+      });
+      try {
+        await expect(client.cancelOrder(INVOICE)).rejects.toThrow(
+          "SePay HTTP " + status,
+        );
+      } finally {
+        s.server.close();
+      }
+    },
+  );
+
+  it("honors the shared cancellation budget before issuing detail or cancel HTTP", async () => {
+    const s = await stub(() => [200, JSON.stringify(order("CAPTURED"))]);
+    const client = new SepayHttpClient({
+      apiUrl: s.url,
+      merchantId: "SP-TEST",
+      secretKey: "spsk_test_key",
+      timeoutMs: 2000,
+    });
+    const signal = AbortSignal.abort();
+    try {
+      await expect(client.orderDetail(INVOICE, signal)).rejects.toThrow(
+        "SePay unreachable",
+      );
+      await expect(client.cancelOrder(INVOICE, signal)).rejects.toThrow(
+        "SePay unreachable",
+      );
+      expect(s.seen).toEqual([]);
+    } finally {
+      s.server.close();
+    }
+  });
+
   it("cancels with a JSON body; a refused cancel is false, an outage throws", async () => {
     let status = 200;
     const s = await stub(() => [status, '{"message":"ok"}']);

@@ -3,9 +3,126 @@
   "info": {
     "title": "Gateway Payment Routes",
     "version": "0.1.0-draft",
-    "description": "PAY-23 / ADR-0012 DEC-35: the one Payment route the Gateway exposes, merged into gateway.openapi.json by scripts/contract-projection.cjs. Gateway sets X-User-Id from the verified JWT sub claim and forwards to payment-service POST /internal/payments/checkout (payment.openapi.json, same response shape as SepayCheckoutResponse). The payment result reaches the UI only through GET /api/reservations/{reservationId} (BR-PAY-08). Payment lookups, simulate and refunds stay internal. NOT frozen."
+    "description": "PAY-23 / ADR-0012 DEC-35: the checkout and cancellation commands the Gateway exposes, merged into gateway.openapi.json by scripts/contract-projection.cjs. Gateway sets X-User-Id from the verified JWT sub claim and forwards checkout/cancellation to payment-service (payment.openapi.json). Checkout returns a signed form; cancellation returns reservation_id and CANCELLED or PROCESSING. The payment result reaches the UI only through GET /api/reservations/{reservationId} (BR-PAY-08). Payment lookups, simulate and refunds stay internal. NOT frozen."
   },
   "paths": {
+    "/api/payments/cancel": {
+      "post": {
+        "operationId": "cancelPaymentCheckout",
+        "tags": [
+          "Payment"
+        ],
+        "summary": "Hủy checkout SePay của chính người mua và đối soát lại",
+        "description": "One synchronous cancellation attempt for an opened SePay checkout. Ownership is checked before any provider HTTP. Only confirmed provider cancellation AND committed local failure return CANCELLED; this is not proof Registration has released inventory. PROCESSING means unresolved, no durable cancellation intent or promised automatic retry before expiry. Payment/capture wins the race: 409; keep reading reservation. No Idempotency-Key. No invoice: 409 PAYMENT_NOT_READY. No HTTP under DB locks. Transport/provider failure leaves outcome unknown and safely retryable. Provider cycle budget 2s; Gateway cancellation timeout 8s, browser 10s.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Provider cancellation confirmed and local failure committed; poll reservation for release",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCancellationResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "PROCESSING: uncertain provider result, no release or durable cancellation job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCancellationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: missing or wrong owner; disabled outside sepay_sandbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PAYMENT_NOT_PENDING (captured/final) or PAYMENT_NOT_READY (checkout not started)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "UPSTREAM_UNAVAILABLE: provider error or mismatching order, outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: PAYMENT_URL not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "UPSTREAM_TIMEOUT: cancellation outcome unknown; read reservation and retry safely",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/payments/checkout": {
       "post": {
         "security": [
@@ -96,6 +213,27 @@
   },
   "components": {
     "schemas": {
+      "PaymentCancellationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reservation_id",
+          "outcome"
+        ],
+        "properties": {
+          "reservation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "CANCELLED",
+              "PROCESSING"
+            ]
+          }
+        }
+      },
       "PaymentCheckoutRequest": {
         "type": "object",
         "additionalProperties": false,

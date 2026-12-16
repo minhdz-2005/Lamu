@@ -1,5 +1,6 @@
 import type { SettleResult } from "../application/settle-payment";
 import type { Settlement } from "../domain/payment";
+import type { CancellationTarget } from "../application/cancel-sepay-payment";
 import { sepayInvoiceNumber } from "../domain/sepay";
 import type { PaymentDatabase } from "./database";
 import {
@@ -61,6 +62,42 @@ export class PostgresSepayRepository {
 
   constructor(private readonly database: PaymentDatabase) {
     this.settlements = new PostgresSettlementRepository(database);
+  }
+
+  async findOwnedCancellation(
+    reservationId: string,
+    userId: string,
+  ): Promise<CancellationTarget | null> {
+    if (!UUID.test(reservationId) || !UUID.test(userId)) return null;
+    const [row] = await this.database.$queryRaw<
+      {
+        payment_id: string;
+        reservation_id: string;
+        provider_order_ref: string | null;
+        amount: string;
+        currency: string;
+        status: string;
+        provider_closed: boolean;
+        captured: boolean;
+      }[]
+    >`
+      SELECT id::text AS payment_id,reservation_id::text,provider_order_ref,amount::text,currency,status,
+        provider_closed_at IS NOT NULL AS provider_closed,
+        EXISTS(SELECT 1 FROM provider_captures c WHERE c.payment_id=payments.id) AS captured
+      FROM payments WHERE reservation_id=${reservationId.toLowerCase()}::uuid
+        AND user_id=${userId.toLowerCase()}::uuid`;
+    return row
+      ? Object.freeze({
+          paymentId: row.payment_id,
+          reservationId: row.reservation_id,
+          invoiceNumber: row.provider_order_ref,
+          amount: row.amount,
+          currency: row.currency,
+          status: row.status,
+          providerClosed: row.provider_closed,
+          captured: row.captured,
+        })
+      : null;
   }
 
   // DEC-35: only the buyer may open checkout, and only while the hold is

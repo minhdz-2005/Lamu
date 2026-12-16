@@ -38,6 +38,12 @@ import {
   SEPAY_SETTINGS,
 } from "./api/checkout.controller";
 import { PostgresSepayRepository } from "./infrastructure/sepay.repository";
+import { SepayHttpClient } from "./infrastructure/sepay.client";
+import {
+  CancelPaymentController,
+  SEPAY_CANCELLATIONS,
+} from "./api/cancel.controller";
+import type { SepayCancellationGateway } from "./application/cancel-sepay-payment";
 
 export async function createPaymentApp(
   config: PaymentConfig,
@@ -49,6 +55,7 @@ export async function createPaymentApp(
     readonly repository?: RefundRepository;
     readonly manual?: ManualRefundRepository;
   } = {},
+  cancellationGateway?: SepayCancellationGateway,
 ) {
   // The app owns the database client only when it created it.
   const database =
@@ -86,7 +93,9 @@ export async function createPaymentApp(
   @Module({
     controllers: [
       HealthController,
-      ...(sepay ? [CheckoutController] : [SimulateController]),
+      ...(sepay
+        ? [CheckoutController, CancelPaymentController]
+        : [SimulateController]),
       PaymentsController,
       RefundController,
     ],
@@ -98,6 +107,13 @@ export async function createPaymentApp(
               useValue: new PostgresSepayRepository(database!),
             },
             { provide: SEPAY_SETTINGS, useValue: sepay },
+            {
+              provide: SEPAY_CANCELLATIONS,
+              useValue: {
+                store: new PostgresSepayRepository(database!),
+                gateway: cancellationGateway ?? new SepayHttpClient(sepay),
+              },
+            },
           ]
         : []),
       { provide: PAYMENT_READINESS, useValue: dependencies },

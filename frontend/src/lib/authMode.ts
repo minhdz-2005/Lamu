@@ -40,9 +40,11 @@ const publicRoute = new RegExp(
   `^(?:${publicEvents}|${publicDetails}|${publicOrg}|${availability}|${ticketTypes})$`,
 );
 const post = new RegExp(
-  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password|notifications/read)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel)|${reservations}|${checkIn}|${ticketTypes}|/payments/checkout)$`,
+  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password|notifications/read)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel)|${reservations}|${checkIn}|${ticketTypes}|/payments/(?:checkout|cancel))$`,
 );
-const put = new RegExp(`^(?:/users/me/avatar|${org}/cover|${members}/${uuidPattern}/roles)$`);
+const put = new RegExp(
+  `^(?:/users/me/avatar|${org}/cover|${members}/${uuidPattern}/roles)$`,
+);
 const patch = new RegExp(`^(?:${org}|${event}|${ticketType})$`);
 const del = new RegExp(`^(?:${reservation})$`);
 const boardRoute = new RegExp(`^${ticketsBoard}$`);
@@ -53,7 +55,9 @@ const matches = (pattern: RegExp, pathname: string) =>
   !/[\s%\\]/.test(pathname) && pattern.test(pathname);
 export const identityPath = (path: string) => {
   const pathname = path.split("?")[0];
-  return [get, post, put, patch, del].some((pattern) => matches(pattern, pathname));
+  return [get, post, put, patch, del].some((pattern) =>
+    matches(pattern, pathname),
+  );
 };
 export const allowsIdentityRequest = (method: string, pathname: string) =>
   (method === "GET" && matches(get, pathname)) ||
@@ -73,8 +77,8 @@ export const identityQueryKeys = (pathname: string): readonly string[] =>
     : pathname === myNotifications
       ? ["status", "unread", "limit", "offset"]
       : matches(boardRoute, pathname)
-      ? ["limit", "offset", "status"]
-      : paginatedIdentityPath(pathname)
-        ? ["limit", "offset"]
-        : [];
+        ? ["limit", "offset", "status"]
+        : paginatedIdentityPath(pathname)
+          ? ["limit", "offset"]
+          : [];
 export const sessionKey = `lamu.session.v2.${authMode}`;

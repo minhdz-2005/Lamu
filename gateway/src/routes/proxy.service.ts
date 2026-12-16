@@ -12,7 +12,12 @@ export class ProxyService {
     res: Response,
     context?: { sub: string; sid: string; email?: string },
     // Defaults to Identity; Event routes pass their own upstream.
-    target: { url: string; name: string; forwardHeaders?: string[] } = {
+    target: {
+      url: string;
+      name: string;
+      forwardHeaders?: string[];
+      timeoutMs?: number;
+    } = {
       url: this.config.identityUrl,
       name: "Identity",
     },
@@ -51,7 +56,8 @@ export class ProxyService {
         path,
       );
     const signal = AbortSignal.timeout(
-      media ? (this.config.mediaTimeoutMs ?? 8000) : this.config.timeoutMs,
+      target.timeoutMs ??
+        (media ? (this.config.mediaTimeoutMs ?? 8000) : this.config.timeoutMs),
     );
     try {
       const upstream = await fetch(target.url.replace(/\/$/, "") + path, {
