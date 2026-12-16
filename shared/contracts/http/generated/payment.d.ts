@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Hủy checkout SePay của chính người mua và đối soát lại
-         * @description One synchronous cancellation attempt for an opened SePay checkout. Ownership is checked before any provider HTTP. Only confirmed provider cancellation AND committed local failure return CANCELLED; this is not proof Registration has released inventory. PROCESSING means unresolved, no durable cancellation intent or promised automatic retry before expiry. Payment/capture wins the race: 409; keep reading reservation. No Idempotency-Key. No invoice: 409 PAYMENT_NOT_READY. No HTTP under DB locks. Transport/provider failure leaves outcome unknown and safely retryable. Provider cycle budget 2s; Gateway cancellation timeout 8s, browser 10s.
+         * @description One synchronous cancellation attempt for a held reservation in SePay mode. Ownership is checked before any provider HTTP. Before checkout, both checkout markers are rechecked under event/row locks and failure, closure and PaymentFailed commit atomically without provider HTTP. Once either checkout marker exists, only confirmed provider cancellation AND committed local failure return CANCELLED; this is not proof Registration has released inventory. PROCESSING means unresolved, no durable cancellation intent or promised automatic retry before expiry. Payment/capture wins the race: 409; keep reading reservation. No Idempotency-Key. No invoice and no checkout marker: local cancellation. Inconsistent checkout markers or missing provider order: PROCESSING, never early release. No HTTP under DB locks. Transport/provider failure leaves outcome unknown and safely retryable. Provider cycle budget 2s; Gateway cancellation timeout 8s, browser 10s.
          */
         post: operations["cancelSepayPayment"];
         delete?: never;
@@ -357,7 +357,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description PAYMENT_NOT_PENDING (captured/final) or PAYMENT_NOT_READY (checkout not started) */
+            /** @description PAYMENT_NOT_PENDING (captured/final) */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -16,4 +16,4 @@ Lưu các quyết định kiến trúc có ảnh hưởng dài hạn theo dạng
 | [0010](0010-payment-reliability-and-data-decisions.md) | Payment Reliability & Data Decisions (`DEC-12` – `DEC-21`)               | Chấp nhận  |
 | [0011](0011-vnpay-sandbox-provider.md)                 | Cổng thanh toán VNPAY sandbox (`DEC-22` – `DEC-32`)                      | Đề xuất    |
 
-| [0012](0012-sepay-sandbox-provider.md) | SePay sandbox, polling, checkout và refund thủ công (DEC-33..44) | Chấp nhận phạm vi sandbox |
+| [0012](0012-sepay-sandbox-provider.md) | SePay sandbox, polling, checkout và refund thủ công (DEC-33..45) | Chấp nhận phạm vi sandbox |

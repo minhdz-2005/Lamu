@@ -9,6 +9,7 @@ import { createPaymentApp } from "../services/payment-service/src/app";
 import { paymentConfig } from "../services/payment-service/src/config";
 import { createPaymentDatabase } from "../services/payment-service/src/infrastructure/database";
 import { PostgresSepayRepository } from "../services/payment-service/src/infrastructure/sepay.repository";
+import { eventLockKey } from "../services/payment-service/src/infrastructure/event-lock";
 import { isolatedDatabase, payment, prisma } from "./payment-database-helpers";
 
 const contract = JSON.parse(
@@ -270,21 +271,213 @@ describe("Buyer cancellation: real HTTP app, PostgreSQL and transactional settle
     expect(cancelCount).toBe(0);
     expect(await outbox()).toEqual([]);
   });
-  it("rejects cancellation before checkout without changing the hold", async () => {
-    const other = await payment(db.pool, "2000.00");
-    const row = (
+  const unopened = async () => {
+    await db.pool.query(
+      "UPDATE payments SET provider='mock',provider_order_ref=NULL,checkout_started_at=NULL,settlement_due_at=NULL WHERE id=$1",
+      [id],
+    );
+  };
+  it("cancels before checkout atomically, repeats without duplicate outbox, and prevents a later form", async () => {
+    await unopened();
+    const replies = await Promise.all([post(), post(), post()]);
+    expect(replies.map((x) => x.status)).toEqual([200, 200, 200]);
+    expect(await snapshot()).toEqual({
+      status: "FAILED",
+      failure_reason: "PROVIDER_CANCELLED",
+      closed: true,
+    });
+    expect(await outbox()).toHaveLength(1);
+    expect((await outbox())[0].event_type).toBe("PaymentFailed");
+    expect(detailCount).toBe(0);
+    expect(cancelCount).toBe(0);
+    expect(await repository.startCheckout(reservationId, userId)).toEqual({
+      kind: "FINAL",
+      status: "FAILED",
+    });
+    expect(
+      (
+        await db.pool.query(
+          "SELECT provider_order_ref,checkout_started_at FROM payments WHERE id=$1",
+          [id],
+        )
+      ).rows[0],
+    ).toEqual({ provider_order_ref: null, checkout_started_at: null });
+  });
+  it("preserves event-cancellation precedence and emits no PaymentFailed", async () => {
+    await unopened();
+    await db.pool.query(
+      "INSERT INTO cancelled_events(event_id,organization_id,cancelled_reason,cancelled_at) SELECT event_id,organization_id,'test cancellation',clock_timestamp() FROM payments WHERE id=$1",
+      [id],
+    );
+    expect((await post()).status).toBe(200);
+    expect((await snapshot()).failure_reason).toBe("EVENT_CANCELLED");
+    expect(await outbox()).toEqual([]);
+  });
+  it("rolls failure and closure back if the outbox cannot be inserted", async () => {
+    await unopened();
+    await db.pool.query(
+      "ALTER TABLE outbox_events ADD CONSTRAINT reject_test_failure CHECK (event_type <> 'PaymentFailed')",
+    );
+    try {
+      expect((await post()).status).toBe(500);
+      expect(await snapshot()).toEqual({
+        status: "PENDING",
+        failure_reason: null,
+        closed: false,
+      });
+      expect(await outbox()).toEqual([]);
+    } finally {
       await db.pool.query(
-        "SELECT reservation_id::text,user_id::text FROM payments WHERE id=$1",
-        [other],
+        "ALTER TABLE outbox_events DROP CONSTRAINT reject_test_failure",
+      );
+    }
+  });
+  it("treats a started checkout without an invoice as unresolved, never local closure", async () => {
+    await db.pool.query(
+      "UPDATE payments SET provider='mock',provider_order_ref=NULL WHERE id=$1",
+      [id],
+    );
+    expect((await post()).status).toBe(202);
+    expect((await snapshot()).status).toBe("PENDING");
+    expect((await snapshot()).closed).toBe(false);
+    expect(await outbox()).toEqual([]);
+    expect(detailCount).toBe(0);
+  });
+  it("keeps an invoice-only checkout on the provider path", async () => {
+    await db.pool.query(
+      "UPDATE payments SET checkout_started_at=NULL WHERE id=$1",
+      [id],
+    );
+    expect(await repository.cancelBeforeCheckout(id, userId)).toBe(
+      "CHECKOUT_STARTED",
+    );
+    remote = "MISSING";
+    expect((await post()).status).toBe(202);
+    expect(detailCount).toBe(1);
+    expect((await snapshot()).status).toBe("PENDING");
+    expect(await outbox()).toEqual([]);
+  });
+  it("rechecks checkout markers after waiting for the event lock", async () => {
+    await unopened();
+    const row = (
+      await db.pool.query("SELECT event_id::text FROM payments WHERE id=$1", [
+        id,
+      ])
+    ).rows[0];
+    const blocker = await db.pool.connect();
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+      eventLockKey(row.event_id).toString(),
+    ]);
+    const cancellation = repository.cancelBeforeCheckout(id, userId);
+    try {
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const waiting = await db.pool.query(
+          "SELECT count(*)::int n FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'",
+        );
+        if (waiting.rows[0].n > 0) break;
+        if (Date.now() > deadline)
+          throw new Error("cancel did not wait for event lock");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect((await repository.startCheckout(reservationId, userId)).kind).toBe(
+        "READY",
+      );
+      await blocker.query("COMMIT");
+      expect(await cancellation).toBe("CHECKOUT_STARTED");
+      remote = "MISSING";
+      expect((await post()).status).toBe(202);
+      expect((await snapshot()).status).toBe("PENDING");
+      expect(await outbox()).toEqual([]);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+      await cancellation;
+    }
+  });
+  it("rechecks owner under the row lock after the initial owner-scoped lookup", async () => {
+    await unopened();
+    const row = (
+      await db.pool.query("SELECT event_id::text FROM payments WHERE id=$1", [
+        id,
+      ])
+    ).rows[0];
+    const blocker = await db.pool.connect();
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+      eventLockKey(row.event_id).toString(),
+    ]);
+    const cancellation = repository.cancelBeforeCheckout(id, userId);
+    try {
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const waiting = await db.pool.query(
+          "SELECT count(*)::int n FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'",
+        );
+        if (waiting.rows[0].n > 0) break;
+        if (Date.now() > deadline)
+          throw new Error("cancel did not wait for event lock");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await db.pool.query("UPDATE payments SET user_id=$2 WHERE id=$1", [
+        id,
+        randomUUID(),
+      ]);
+      await blocker.query("COMMIT");
+      expect(await cancellation).toBe("NOT_FOUND");
+      expect((await snapshot()).status).toBe("PENDING");
+      expect((await snapshot()).closed).toBe(false);
+      expect(await outbox()).toEqual([]);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+      await cancellation;
+    }
+  });
+  it("guards the local operation itself against foreign owners, malformed IDs and captures", async () => {
+    await unopened();
+    expect(await repository.cancelBeforeCheckout(id, randomUUID())).toBe(
+      "NOT_FOUND",
+    );
+    expect(await repository.cancelBeforeCheckout("bad", userId)).toBe(
+      "NOT_FOUND",
+    );
+    expect(await repository.cancelBeforeCheckout(id, "bad")).toBe("NOT_FOUND");
+    await db.pool.query(
+      "INSERT INTO provider_captures(transaction_id,payment_id,amount,currency,received_at) VALUES('existing-receipt',$1,2000,'VND',clock_timestamp())",
+      [id],
+    );
+    expect(await repository.cancelBeforeCheckout(id, userId)).toBe(
+      "NOT_PENDING",
+    );
+    expect((await snapshot()).status).toBe("PENDING");
+    expect(await outbox()).toEqual([]);
+  });
+  it("keeps an already-failed reason and does not mutate a repeated local closure", async () => {
+    await unopened();
+    await db.pool.query(
+      "UPDATE payments SET status='FAILED',failure_reason='PAYMENT_EXPIRED' WHERE id=$1",
+      [id],
+    );
+    expect((await post()).status).toBe(200);
+    const before = (
+      await db.pool.query(
+        "SELECT updated_at,provider_closed_at FROM payments WHERE id=$1",
+        [id],
       )
     ).rows[0];
-    const reply = await post(
-      { reservation_id: row.reservation_id },
-      row.user_id,
-    );
-    expect(reply.status).toBe(409);
-    expect(reply.body.error.code).toBe("PAYMENT_NOT_READY");
-    expect(detailCount).toBe(0);
+    expect((await post()).status).toBe(200);
+    expect((await snapshot()).failure_reason).toBe("PAYMENT_EXPIRED");
+    expect(
+      (
+        await db.pool.query(
+          "SELECT updated_at,provider_closed_at FROM payments WHERE id=$1",
+          [id],
+        )
+      ).rows[0],
+    ).toEqual(before);
+    expect(await outbox()).toEqual([]);
   });
   it("returns static 502 for provider failure and never exposes the source error", async () => {
     failure = true;

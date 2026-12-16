@@ -2,6 +2,7 @@ import type { SettleResult } from "../application/settle-payment";
 import type { Settlement } from "../domain/payment";
 import type { CancellationTarget } from "../application/cancel-sepay-payment";
 import { sepayInvoiceNumber } from "../domain/sepay";
+import { cancelUnopenedCheckout } from "./cancel-unopened-checkout";
 import type { PaymentDatabase } from "./database";
 import {
   PostgresSettlementRepository,
@@ -62,6 +63,10 @@ export class PostgresSepayRepository {
 
   constructor(private readonly database: PaymentDatabase) {
     this.settlements = new PostgresSettlementRepository(database);
+  }
+
+  cancelBeforeCheckout(paymentId: string, userId: string) {
+    return cancelUnopenedCheckout(this.database, paymentId, userId);
   }
 
   async findOwnedCancellation(

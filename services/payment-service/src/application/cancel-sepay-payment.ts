@@ -13,6 +13,11 @@ export interface CancellationTarget {
 }
 
 type Capture = Extract<ReturnType<typeof decideSepayOrder>, { kind: "PAID" }>;
+export type LocalCancellation =
+  | "CANCELLED"
+  | "CHECKOUT_STARTED"
+  | "NOT_FOUND"
+  | "NOT_PENDING";
 export interface SepayCancellationGateway {
   orderDetail(
     invoice: string,
@@ -25,6 +30,10 @@ export interface SepayCancellationGateway {
 export interface SepayCancellationDependencies {
   readonly gateway: SepayCancellationGateway;
   readonly store: {
+    cancelBeforeCheckout(
+      paymentId: string,
+      userId: string,
+    ): Promise<LocalCancellation>;
     findOwnedCancellation(
       reservationId: string,
       userId: string,
@@ -38,7 +47,6 @@ export interface SepayCancellationDependencies {
 export type SepayCancellationResult =
   | { readonly kind: "NOT_FOUND" }
   | { readonly kind: "NOT_PENDING" }
-  | { readonly kind: "NOT_READY" }
   | { readonly kind: "PROVIDER_UNAVAILABLE" }
   | {
       readonly kind: "CANCELLED" | "PROCESSING";
@@ -55,11 +63,22 @@ export async function cancelSepayPayment(
     userId,
   }: { readonly reservationId: string; readonly userId: string },
 ): Promise<SepayCancellationResult> {
-  const target = await store.findOwnedCancellation(reservationId, userId);
+  let target = await store.findOwnedCancellation(reservationId, userId);
   if (!target) return { kind: "NOT_FOUND" };
   if (target.captured || target.status === "SUCCEEDED")
     return { kind: "NOT_PENDING" };
-  if (!target.invoiceNumber) return { kind: "NOT_READY" };
+  if (!target.invoiceNumber) {
+    const local = await store.cancelBeforeCheckout(target.paymentId, userId);
+    if (local === "CANCELLED") return { kind: "CANCELLED", reservationId };
+    if (local !== "CHECKOUT_STARTED") return { kind: local };
+    // Checkout may have committed since the first snapshot. Never infer that
+    // no form exists from that stale read, and never fall back to inventory DELETE.
+    target = await store.findOwnedCancellation(reservationId, userId);
+    if (!target) return { kind: "NOT_FOUND" };
+    if (target.captured || target.status === "SUCCEEDED")
+      return { kind: "NOT_PENDING" };
+    if (!target.invoiceNumber) return { kind: "PROCESSING", reservationId };
+  }
   if (target.status === "FAILED" && target.providerClosed)
     return { kind: "CANCELLED", reservationId };
 
@@ -67,13 +86,17 @@ export async function cancelSepayPayment(
   // Gateway gives this command 8s; browser deadline is 10s. DB lock contention
   // can still make a transport result unknown, so retries remain idempotent.
   const signal = AbortSignal.timeout(2000);
+  const providerTarget = target;
   const read = async () => {
-    const lookup = await gateway.orderDetail(target.invoiceNumber!, signal);
+    const lookup = await gateway.orderDetail(
+      providerTarget.invoiceNumber!,
+      signal,
+    );
     return lookup.found
       ? decideSepayOrder(lookup.body, {
-          invoiceNumber: target.invoiceNumber!,
-          amount: target.amount,
-          currency: target.currency,
+          invoiceNumber: providerTarget.invoiceNumber!,
+          amount: providerTarget.amount,
+          currency: providerTarget.currency,
         })
       : { kind: "MISSING" as const };
   };

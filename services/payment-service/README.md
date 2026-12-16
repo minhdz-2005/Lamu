@@ -4,7 +4,11 @@
 
 Người nhận bàn giao đọc [Runbook vận hành, demo và bàn giao](docs/PAYMENT_RUNBOOK.md): cấu hình, build/migrate/test, chạy Compose, hợp đồng API/event, vận hành (log, DLQ, refund), demo nghiệm thu `npm run demo:payment`, bù trừ, rollback, giới hạn còn mở và checklist bàn giao. Các mục bên dưới là lịch sử theo task.
 
-## Hủy checkout qua backend — 13/12/2026
+## Hủy giữ chỗ thống nhất — 13/12/2026
+
+Trong mode SePay, nút Hủy giữ chỗ tại sự kiện dùng cùng backend với trang return, có xác nhận và chặn đồng thời checkout/hủy. Chưa có checkout: failure, closure và outbox cùng transaction; checkout đã bắt đầu: xác minh provider, không fallback DELETE. Quay lại/reload khôi phục ID giữ chỗ theo phiên và sự kiện, lấy trạng thái/tiền từ server. Sandbox ba đơn đã xác minh hủy trước checkout, hủy sau QR và giữ vé khi tiền đã về; tồn kho cuối 3/1/0/2. Gates checkout 748, DB 712, m1 989 và frontend 83 PASS; 9/9 mutations bị bắt. [Đánh giá và giới hạn](docs/PAYMENT_SEPAY_CANCELLATION_EVALUATION.md). PAY-20 vẫn PARTIAL, PAY-22 và production chưa đóng.
+
+## Hủy checkout qua backend — checkpoint trước hợp nhất (13/12/2026)
 
 Trang return có nút hủy và bước xác nhận; Gateway JWT chuyển POST /api/payments/cancel tới Payment, kiểm chủ reservation và đối soát SePay trước/sau. Sandbox đã xác nhận PENDING → CANCELLED → RELEASED; hủy sau khi trả tiền bị trả 409 và vé giữ nguyên. 202 chưa chắc đã hủy, không phải durable cancellation job. [Báo cáo, giới hạn và phương án cải thiện](docs/PAYMENT_SEPAY_CANCELLATION_EVALUATION.md). Các gate736/700/977 và frontend66 PASS; chưa đóng toàn bộ PAY-20/PAY-22.
 
