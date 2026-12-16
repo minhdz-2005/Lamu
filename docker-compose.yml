@@ -13,6 +13,13 @@ x-payment-env: &payment-env
   RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
   PAYMENT_PROBE_TIMEOUT_MS: ${PAYMENT_PROBE_TIMEOUT_MS:-3000}
   PAYMENT_IDENTITY_TIMEOUT_MS: ${PAYMENT_IDENTITY_TIMEOUT_MS:-3000}
+  # PAY-23 (ADR-0012): read only when PAYMENT_PROVIDER_MODE=sepay_sandbox. The
+  # merchant id and spsk_test_ key come from .env, never from git.
+  SEPAY_MERCHANT_ID: ${SEPAY_MERCHANT_ID:-}
+  SEPAY_SECRET_KEY: ${SEPAY_SECRET_KEY:-}
+  SEPAY_RETURN_URL: ${SEPAY_RETURN_URL:-http://localhost:3000/payments/return}
+  SEPAY_PAYMENT_METHOD: ${SEPAY_PAYMENT_METHOD:-BANK_TRANSFER}
+  SEPAY_POLL_INTERVAL_SECONDS: ${SEPAY_POLL_INTERVAL_SECONDS:-5}
 services:
   identity-migrate:
     profiles: [m1, m3]
@@ -139,6 +146,9 @@ services:
       # GET /api/users/me/notifications reads the inbox from Notification. Same
       # degrade rule: unset ("NOTIFICATION_URL=") answers 503, other routes live.
       NOTIFICATION_URL: ${NOTIFICATION_URL-http://notification-service:8080}
+      # PAY-23: POST /api/payments/checkout (SePay). Unset ("PAYMENT_URL=")
+      # answers 503; Payment itself answers 404 outside sepay_sandbox mode.
+      PAYMENT_URL: ${PAYMENT_URL-http://payment-service:8080}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
@@ -387,6 +397,8 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-luma}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-local_dev_only}
+      # Same hold as Payment's expires_at; 900 when paying through SePay (DEC-39).
+      RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
     depends_on:
       registration-db:
         condition: service_healthy

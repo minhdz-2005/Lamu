@@ -40,7 +40,7 @@ const publicRoute = new RegExp(
   `^(?:${publicEvents}|${publicDetails}|${publicOrg}|${availability}|${ticketTypes})$`,
 );
 const post = new RegExp(
-  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password|notifications/read)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel)|${reservations}|${checkIn}|${ticketTypes})$`,
+  `^(?:/auth/(?:register|login|refresh|logout|forgot-password|verify-reset-code|reset-password)|/users/me/(?:avatar/upload-intents|password|notifications/read)|/organizations|${org}/cover/upload-intents|${sent}|${sent}/${uuidPattern}/revoke|${inbox}/${uuidPattern}/(?:accept|decline)|/events|${event}/(?:publish|cancel)|${reservations}|${checkIn}|${ticketTypes}|/payments/checkout)$`,
 );
 const put = new RegExp(`^(?:/users/me/avatar|${org}/cover|${members}/${uuidPattern}/roles)$`);
 const patch = new RegExp(`^(?:${org}|${event}|${ticketType})$`);

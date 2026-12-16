@@ -24,6 +24,9 @@ import { startOutboxRelay, type OutboxRelay } from "./outbox.worker";
 import { confirmPublisher } from "./confirm-publisher";
 import { PostgresCancellationRepository } from "../infrastructure/cancellation.repository";
 import { createCancellationHandler } from "../application/cancel-event-payments";
+import { PostgresSepayRepository } from "../infrastructure/sepay.repository";
+import { SepayHttpClient } from "../infrastructure/sepay.client";
+import { startSepayReconciler } from "./sepay-reconciler.worker";
 
 // PAY-07: due payments are found within a second of settlement_due_at.
 const MOCK_POLL_INTERVAL_MS = 1000;
@@ -32,6 +35,9 @@ const MOCK_BATCH_SIZE = 50;
 const RELAY_INTERVAL_MS = 500;
 const RELAY_BATCH_SIZE = 100;
 const RELAY_CONFIRM_TIMEOUT_MS = 10_000;
+// PAY-23: each pass asks SePay only about orders unchecked for the poll interval.
+const SEPAY_PASS_INTERVAL_MS = 1000;
+const SEPAY_BATCH_SIZE = 20;
 
 type Outcome = "stopped" | "transport" | "cleanup-failed";
 export interface CheckoutWorker {
@@ -51,6 +57,7 @@ export async function startPaymentCheckoutWorker(
   let cancelSubscription:
     | Awaited<ReturnType<typeof consumePaymentQueue>>
     | undefined;
+  // The mock poller, or the SePay reconciler in sepay_sandbox mode.
   let poller: MockSettlementPoller | undefined;
   let relayChannel: ConfirmChannel | undefined;
   let relay: OutboxRelay | undefined;
@@ -185,6 +192,28 @@ export async function startPaymentCheckoutWorker(
               ),
             );
           },
+        },
+      );
+    if (config.sepay)
+      poller = startSepayReconciler(
+        {
+          store: new PostgresSepayRepository(database),
+          gateway: new SepayHttpClient(config.sepay),
+          report(failure) {
+            console.error(
+              logLine(
+                "payment-worker",
+                "error",
+                "sepay_reconcile_failure",
+                failure,
+              ),
+            );
+          },
+        },
+        {
+          intervalMs: SEPAY_PASS_INTERVAL_MS,
+          batchSize: SEPAY_BATCH_SIZE,
+          intervalSeconds: config.sepay.pollIntervalSeconds,
         },
       );
     started = true;

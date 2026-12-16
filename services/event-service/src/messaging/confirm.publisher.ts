@@ -126,7 +126,6 @@ export class ConfirmPublisher {
         await this.declareQueue(connection, queue.name, {
           "x-dead-letter-exchange": DEAD_LETTER_EXCHANGE,
           "x-dead-letter-routing-key": queue.name,
-          ...("ttlMs" in queue ? { "x-message-ttl": queue.ttlMs } : {}),
         });
         await this.declareQueue(connection, queue.name + ".dlq", {});
       }
@@ -143,9 +142,7 @@ export class ConfirmPublisher {
           const { consumerCount } = await binder.checkQueue(queue.name);
           if (!consumerCount)
             process.stderr.write(
-              `WARN ${queue.name} has no consumer; messages wait` +
-                ("ttlMs" in queue ? " until their TTL expires" : "") +
-                "\n",
+              `WARN ${queue.name} has no consumer; messages wait\n`,
             );
         }
       } finally {

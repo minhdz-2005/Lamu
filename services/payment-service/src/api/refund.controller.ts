@@ -11,12 +11,15 @@ import type { Request, Response } from "express";
 import { extractVerifiedIdentity, fail } from "@lamu/runtime";
 import {
   AuthorizationUnavailableError,
+  confirmManualRefund,
   requestOpsRefund,
+  type ManualRefundDependencies,
   type OpsRefundDependencies,
 } from "../application/ops-refund";
 import { RefundRequestError, type RefundRejection } from "../domain/refund";
 
 export const OPS_REFUNDS = Symbol("OPS_REFUNDS");
+export const MANUAL_REFUNDS = Symbol("MANUAL_REFUNDS");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONFLICT_MESSAGE: Record<RefundRejection, string> = {
@@ -48,7 +51,57 @@ function bodyOf(body: unknown): { amount?: string; reason?: string } {
 export class RefundController {
   constructor(
     @Inject(OPS_REFUNDS) private readonly refunds: OpsRefundDependencies,
+    @Inject(MANUAL_REFUNDS) private readonly manual: ManualRefundDependencies,
   ) {}
+
+  // PAY-23 / ADR-0012 DEC-40: ops confirms a SePay refund it paid back by
+  // hand. Body is exactly {bank_reference}; same 401/400/404/403/502 order.
+  @Post("refunds/:refundId/confirm")
+  @HttpCode(200)
+  async confirm(
+    @Param("refundId") refundId: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { userId } = extractVerifiedIdentity(req);
+    const body = req.body as unknown;
+    if (
+      typeof body !== "object" ||
+      body === null ||
+      Array.isArray(body) ||
+      Object.keys(body).length !== 1 ||
+      typeof (body as { bank_reference?: unknown }).bank_reference !== "string"
+    )
+      invalid();
+    const requestId = res.getHeader("X-Request-Id");
+    let result;
+    try {
+      result = await confirmManualRefund(this.manual, {
+        refundId,
+        actorUserId: userId,
+        bankReference: (body as { bank_reference: string }).bank_reference,
+        requestId: typeof requestId === "string" ? requestId : null,
+      });
+    } catch (error) {
+      if (error instanceof RefundRequestError) invalid();
+      if (error instanceof AuthorizationUnavailableError)
+        fail(502, "UPSTREAM_UNAVAILABLE", "Identity unavailable");
+      throw error;
+    }
+    if (result.kind === "NOT_FOUND") fail(404, "NOT_FOUND", "Refund not found");
+    if (result.kind === "FORBIDDEN")
+      fail(403, "FORBIDDEN", "Permission denied");
+    if (result.kind === "NOT_PENDING")
+      fail(409, "CONFLICT", "Refund is not waiting for manual confirmation");
+    const { refund } = result;
+    return {
+      refund_id: refund.refundId,
+      payment_id: refund.paymentId,
+      status: refund.status,
+      amount: refund.amount,
+      currency: refund.currency,
+    };
+  }
 
   @Post(":paymentId/refund")
   @HttpCode(200)

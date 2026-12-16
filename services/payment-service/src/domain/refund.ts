@@ -13,7 +13,8 @@ export class RefundRequestError extends Error {
     readonly code:
       | "INVALID_REFUND_AMOUNT"
       | "INVALID_REFUND_REASON"
-      | "INVALID_REFUND_ACTOR",
+      | "INVALID_REFUND_ACTOR"
+      | "INVALID_REFUND_CONFIRMATION",
   ) {
     super(code);
     this.name = "RefundRequestError";

@@ -4,6 +4,12 @@
 
 Người nhận bàn giao đọc [Runbook vận hành, demo và bàn giao](docs/PAYMENT_RUNBOOK.md): cấu hình, build/migrate/test, chạy Compose, hợp đồng API/event, vận hành (log, DLQ, refund), demo nghiệm thu `npm run demo:payment`, bù trừ, rollback, giới hạn còn mở và checklist bàn giao. Các mục bên dưới là lịch sử theo task.
 
+## PAY-23 hiện hành — SePay sandbox (12/12/2026)
+
+Hosted QR → API CAPTURED/APPROVED → receipt → CONFIRMED → vé ISSUED đã chạy trên stack thật với key sandbox, không tiền production. Đơn thử thứ hai hủy qua API đã RELEASED. [Báo cáo đánh giá và phương án cải thiện](docs/PAYMENT_SEPAY_SANDBOX_EVALUATION.md); [ADR-0012](../../docs/adr/0012-sepay-sandbox-provider.md).
+
+Bật PAYMENT_PROVIDER_MODE=sepay_sandbox, tự ghi merchant/key vào .env; không gửi key trong chat. TTL 900 ở Registration/Payment; frontend NEXT_PUBLIC_AUTH_MODE=real và NEXT_PUBLIC_PAYMENT_PROVIDER=sepay. Gateway chỉ mở POST /api/payments/checkout, không public lookup/refund/simulate. Polling là nguồn xác nhận, return URL không phải bằng chứng tiền. PENDING_MANUAL phải được ops hoàn bên ngoài rồi xác nhận; chưa có audit người/thời điểm xác nhận lưu bền vững. Các mục dưới là lịch sử trước PAY-23.
+
 ## Stage 2 PAY-05 hiện tại — 2026-12-10
 
 **PAY-05 IMPLEMENTED / SCOPED VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** `ReservationCreated` có phí tạo đúng một payment PENDING (mock: due = thời điểm xử lý + delay; manual: due NULL), vé miễn phí không tạo payment, tombstone có sẵn tạo FAILED `EVENT_CANCELLED`; marker `processed_messages` và payment cùng một transaction dưới event advisory lock; ACK chỉ sau commit; payload immutable mâu thuẫn → DLQ sau 4 attempts. [Evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10).

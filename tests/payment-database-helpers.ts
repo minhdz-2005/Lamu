@@ -180,3 +180,28 @@ export async function snapshot(db: Queryable) {
     })),
   );
 }
+
+// PAY-23 migration (202612110001_payment_sepay) is additive: every existing
+// payment gains exactly these defaults and nothing else changes.
+export const sepayPaymentDefaults = Object.freeze({
+  provider: "mock",
+  provider_order_ref: null,
+  provider_order_id: null,
+  provider_payment_method: null,
+  provider_paid_at: null,
+  checkout_started_at: null,
+  provider_checked_at: null,
+  provider_closed_at: null,
+});
+export function afterSepayMigration(
+  before: Awaited<ReturnType<typeof snapshot>>,
+) {
+  return before.map((entry) =>
+    entry.table === "payments"
+      ? {
+          ...entry,
+          rows: entry.rows.map((row) => ({ ...row, ...sepayPaymentDefaults })),
+        }
+      : entry,
+  );
+}

@@ -105,6 +105,12 @@ describe("PAY-18 Payment in docker-compose.yml", () => {
     RESERVATION_HOLD_TTL_SECONDS: "120",
     PAYMENT_PROBE_TIMEOUT_MS: "3000",
     PAYMENT_IDENTITY_TIMEOUT_MS: "3000",
+    // PAY-23: SePay sandbox settings; the key stays empty unless .env sets it.
+    SEPAY_MERCHANT_ID: "",
+    SEPAY_SECRET_KEY: "",
+    SEPAY_RETURN_URL: "http://localhost:3000/payments/return",
+    SEPAY_PAYMENT_METHOD: "BANK_TRANSFER",
+    SEPAY_POLL_INTERVAL_SECONDS: "5",
   };
 
   it("runs the HTTP service with readiness healthcheck and JSON request logs", () => {

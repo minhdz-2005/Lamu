@@ -3,7 +3,7 @@
   "info": {
     "title": "Gateway auth, organizations, media and recovery",
     "version": "1.6.0",
-    "description": "Canonical HTTP contract v1.6.0. Public organization projection adds `id` and `description` so an organization landing page can list that organization's published events without a session (`id` is the key Event holds). v1.5.0 added an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.5.0-draft. Composition routes from gateway-composition.openapi.json 0.1.0-draft. Registration routes from gateway-registration.openapi.json 0.1.0-draft. Notification routes from gateway-notification.openapi.json 0.1.0-draft."
+    "description": "Canonical HTTP contract v1.6.0. Public organization projection adds `id` and `description` so an organization landing page can list that organization's published events without a session (`id` is the key Event holds). v1.5.0 added an OWNER-only, non-cacheable paginated list of sent organization invitations. Patch adds the existing INVALID_RECOVERY provider error to the shared enum. Session validation immediately rejects revoked access on protected Identity routes; logout retry is permitted only with matching current refresh proof until session expiry. Recovery is self-contained in Identity with encrypted DB mail jobs. Media uses signed direct Cloudinary uploads and provider verification before CAS commit. See ADR 0006. Event routes are projected from event.openapi.json 0.5.0-draft. Composition routes from gateway-composition.openapi.json 0.1.0-draft. Registration routes from gateway-registration.openapi.json 0.1.0-draft. Notification routes from gateway-notification.openapi.json 0.1.0-draft. Payment routes from gateway-payment.openapi.json 0.1.0-draft."
   },
   "servers": [
     {
@@ -5907,6 +5907,93 @@
           }
         }
       }
+    },
+    "/api/payments/checkout": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "startPaymentCheckout",
+        "tags": [
+          "Payment"
+        ],
+        "summary": "Mở trang thanh toán SePay (QR chuyển khoản) cho reservation của chính người mua",
+        "description": "PAY-23 / ADR-0012 DEC-35. Upstream: payment-service POST /internal/payments/checkout với X-User-Id từ JWT. Trả form đã ký; frontend tự submit form tới action_url (sandbox SePay, nơi hiện QR). Kết quả tiền vẫn chỉ đọc qua GET /api/reservations/{reservationId} (BR-PAY-08).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed SePay checkout form",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCheckoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (no payment for this reservation and caller yet, or Payment not in sepay_sandbox mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PAYMENT_NOT_PENDING or RESERVATION_EXPIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE (PAYMENT_URL not configured)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8218,6 +8305,126 @@
             "type": "integer",
             "minimum": 0,
             "description": "Luôn bằng 0: phép đánh dấu đã đọc áp cho toàn bộ hộp thư của tài khoản."
+          }
+        }
+      },
+      "PaymentCheckoutRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reservation_id"
+        ],
+        "properties": {
+          "reservation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PaymentCheckoutResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Same as payment.openapi.json SepayCheckoutResponse.",
+        "required": [
+          "payment_id",
+          "reservation_id",
+          "provider",
+          "action_url",
+          "method",
+          "fields",
+          "amount",
+          "currency",
+          "expires_at"
+        ],
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reservation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "sepay"
+            ]
+          },
+          "action_url": {
+            "type": "string",
+            "enum": [
+              "https://pay-sandbox.sepay.vn/v1/checkout/init"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "POST"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "value"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d{2}$"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "VND"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaymentError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "request_id"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            }
           }
         }
       }

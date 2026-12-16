@@ -56,7 +56,7 @@ export class PostgresCancellationRepository implements CancellationRepository {
         // by a transaction we waited for are seen and locked here.
         const payments = await transaction.$queryRaw<RefundablePayment[]>`
           SELECT id::text, event_id::text, reservation_id::text, organization_id::text,
-            amount::text, currency, status, correlation_id
+            amount::text, currency, status, correlation_id, provider
           FROM payments WHERE event_id=${input.eventId}::uuid ORDER BY id FOR UPDATE`;
         if (
           payments.some(

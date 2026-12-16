@@ -12,6 +12,10 @@ import { confirmPublisher } from "../services/payment-service/src/messaging/conf
 import { PostgresOutboxRepository } from "../services/payment-service/src/infrastructure/outbox.repository";
 import { PostgresCancellationRepository } from "../services/payment-service/src/infrastructure/cancellation.repository";
 import { createCancellationHandler } from "../services/payment-service/src/application/cancel-event-payments";
+import { startSepayReconciler } from "../services/payment-service/src/messaging/sepay-reconciler.worker";
+import * as mockSettlement from "../services/payment-service/src/messaging/mock-settlement.worker";
+import { PostgresSepayRepository } from "../services/payment-service/src/infrastructure/sepay.repository";
+import { SepayHttpClient } from "../services/payment-service/src/infrastructure/sepay.client";
 
 jest.mock("amqplib", () => ({ connect: jest.fn() }));
 jest.mock("../services/payment-service/src/infrastructure/database", () => ({
@@ -50,6 +54,10 @@ jest.mock(
 jest.mock(
   "../services/payment-service/src/application/cancel-event-payments",
   () => ({ createCancellationHandler: jest.fn() }),
+);
+jest.mock(
+  "../services/payment-service/src/messaging/sepay-reconciler.worker",
+  () => ({ startSepayReconciler: jest.fn() }),
 );
 
 const config = () =>
@@ -503,5 +511,77 @@ describe("PAY-05 checkout worker composition", () => {
     );
     expect(consumePaymentQueue).not.toHaveBeenCalled();
     expect(dependencies.database.$disconnect).toHaveBeenCalledTimes(1);
+  });
+});
+
+// PAY-23 / ADR-0012 DEC-33/38: SePay sandbox replaces the mock poller.
+describe("PAY-23 worker in sepay_sandbox mode", () => {
+  const sepayConfig = () =>
+    paymentConfig({
+      DATABASE_URL: "postgresql://host/payment_test",
+      RABBITMQ_URL: "amqp://host",
+      IDENTITY_URL: "http://identity-service:8080",
+      PAYMENT_SIMULATE_HMAC_SECRET: "fixture-hmac-value-".repeat(3),
+      PAYMENT_PROVIDER_MODE: "sepay_sandbox",
+      SEPAY_MERCHANT_ID: "SP-TEST-NT1234",
+      SEPAY_SECRET_KEY: "spsk_test_" + "f".repeat(32),
+      SEPAY_RETURN_URL: "http://localhost:3000/payments/return",
+      SEPAY_POLL_INTERVAL_SECONDS: "3",
+    });
+
+  it("starts the SePay reconciler, never the mock poller, and stops it first", async () => {
+    const dependencies = setup();
+    const reconciler = {
+      stop: jest.fn(async () => {
+        dependencies.order.push("reconciler-stop");
+      }),
+    };
+    jest.mocked(startSepayReconciler).mockReturnValue(reconciler);
+    const mockPoller = jest.spyOn(mockSettlement, "startMockSettlementPoller");
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const worker = await startPaymentCheckoutWorker(sepayConfig());
+      expect(mockPoller).not.toHaveBeenCalled();
+      expect(startSepayReconciler).toHaveBeenCalledTimes(1);
+      const [deps, options] = jest.mocked(startSepayReconciler).mock.calls[0];
+      expect(options).toEqual({
+        intervalMs: 1000,
+        batchSize: 20,
+        intervalSeconds: 3,
+      });
+      expect(deps.store).toBeInstanceOf(PostgresSepayRepository);
+      expect(deps.gateway).toBeInstanceOf(SepayHttpClient);
+      deps.report({ kind: "provider-unavailable", payment_id: "p" });
+      expect(logged(log)).toContainEqual({
+        level: "error",
+        service: "payment-worker",
+        event: "sepay_reconcile_failure",
+        kind: "provider-unavailable",
+        payment_id: "p",
+      });
+      await worker.stop();
+      expect(dependencies.order.indexOf("reconciler-stop")).toBeGreaterThan(-1);
+      expect(dependencies.order.indexOf("reconciler-stop")).toBeLessThan(
+        dependencies.order.indexOf("db-close"),
+      );
+    } finally {
+      log.mockRestore();
+      mockPoller.mockRestore();
+    }
+  });
+
+  it("keeps the mock poller in mock mode and starts no reconciler", async () => {
+    setup();
+    const mockPoller = jest
+      .spyOn(mockSettlement, "startMockSettlementPoller")
+      .mockReturnValue({ stop: jest.fn(async () => {}) });
+    try {
+      const worker = await startPaymentCheckoutWorker(config());
+      expect(mockPoller).toHaveBeenCalledTimes(1);
+      expect(startSepayReconciler).not.toHaveBeenCalled();
+      await worker.stop();
+    } finally {
+      mockPoller.mockRestore();
+    }
   });
 });

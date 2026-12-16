@@ -83,4 +83,11 @@ describe("Event message builders", () => {
       "payment.event-cancelled",
     ]);
   });
+  it("declares consumer queues with only the §3 arguments, so Payment's own declaration matches", () => {
+    // messaging.md §3: durable + x-dead-letter-exchange + x-dead-letter-routing-key.
+    // An extra x-message-ttl makes RabbitMQ reject Payment's assertQueue
+    // (precondition_failed) when Event declares the queue first.
+    for (const queue of CONSUMER_QUEUES)
+      expect(Object.keys(queue).sort()).toEqual(["name", "routes"]);
+  });
 });
