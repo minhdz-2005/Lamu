@@ -4,6 +4,10 @@
 
 Người nhận bàn giao đọc [Runbook vận hành, demo và bàn giao](docs/PAYMENT_RUNBOOK.md): cấu hình, build/migrate/test, chạy Compose, hợp đồng API/event, vận hành (log, DLQ, refund), demo nghiệm thu `npm run demo:payment`, bù trừ, rollback, giới hạn còn mở và checklist bàn giao. Các mục bên dưới là lịch sử theo task.
 
+## Chờ checkout và thử lại — 13/12/2026
+
+Giao diện thông báo đang chuẩn bị thanh toán, chỉ tự thử lại HTTP 404 với tối đa 6 lần gửi và cho phép người dùng thử lại với cùng giữ chỗ. Ngân sách 12 giây bao gồm các lệnh POST checkout và khoảng chờ; GET của nút Thử lại sau khi hết lượt/ngân sách và của đường khôi phục chuyển trang nằm ngoài ngân sách này; giai đoạn chuyển trang cũng được tính riêng. Khóa ký được giữ phía server; giao diện chỉ xác nhận kết quả tiền và vé theo trạng thái do server trả về. Helper có 24 kiểm thử PASS, 8/8 mutation bị bắt bằng assertion và 7/7 kịch bản trình duyệt với phản hồi điều khiển PASS. Các gate đều PASS: checkout 748, DB 712, m1 989 và frontend 107 kiểm thử. [Báo cáo bằng chứng, ưu nhược điểm và cải thiện](docs/PAYMENT_CHECKOUT_READINESS_EVALUATION.md). Lượt bị gián đoạn và lượt thanh toán QR thành công dùng hai giữ chỗ riêng; không suy rộng thành hoàn tất toàn bộ PAY-20, PAY-22 hoặc production.
+
 ## Hủy giữ chỗ thống nhất — 13/12/2026
 
 Trong mode SePay, nút Hủy giữ chỗ tại sự kiện dùng cùng backend với trang return, có xác nhận và chặn đồng thời checkout/hủy. Chưa có checkout: failure, closure và outbox cùng transaction; checkout đã bắt đầu: xác minh provider, không fallback DELETE. Quay lại/reload khôi phục ID giữ chỗ theo phiên và sự kiện, lấy trạng thái/tiền từ server. Sandbox ba đơn đã xác minh hủy trước checkout, hủy sau QR và giữ vé khi tiền đã về; tồn kho cuối 3/1/0/2. Gates checkout 748, DB 712, m1 989 và frontend 83 PASS; 9/9 mutations bị bắt. [Đánh giá và giới hạn](docs/PAYMENT_SEPAY_CANCELLATION_EVALUATION.md). PAY-20 vẫn PARTIAL, PAY-22 và production chưa đóng.

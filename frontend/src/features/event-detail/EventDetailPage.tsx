@@ -334,6 +334,12 @@ function EventDetailContent({
             onCheckAgain={() => void booking.checkAgain()}
             onPaySepay={() => void booking.paySepay()}
             paying={paying}
+            checkoutProgress={booking.checkoutProgress}
+            checkoutNotice={booking.checkoutNotice}
+            checkoutRetry={booking.checkoutRetry}
+            checkoutRedirecting={booking.checkoutRedirecting}
+            checkoutRecovery={booking.checkoutRecovery}
+            onRecoverCheckout={() => void booking.recoverCheckout()}
             confirmingCancellation={booking.confirming}
             cancellationNotice={booking.notice}
             onDismissCancellation={booking.dismissConfirmation}
