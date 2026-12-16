@@ -8,6 +8,37 @@ export interface RoleAssignment {
   readonly resource_id: string;
 }
 
+export type OrgRoleCode = "OWNER" | "ADMIN";
+
+export type InviteRoleAssignment =
+  | {
+      readonly code: OrgRoleCode;
+      readonly resource_type: "ORG";
+      readonly resource_id: string;
+    }
+  | {
+      readonly code: "SPEAKER";
+      readonly resource_type: "EVENT";
+      readonly resource_id: string;
+    };
+
+export function buildInviteRoles(
+  orgId: string,
+  orgRoles: readonly OrgRoleCode[],
+  speakerEventId: string | null,
+): InviteRoleAssignment[] {
+  const assignments: InviteRoleAssignment[] = [...orgRoles]
+    .sort()
+    .map((code) => ({ code, resource_type: "ORG", resource_id: orgId }));
+  if (speakerEventId)
+    assignments.push({
+      code: "SPEAKER",
+      resource_type: "EVENT",
+      resource_id: speakerEventId,
+    });
+  return assignments;
+}
+
 export interface OrganizationMember {
   readonly user_id: string;
   readonly display_name: string;
@@ -73,10 +104,13 @@ export const detailCopy = {
   notFound: "Không tìm thấy tổ chức (404)", notFoundDescription: "Tổ chức này không tồn tại hoặc không còn khả dụng.",
   show: "Hiển thị", of: "trên tổng số", memberUnit: "thành viên", pageSize: "Kích thước trang", perPage: "/ trang", previous: "Trước", next: "Sau",
   cancel: "Hủy", close: "Đóng cửa sổ", save: "Lưu thay đổi", createInvitation: "Tạo lời mời trong ứng dụng", submitting: "Đang xử lý…",
-  inviteDescription: "Mời một tài khoản đã đăng ký tham gia tổ chức.", email: "Địa chỉ email", emailPlaceholder: "nguoidung@example.test",
+  inviteDescription: "Mời một tài khoản đã đăng ký tham gia tổ chức hoặc làm diễn giả cho một sự kiện.", email: "Địa chỉ email", emailPlaceholder: "nguoidung@example.test",
   emailError: "Vui lòng nhập địa chỉ email hợp lệ.", recipientError: "Người nhận đã là thành viên của tổ chức này.",
   roleChoice: "Gán vai trò ORG", ownerChoice: "OWNER — Chủ sở hữu", adminChoice: "ADMIN — Quản trị viên",
   noneInvite: "Không gán vai trò quản trị", noneRole: "Không có vai trò", ownerHint: "Quản trị ở phạm vi tổ chức.", adminHint: "Vai trò quản trị viên ở phạm vi tổ chức.", noneHint: "Không gán OWNER hoặc ADMIN.",
+  eventRoleChoice: "Gán vai trò sự kiện (EVENT)", speakerChoice: "SPEAKER — Diễn giả", speakerHint: "Mời làm diễn giả cho một sự kiện của tổ chức.",
+  eventLabel: "Sự kiện", eventPlaceholder: "Chọn sự kiện", eventError: "Vui lòng chọn sự kiện cho vai trò diễn giả.",
+  eventsLoading: "Đang tải danh sách sự kiện…", eventsError: "Không tải được danh sách sự kiện.", eventsEmpty: "Tổ chức chưa có sự kiện nào để mời diễn giả.", eventsRetry: "Tải lại",
   inAppNote: "Lời mời xuất hiện trong ứng dụng. Người nhận cần đăng nhập Lamu và mở mục Lời mời của tôi. Không gửi email.",
   replacement: "Thao tác này thay toàn bộ tập vai trò của thành viên. Các lựa chọn bên dưới chỉ dành cho phạm vi tổ chức.",
   lastOwner: "Tổ chức phải còn ít nhất một OWNER đang hoạt động.", unknown: "Chưa xác định được kết quả thao tác. Vui lòng kiểm tra lại trước khi thực hiện thao tác mới.",

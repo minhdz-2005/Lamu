@@ -39,9 +39,8 @@ export function IdentityHeader({ fixture, theme, onToggleTheme, activeHref = "/m
         <button type="button" className="lamu-account-themeToggle" onClick={onToggleTheme} aria-label={authContent.theme}>
           <span aria-hidden="true">{theme === "dark" ? "☀️" : "🌙"}</span><span>{theme === "dark" ? authContent.light : authContent.dark}</span>
         </button>
-        {fixture.profile && <div className="lamu-account-userSummary">
+        {fixture.profile && <div className="lamu-account-userSummary" title={fixture.profile.displayName}>
           <AccountAvatar size="Small" profile={fixture.profile} onChoose={onChooseAvatar} busy={avatarBusy || loggingOut} />
-          <span className="lamu-account-userName">{fixture.profile.displayName}</span>
         </div>}
         {fixture.state === "loading" && <span aria-hidden="true" className="lamu-account-skeleton lamu-account-headerSkeleton" />}
         {(fixture.profile || loggingOut) && <button type="button" className="lamu-account-logout" onClick={onLogout} disabled={loggingOut || !onLogout}>
@@ -85,15 +84,12 @@ export function IdentityHeader({ fixture, theme, onToggleTheme, activeHref = "/m
       .lamu-account-navigation a:hover, .lamu-account-navigation a[aria-current="page"] { color: var(--text-main); background: var(--surface-subtle); }
       .lamu-account-navigation a[aria-current="page"] { font-weight: 600; }
       .lamu-account-headerRight { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-      .lamu-account-userSummary { display: inline-flex; align-items: center; gap: 10px; padding: 4px 10px 4px 4px; background: var(--surface-subtle); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); }
+      .lamu-account-userSummary { display: inline-flex; align-items: center; justify-content: center; }
       .lamu-account-avatarSmall { width: 32px; height: 32px; font-size: 13px; }
-      .lamu-account-userName { max-width: 140px; color: var(--text-main); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       @media (max-width: 1050px) {
         .lamu-account-headerLeft { gap: 16px; }
         .lamu-account-headerInner { gap: 12px; }
         .lamu-account-headerRight { gap: 8px; }
-        .lamu-account-userName { display: none; }
-        .lamu-account-userSummary { padding-right: 4px; }
       }
       @media (max-width: 768px) {
         .lamu-account-header { height: auto; min-height: 72px; }
@@ -108,7 +104,7 @@ export function IdentityHeader({ fixture, theme, onToggleTheme, activeHref = "/m
       @media (max-width: 480px) {
         .lamu-account-logo img { width: 112px; }
         .lamu-account-headerRight { gap: 6px; }
-        .lamu-account-userSummary:not(:has(button)), .lamu-account-headerSkeleton { display: none; }
+        .lamu-account-headerSkeleton { display: none; }
         .lamu-account-theme .lamu-account-themeToggle { padding: 0 10px; }
         .lamu-account-theme .lamu-account-logout { padding: 0 10px; font-size: 12.5px; }
       }

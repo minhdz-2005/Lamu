@@ -14,11 +14,15 @@ const value = template
   .replace(
     /^POSTGRES_PASSWORD=.*$/m,
     "POSTGRES_PASSWORD=" + randomBytes(24).toString("hex"),
+  )
+  .replace(
+    /^PAYMENT_SIMULATE_HMAC_SECRET=.*$/m,
+    "PAYMENT_SIMULATE_HMAC_SECRET=" + randomBytes(32).toString("hex"),
   );
 try {
   fs.writeFileSync(".env", value, { flag: "wx", mode: 0o600 });
   console.log(
-    "Created local .env with random JWT/database secrets; no values printed.",
+    "Created local .env with random JWT/database/payment secrets; no values printed.",
   );
 } catch (e) {
   if (e.code === "EEXIST") {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildInviteRoles,
   canRevokeInvitation,
   lastPageOffset,
   resolveDetailPresentation,
@@ -13,6 +14,22 @@ test("detail permissions use organization roles and stop granting OWNER controls
   assert.equal(resolveDetailPresentation(["OWNER", "ADMIN"], ["ADMIN"]), "admin");
   assert.equal(resolveDetailPresentation(["ADMIN"], ["OWNER"]), "admin");
   assert.equal(resolveDetailPresentation(["SPEAKER"], ["SPEAKER"]), "member");
+});
+
+test("invite assignments combine sorted ORG roles with an EVENT SPEAKER only when an event is selected", () => {
+  const orgId = "b0000000-0000-4000-8000-000000000002";
+  const eventId = "e0000000-0000-4000-8000-000000000001";
+  assert.deepEqual(buildInviteRoles(orgId, ["OWNER", "ADMIN"], null), [
+    { code: "ADMIN", resource_type: "ORG", resource_id: orgId },
+    { code: "OWNER", resource_type: "ORG", resource_id: orgId },
+  ]);
+  assert.deepEqual(buildInviteRoles(orgId, [], eventId), [
+    { code: "SPEAKER", resource_type: "EVENT", resource_id: eventId },
+  ]);
+  assert.deepEqual(buildInviteRoles(orgId, ["ADMIN"], eventId), [
+    { code: "ADMIN", resource_type: "ORG", resource_id: orgId },
+    { code: "SPEAKER", resource_type: "EVENT", resource_id: eventId },
+  ]);
 });
 
 test("role editor preserves EVENT, foreign ORG, and unknown assignments by disabling replacement", () => {

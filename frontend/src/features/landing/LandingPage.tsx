@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrandLogo } from "@/components/BrandLogo";
 
 const DISCOVER = [
   { label: "Công nghệ", query: "công nghệ", mark: "01", style: "topic-tech" },
@@ -82,7 +83,7 @@ export function LandingPage() {
 
       <footer className="landing-footer home-footer">
         <div>
-          <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true">L</span>Lamu</Link>
+          <Link href="/" className="brand"><BrandLogo /></Link>
           <p className="muted small" style={{ marginTop: 12, maxWidth: "42ch" }}>Một nơi để tìm thấy những cuộc gặp gỡ đáng nhớ.</p>
         </div>
         <nav aria-label="Liên kết trang">

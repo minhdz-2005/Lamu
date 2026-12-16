@@ -30,6 +30,7 @@ Tài khoản demo (mật khẩu `password123`):
 cp .env.example .env.local
 # NEXT_PUBLIC_AUTH_MODE=real
 # IDENTITY_GATEWAY_URL=http://127.0.0.1:8080
+# NEXT_PUBLIC_MEDIA_UPLOAD_ENABLED=true   # bật nút tải avatar (/me) và ảnh bìa tổ chức khi Identity đã cấu hình đủ CLOUDINARY_*
 ```
 
 `NEXT_PUBLIC_AUTH_MODE` là build-time: restart dev hoặc rebuild/start production và reload mọi tab sau khi đổi. Các endpoint auth, Profile và các endpoint tổ chức/lời mời được allowlist đi qua `/api/identity/...` → Gateway `/api/...` → Identity. Upstream là origin server-only cố định, không có `/api` ở cuối. API Event cũng đi đường này: trang `/organizer` (tạo, xem, publish, hủy, sửa kèm `If-Match`, danh sách) gửi JWT; `/events` và `/events/<slug>` (composition `/api/public/events/{slug}/details`) không gửi token. Giữ chỗ, vé của tôi, bảng vé, check-in, loại vé và availability cũng qua Gateway — allowlist trong `src/lib/authMode.ts` là danh sách duy quyết định path nào được proxy; path không nằm trong đó vẫn rơi về mock. Chỉ Payment là không có endpoint frontend (catalog §0: UI biết kết quả qua `GET /reservations/{id}`). `NEXT_PUBLIC_API_BASE_URL` cũ không còn dùng.

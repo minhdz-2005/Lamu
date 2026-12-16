@@ -5,7 +5,7 @@ import { Banner } from "@/components/ui";
 import { readSession } from "@/lib/auth";
 import { isIdentityUuid } from "@/lib/authMode";
 import { ApiException, formatIdentityError } from "@/lib/errors";
-import { identityApi, type InvitationCreated, type InvitationRevoked, type RoleAssignment } from "@/lib/identityApi";
+import { identityApi, type InvitationCreated, type InvitationRevoked } from "@/lib/identityApi";
 import { useIdentityOperation } from "@/lib/identityOperation";
 import { applyOrganizationUpdate, newestCover, organizationReads, validCover, type OrganizationProfileUpdate } from "@/lib/organizationProfile";
 import type { Membership } from "@/lib/types";
@@ -20,13 +20,13 @@ import { OrgRoleEditor } from "./OrgRoleEditor";
 import type { OrgRoleCode } from "./RoleSelection";
 import { SentInvitationsPanel } from "./SentInvitationsPanel";
 import {
-  canRevokeInvitation, detailCopy as copy, formatInvitationDate, lastPageOffset, resolveDetailPresentation, supportsOrgEditor,
-  type DetailState, type InvitationReceiptData, type MembersState, type OrganizationMember,
+  buildInviteRoles, canRevokeInvitation, detailCopy as copy, formatInvitationDate, lastPageOffset, resolveDetailPresentation, supportsOrgEditor,
+  type DetailState, type InvitationReceiptData, type InviteRoleAssignment, type MembersState, type OrganizationMember,
 } from "./detailData";
 import { useDetailResource } from "./useDetailResource";
 
 type Dialog = { kind: "invite" } | { kind: "roles"; member: OrganizationMember } | { kind: "revoke"; invitation: InvitationReceiptData };
-type Submitted = { kind: "invite"; email: string; roles: RoleAssignment[] } | { kind: "roles"; self: boolean } | { kind: "revoke"; id: string };
+type Submitted = { kind: "invite"; email: string; roles: InviteRoleAssignment[] } | { kind: "roles"; self: boolean } | { kind: "revoke"; id: string };
 type Receipt = InvitationCreated | InvitationRevoked | { status: "OK" };
 const pageStart = { offset: 0, limit: 20 };
 const none: readonly never[] = [];
@@ -196,10 +196,6 @@ function AuthenticatedDetail({ orgId, actor, generation, profileRoles, reloadPro
     if (correctedSentOffset !== undefined && correctedSentOffset !== sentPage.offset) setSentPage({ ...sentPage, offset: correctedSentOffset });
   }, [correctedSentOffset, sentPage]);
 
-  function assign(roles: readonly OrgRoleCode[]): RoleAssignment[] {
-    return [...roles].sort().map((code) => ({ code, resource_type: "ORG", resource_id: orgId }));
-  }
-
   function open(next: Dialog) {
     if (!owner || locked || !sameActor()) return;
     operation.reset();
@@ -245,11 +241,12 @@ function AuthenticatedDetail({ orgId, actor, generation, profileRoles, reloadPro
     }
   }
 
-  async function invite(email: string, roles: readonly OrgRoleCode[]) {
+  async function invite(email: string, roles: readonly OrgRoleCode[], speakerEventId: string | null) {
     if (!owner || locked || dispatch.current || !sameActor()) return;
-    const action: Submitted = { kind: "invite", email, roles: assign(roles) };
+    const assignments = buildInviteRoles(orgId, roles, speakerEventId);
+    const action: Submitted = { kind: "invite", email, roles: assignments };
     dispatch.current = action;
-    const result = await operation.start(identityApi.invite(orgId, email, action.roles));
+    const result = await operation.start(identityApi.invite(orgId, email, assignments));
     finish(result, action);
   }
 
@@ -257,7 +254,7 @@ function AuthenticatedDetail({ orgId, actor, generation, profileRoles, reloadPro
     if (!owner || locked || dispatch.current || !sameActor() || member.status !== "ACTIVE" || !supportsOrgEditor(member, orgId)) return;
     const action: Submitted = { kind: "roles", self: member.user_id === actor };
     dispatch.current = action;
-    const result = await operation.start(identityApi.replaceRoles(orgId, member.user_id, assign(roles)));
+    const result = await operation.start(identityApi.replaceRoles(orgId, member.user_id, buildInviteRoles(orgId, roles, null)));
     finish(result, action);
   }
 
@@ -295,7 +292,7 @@ function AuthenticatedDetail({ orgId, actor, generation, profileRoles, reloadPro
   const feedback = { busy, unknown, error: operationError, onRetry: () => void retry(), onClose: close };
   let activeDialog: ReactNode = null;
   if (owner && dialog) {
-    if (dialog.kind === "invite") activeDialog = <InviteMemberDialog {...feedback} onSubmit={(email, roles) => void invite(email, roles)} />;
+    if (dialog.kind === "invite") activeDialog = <InviteMemberDialog {...feedback} orgId={orgId} onSubmit={(email, roles, speakerEventId) => void invite(email, roles, speakerEventId)} />;
     if (dialog.kind === "roles") {
       const { member } = dialog;
       activeDialog = <OrgRoleEditor {...feedback} member={member} onSubmit={(roles) => void edit(member, roles)} />;

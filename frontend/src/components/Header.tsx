@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AuthHeader } from "@/features/auth/AuthHeader";
 import { AccountHeader } from "@/features/account/AccountHeader";
+import { BrandLogo } from "@/components/BrandLogo";
 import { NotificationBell } from "@/features/notifications/NotificationBell";
 import { useSignOut } from "@/features/account/useSignOut";
 import { usePathname } from "next/navigation";
@@ -16,6 +17,21 @@ function initials(name: string | undefined): string {
   const parts = name.trim().split(/\s+/);
   const last = parts.length > 1 ? parts[parts.length - 1] : parts[0];
   return (parts[0][0] + (last[0] ?? "")).toUpperCase();
+}
+
+/** Avatar thật từ profile; nếu ảnh lỗi hoặc chưa có thì quay về initials. */
+function UserChipAvatar({ url, name }: { url?: string | null; name?: string }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = Boolean(url) && failedUrl !== url;
+  return (
+    <span className="avatar" aria-hidden="true">
+      {showImage ? (
+        <img src={url ?? undefined} alt="" onError={() => setFailedUrl(url ?? null)} />
+      ) : (
+        initials(name)
+      )}
+    </span>
+  );
 }
 
 function MoonIcon() {
@@ -87,10 +103,7 @@ function SiteHeader() {
     <header className="site-header no-print" data-scrolled={scrolled}>
       <div className="inner">
         <Link href="/" className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            L
-          </span>
-          Lamu
+          <BrandLogo />
         </Link>
 
         <nav className="nav">
@@ -128,9 +141,7 @@ function SiteHeader() {
           {authed ? (
             <>
               <Link href="/me" className="user-chip" title={profile?.email}>
-                <span className="avatar" aria-hidden="true">
-                  {initials(profile?.display_name)}
-                </span>
+                <UserChipAvatar url={profile?.avatar?.url} name={profile?.display_name} />
                 <span>{profile?.display_name || "Khách"}</span>
               </Link>
               <button type="button" className="btn btn-ghost btn-sm" disabled={loggingOut} onClick={() => void signOut()}>

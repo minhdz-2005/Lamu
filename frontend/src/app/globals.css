@@ -478,20 +478,24 @@ p:last-child {
   color: var(--text);
   text-decoration: none;
 }
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--primary);
-  color: var(--on-primary);
-  display: grid;
-  place-items: center;
-  font-size: 14px;
-  font-weight: 700;
-  transition: transform var(--t-2) var(--spring);
+.brand-logo {
+  display: block;
+  height: 44px;
+  width: auto;
 }
-.brand:hover .brand-mark {
-  transform: rotate(-8deg) scale(1.06);
+.brand-logoDark {
+  display: none;
+}
+[data-theme="dark"] .brand-logoLight {
+  display: none;
+}
+[data-theme="dark"] .brand-logoDark {
+  display: block;
+}
+@media (max-width: 640px) {
+  .brand-logo {
+    height: 38px;
+  }
 }
 
 .nav {
@@ -581,9 +585,18 @@ p:last-child {
   color: var(--on-primary);
   display: grid;
   place-items: center;
+  overflow: hidden;
   font-size: 11px;
   font-weight: 700;
   flex-shrink: 0;
+}
+.user-chip .avatar > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  border-radius: inherit;
 }
 .user-chip span {
   overflow: hidden;
@@ -2129,6 +2142,32 @@ tbody tr:last-child td {
 .organizer-page > .page-head {
   padding-bottom: 20px;
   border-bottom: 1px solid var(--border);
+}
+/* Các .field đặt cạnh nhau trong cùng một .row (modal tạo/sửa event, form
+   loại vé) chia đều chiều ngang, tự xuống dòng khi màn hình hẹp và thẳng
+   hàng theo đỉnh. Bỏ margin-bottom của .field để field đầu không bị đẩy
+   lệch lên so với field sau khi .row dùng align-items: center. */
+.organizer-page .card .row {
+  align-items: flex-start;
+}
+.organizer-page .card .row > .field {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+/* Nút cạnh select "Tổ chức" cao bằng select (46px) và thẳng hàng đáy với nó,
+   thay vì 34px mặc định của .btn-sm. Bỏ margin-bottom của .field để đáy row
+   trùng đáy select, không bị đẩy lệch 16px. */
+.organizer-page > .page-head .row {
+  align-items: flex-end;
+}
+.organizer-page > .page-head .row .field {
+  margin-bottom: 0;
+}
+.organizer-page > .page-head .row .btn-sm {
+  height: 46px;
+  min-height: 46px;
 }
 
 .org-public-head {

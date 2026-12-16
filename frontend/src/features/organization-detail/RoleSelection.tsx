@@ -1,8 +1,8 @@
 "use client";
 
-import { detailCopy as copy } from "./detailData";
+import { detailCopy as copy, type OrgRoleCode } from "./detailData";
 
-export type OrgRoleCode = "OWNER" | "ADMIN";
+export type { OrgRoleCode };
 
 interface RoleSelectionProps {
   readonly value: readonly OrgRoleCode[];

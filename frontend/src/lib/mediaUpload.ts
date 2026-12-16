@@ -7,9 +7,15 @@ type Schemas = components["schemas"];
 /**
  * Identity chỉ đăng ký endpoint upload khi CLOUDINARY_CLOUD_NAME / API_KEY /
  * API_SECRET có đủ (mediaConfigOptional), nên ở bản deploy local chưa cấu hình,
- * nút tải ảnh bị ẩn thay vì bấm rồi nhận 404. Bật lại khi đặt đủ CLOUDINARY_*.
+ * nút tải ảnh bị ẩn thay vì bấm rồi nhận 404.
+ *
+ * Mock luôn bật (mock gateway tự xử lý). Real mode chỉ bật khi deploy đặt
+ * NEXT_PUBLIC_MEDIA_UPLOAD_ENABLED=true, tức là Identity đã cấu hình đủ
+ * CLOUDINARY_* — đây là cờ build-time nên phải restart dev / rebuild production.
  */
-export const mediaUploadEnabled = authMode === "mock";
+export const mediaUploadEnabled =
+  authMode === "mock" ||
+  process.env.NEXT_PUBLIC_MEDIA_UPLOAD_ENABLED === "true";
 
 function validIntent(
   value: unknown,
