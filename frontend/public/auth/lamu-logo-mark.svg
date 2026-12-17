@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 20 120 120" width="120" height="120" role="img" aria-label="Lamu">
+  <!-- Icon Symbol (mark-only, không có wordmark & tagline) -->
+  <g transform="translate(30, 20)">
+    <!-- Base circle -->
+    <rect width="120" height="120" rx="36" fill="#20201D" />
+
+    <!-- Subtle organic warm accent dot representing community & events -->
+    <circle cx="94" cy="26" r="10" fill="#E9A45B" />
+
+    <!-- Stylized modern geometric "L" -->
+    <path d="M46 36 V76 C46 80.4183 49.5817 84 54 84 H82 C85.3137 84 88 86.6863 88 90 C88 93.3137 85.3137 96 82 96 H52 C43.1634 96 36 88.8366 36 80 V36 C36 32.6863 38.6863 30 42 30 C45.3137 30 48 32.6863 48 36 Z" fill="#FBFBFA" />
+
+    <!-- Inner soft accent highlight -->
+    <circle cx="56" cy="48" r="4" fill="#49735E" opacity="0.9" />
+  </g>
+</svg>
