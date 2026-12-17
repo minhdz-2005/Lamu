@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# Production image for the Next.js app. The browser only talks to this origin;
-# /api/identity/* is proxied server-side to the Gateway at IDENTITY_GATEWAY_URL.
+# Build context is the REPOSITORY ROOT, not frontend/: the app imports
+# generated contract types from shared/contracts/http/generated, which lives
+# outside frontend/. The workflow sets `context: .` and `file: frontend/Dockerfile`.
 FROM node:24-bookworm-slim AS deps
-WORKDIR /app
+WORKDIR /app/frontend
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY package.json package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 FROM deps AS build
@@ -20,24 +21,26 @@ ENV NEXT_PUBLIC_AUTH_MODE=$NEXT_PUBLIC_AUTH_MODE \
     NEXT_PUBLIC_ORG_COVER_MAX_BYTES=$NEXT_PUBLIC_ORG_COVER_MAX_BYTES \
     NEXT_PUBLIC_RECOVERY_COOLDOWN_SECONDS=$NEXT_PUBLIC_RECOVERY_COOLDOWN_SECONDS \
     NEXT_PUBLIC_MOCK_PAYMENT_DELAY_SECONDS=$NEXT_PUBLIC_MOCK_PAYMENT_DELAY_SECONDS
-COPY . .
+COPY frontend/ ./
+# TypeScript resolves frontend/src/**/../../../shared/... to /app/shared/...
+COPY shared/contracts/http/generated /app/shared/contracts/http/generated
 RUN npm run build
 
 FROM deps AS production-deps
 RUN npm prune --omit=dev --no-audit --no-fund
 
 FROM node:24-bookworm-slim AS runtime
-WORKDIR /app
+WORKDIR /app/frontend
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000
-COPY --from=production-deps /app/node_modules ./node_modules
-COPY package.json package-lock.json ./
-COPY --from=build /app/.next ./.next
-COPY --from=build /app/public ./public
-COPY --from=build /app/next.config.mjs ./next.config.mjs
+COPY --from=production-deps /app/frontend/node_modules ./node_modules
+COPY frontend/package.json frontend/package-lock.json ./
+COPY --from=build /app/frontend/.next ./.next
+COPY --from=build /app/frontend/public ./public
+COPY --from=build /app/frontend/next.config.mjs ./next.config.mjs
 # `next start` writes the image/ISR cache under .next/cache at runtime.
-RUN mkdir -p /app/.next/cache && chown -R node:node /app
+RUN mkdir -p /app/frontend/.next/cache && chown -R node:node /app
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \

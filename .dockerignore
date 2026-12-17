@@ -1,12 +1,22 @@
 **/node_modules
 **/dist
 **/coverage
+**/.next
+**/.stitch
+**/*.tsbuildinfo
+
+# Never ship local secrets to any build context.
 **/.env
 **/.env.local
 **/.env.*.local
+
+# Local DB dumps used for the production cutover (contain PII).
+db-dumps
+
 .git
-frontend
+
+# `frontend` is intentionally NOT excluded: the frontend image is built from
+# the repo root so it can read shared/contracts/http/generated.
 services/identity-service/src/generated
 services/event-service/src/generated
 services/identity-service/report
-
