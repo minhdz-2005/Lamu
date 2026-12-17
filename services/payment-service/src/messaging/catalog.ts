@@ -20,6 +20,10 @@ interface CatalogQueue {
     readonly exchange: string;
     readonly routingKey: string;
   }[];
+  // Optional queue-level TTL. Queue arguments are immutable, so this must match
+  // what the producer declares for the same consumer queue (see event-service
+  // CONSUMER_QUEUES in services/event-service/src/messaging/event-messages.ts).
+  readonly ttlMs?: number;
 }
 interface PaymentCatalog {
   readonly version: string;
