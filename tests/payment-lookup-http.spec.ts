@@ -80,6 +80,10 @@ describe("PAY-12 payment lookups on a real app and PostgreSQL", () => {
       { check: async () => true, close: async () => undefined },
     );
     await app.init();
+    // One listening server for the suite: supertest would otherwise bind a
+    // fresh ephemeral port per request, and parallel listeners reset sockets on
+    // shared CI runners.
+    await app.listen(0, "127.0.0.1");
   }, 60000);
   beforeEach(async () => {
     await db.pool.query(
@@ -270,10 +274,19 @@ describe("PAY-12 payment lookups on a real app and PostgreSQL", () => {
     await Promise.all(
       Array.from({ length: 10 }, () => get(`/internal/payments/${id}`)),
     );
-    const sessions = await db.pool.query(
-      `SELECT count(*)::int AS open FROM pg_stat_activity
-       WHERE datname=current_database() AND state LIKE 'idle in transaction%'`,
-    );
-    expect(sessions.rows[0].open).toBe(0);
+    // A connection can still be observed mid-release; poll briefly for the
+    // pool to settle, then require zero idle-in-transaction sessions.
+    const deadline = Date.now() + 2000;
+    for (;;) {
+      const sessions = await db.pool.query(
+        `SELECT count(*)::int AS open FROM pg_stat_activity
+         WHERE datname=current_database() AND state LIKE 'idle in transaction%'`,
+      );
+      if (sessions.rows[0].open === 0 || Date.now() >= deadline) {
+        expect(sessions.rows[0].open).toBe(0);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
   });
 });

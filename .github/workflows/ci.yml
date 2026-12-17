@@ -35,6 +35,19 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
+      # tests/frontend-auth-browser.spec.ts imports ../frontend/node_modules/playwright,
+      # so the root typecheck (`tsc -p tsconfig.tests.json`) needs frontend deps.
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      # `src/generated` is gitignored; identity/event build with plain tsc, so
+      # the Prisma clients must exist before `npm run typecheck` builds them.
+      - name: Generate Prisma clients
+        run: |
+          npm run db:generate -w @lamu/identity
+          npm run db:generate -w @lamu/event
+          npm run db:generate -w @lamu/payment
+
       - name: Contracts (HTTP + events)
         run: |
           npm run contracts:check
@@ -59,12 +72,6 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      # Mirror the production image build args (see frontend/Dockerfile).
-      NEXT_PUBLIC_AUTH_MODE: real
-      NEXT_PUBLIC_MEDIA_UPLOAD_ENABLED: "true"
-      NEXT_PUBLIC_ORG_COVER_MAX_BYTES: "10485760"
-      NEXT_PUBLIC_RECOVERY_COOLDOWN_SECONDS: "60"
     steps:
       - uses: actions/checkout@v4
 
@@ -90,4 +97,11 @@ jobs:
         run: npm --prefix frontend test
 
       - name: Frontend production build
+        env:
+          # Mirror the production image build args (see frontend/Dockerfile).
+          # Kept off typecheck/test: those suites assume the default mock mode.
+          NEXT_PUBLIC_AUTH_MODE: real
+          NEXT_PUBLIC_MEDIA_UPLOAD_ENABLED: "true"
+          NEXT_PUBLIC_ORG_COVER_MAX_BYTES: "10485760"
+          NEXT_PUBLIC_RECOVERY_COOLDOWN_SECONDS: "60"
         run: npm --prefix frontend run build

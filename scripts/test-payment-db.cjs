@@ -1,14 +1,10 @@
 // Owned disposable PostgreSQL only; never loads .env or targets demo/service databases.
 const { spawnSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
-const { dirname, join } = require("node:path");
 const { Client } = require("pg");
+const { runNpm } = require("./npm-cli.cjs");
 const name =
   "lamu-pay03-test-" + Date.now() + "-" + randomBytes(4).toString("hex");
-const npmCli = join(
-  dirname(process.execPath),
-  "node_modules/npm/bin/npm-cli.js",
-);
 let owned = false;
 function docker(args) {
   const result = spawnSync("docker", args, {
@@ -20,7 +16,7 @@ function docker(args) {
   return result.stdout.trim();
 }
 function run(args, env) {
-  const result = spawnSync(process.execPath, [npmCli, ...args], {
+  const result = runNpm(args, {
     env,
     stdio: "inherit",
     windowsHide: true,

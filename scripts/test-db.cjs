@@ -2,21 +2,13 @@
 const { spawnSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { Pool } = require("pg");
+const { runNpm } = require("./npm-cli.cjs");
 const name = "lamu-m1-test-" + Date.now();
 function run(bin, args, env = process.env) {
-  const command = bin === "npm" ? process.execPath : bin;
-  const argv =
+  const r =
     bin === "npm"
-      ? [
-          process.env.npm_execpath ||
-            require("node:path").join(
-              require("node:path").dirname(process.execPath),
-              "node_modules/npm/bin/npm-cli.js",
-            ),
-          ...args,
-        ]
-      : args;
-  const r = spawnSync(command, argv, { env, encoding: "utf8" });
+      ? runNpm(args, { env })
+      : spawnSync(bin, args, { env, encoding: "utf8" });
   if (r.stdout) process.stdout.write(r.stdout);
   if (r.stderr) process.stderr.write(r.stderr);
   if (r.status !== 0) throw new Error(bin + " exited " + r.status);
