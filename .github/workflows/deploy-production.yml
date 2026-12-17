@@ -48,13 +48,13 @@ jobs:
             dockerfile: services/payment-service/Dockerfile
           - name: lamu-registration
             context: services/registration-service
-            dockerfile: Dockerfile
+            dockerfile: services/registration-service/Dockerfile
           - name: lamu-notification
             context: services/notification-service
-            dockerfile: Dockerfile
+            dockerfile: services/notification-service/Dockerfile
           - name: lamu-frontend
             context: frontend
-            dockerfile: Dockerfile
+            dockerfile: frontend/Dockerfile
             build_args: |
               NEXT_PUBLIC_AUTH_MODE=real
               NEXT_PUBLIC_MEDIA_UPLOAD_ENABLED=true
