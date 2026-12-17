@@ -1,4 +1,8 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { HttpException } from "@nestjs/common";
 import {
   HttpEventContextResolver,
@@ -8,7 +12,9 @@ import {
 const eventId = "10000000-0000-4000-8000-000000000001";
 const organizationId = "20000000-0000-4000-8000-000000000001";
 
-async function start(handler: (req: IncomingMessage, res: ServerResponse) => void) {
+async function start(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+) {
   const server = createServer(handler);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -119,7 +125,10 @@ describe("P8 Identity HTTP Event context resolver", () => {
       mode = "invalid-json";
       expect(await failure(resolver.resolve(eventId))).toEqual({
         status: 502,
-        body: { code: "UPSTREAM_UNAVAILABLE", message: "Invalid Event context" },
+        body: {
+          code: "UPSTREAM_UNAVAILABLE",
+          message: "Invalid Event context",
+        },
       });
     } finally {
       await server.close();
@@ -130,7 +139,12 @@ describe("P8 Identity HTTP Event context resolver", () => {
     const slow = await start((_req, res) => {
       setTimeout(() => {
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ event_id: eventId, organization_id: organizationId }));
+        res.end(
+          JSON.stringify({
+            event_id: eventId,
+            organization_id: organizationId,
+          }),
+        );
       }, 250);
     });
     try {
