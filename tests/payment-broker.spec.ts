@@ -4,6 +4,7 @@ import type { ConfirmChannel, Options } from "amqplib";
 import { consumePaymentQueue } from "../services/payment-service/src/messaging/consumer";
 import { paymentPublication } from "../services/payment-service/src/messaging/contracts";
 import { declarePaymentTopology } from "../services/payment-service/src/messaging/topology";
+import { PAYMENT_CATALOG } from "../services/payment-service/src/messaging/catalog";
 import {
   eventually,
   getEventually,
@@ -112,18 +113,22 @@ describe("PAY-04 isolated RabbitMQ topology and delivery", () => {
       cases.flatMap(([queue]) => [queue, `${queue}.dlq`]).sort(),
     );
     for (const [queue, exchange, key] of cases) {
+      const ttlMs = PAYMENT_CATALOG.queues.find(
+        (entry) => entry.name === queue,
+      )?.ttlMs;
+      const declaredArguments = {
+        "x-dead-letter-exchange": "luma.dead",
+        "x-dead-letter-routing-key": queue,
+        ...(ttlMs === undefined ? {} : { "x-message-ttl": ttlMs }),
+      };
       expect(queues.find((item) => item.name === queue)).toMatchObject({
         durable: true,
         auto_delete: false,
         exclusive: false,
-        arguments: {
-          "x-dead-letter-exchange": "luma.dead",
-          "x-dead-letter-routing-key": queue,
-        },
+        arguments: declaredArguments,
       });
       expect(queues.find((item) => item.name === queue)?.arguments).toEqual({
-        "x-dead-letter-exchange": "luma.dead",
-        "x-dead-letter-routing-key": queue,
+        ...declaredArguments,
         // RabbitMQ 4.4 records its selected default type even when the client omits it.
         "x-queue-type": queues.find((item) => item.name === queue)?.type,
       });
