@@ -1,8 +1,15 @@
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
+
+// Shared resolver for the npm CLI: the test runner may start without
+// npm_execpath and hosted runners keep npm outside dirname(process.execPath).
+const { runNpm } = require("../scripts/npm-cli.cjs") as {
+  runNpm: (
+    args: string[],
+    options?: { env?: NodeJS.ProcessEnv; timeout?: number },
+  ) => { status: number | null; stdout: string; stderr: string };
+};
 
 export const coreMigration = "202612010001_payment_core";
 export const tables = [
@@ -67,16 +74,10 @@ export function isolatedDatabase() {
 }
 
 export function prisma(url: string, args: string[]) {
-  const cli = join(
-    dirname(process.execPath),
-    "node_modules/npm/bin/npm-cli.js",
-  );
-  const result = spawnSync(
-    process.execPath,
-    [cli, "exec", "-w", "@lamu/payment", "--", "prisma", ...args],
+  const result = runNpm(
+    ["exec", "-w", "@lamu/payment", "--", "prisma", ...args],
     {
       env: { ...process.env, DATABASE_URL: url },
-      encoding: "utf8",
       timeout: 60000,
     },
   );

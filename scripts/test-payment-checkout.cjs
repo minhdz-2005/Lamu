@@ -1,11 +1,7 @@
 // The shared runner provisions an owned PostgreSQL; broker specs own RabbitMQ.
 // No .env, shared database, demo broker, or external SMTP is used.
 const { spawnSync } = require("node:child_process");
-const { dirname, join } = require("node:path");
-const npmCli = join(
-  dirname(process.execPath),
-  "node_modules/npm/bin/npm-cli.js",
-);
+const { runNpm } = require("./npm-cli.cjs");
 function run(entry, args) {
   const result = spawnSync(process.execPath, [entry, ...args], {
     stdio: "inherit",
@@ -13,8 +9,12 @@ function run(entry, args) {
   });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-run(npmCli, ["run", "build", "-w", "@lamu/runtime"]);
-run(npmCli, ["run", "build", "-w", "@lamu/payment"]);
+function npm(args) {
+  const result = runNpm(args, { stdio: "inherit", windowsHide: true });
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+npm(["run", "build", "-w", "@lamu/runtime"]);
+npm(["run", "build", "-w", "@lamu/payment"]);
 run("scripts/test-db.cjs", [
   "--coverage",
   "--coverageDirectory=coverage/payment-checkout",

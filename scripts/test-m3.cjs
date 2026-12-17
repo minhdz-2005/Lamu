@@ -1,6 +1,7 @@
 // Dedicated Compose project and volumes. Never reads .env or touches demo resources.
 const { spawnSync } = require("node:child_process");
 const { randomBytes, randomUUID } = require("node:crypto");
+const { runNpm } = require("./npm-cli.cjs");
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const amqp = require("amqplib");
@@ -55,18 +56,10 @@ function refreshPorts() {
   env.M3_RABBIT_URL = `amqp://${env.RABBITMQ_USER}:${env.RABBITMQ_PASSWORD}@127.0.0.1:${rabbitPort}`;
 }
 function npm(argv, file) {
-  const r = spawnSync(
-    process.execPath,
-    [
-      process.env.npm_execpath ||
-        require("node:path").join(
-          require("node:path").dirname(process.execPath),
-          "node_modules/npm/bin/npm-cli.js",
-        ),
-      ...argv,
-    ],
-    { env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
-  );
+  const r = runNpm(argv, {
+    env,
+    maxBuffer: 16 * 1024 * 1024,
+  });
   fs.writeFileSync(dir + "/" + file, (r.stdout || "") + (r.stderr || ""));
   if (r.status !== 0) throw Error("npm failed; see " + dir + "/" + file);
 }
