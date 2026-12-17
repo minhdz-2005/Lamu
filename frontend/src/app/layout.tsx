@@ -14,6 +14,11 @@ export const metadata: Metadata = {
   },
   description:
     "Khám phá sự kiện cộng đồng, giữ chỗ và tạo những cuộc gặp gỡ đáng nhớ cùng Lamu.",
+  // Favicon dùng đúng asset công khai (khối chữ "L" của logo Lamu) thay cho file
+  // convention `app/icon.svg` — xem frontend/public/auth/lamu-logo-mark.svg.
+  icons: {
+    icon: [{ url: "/auth/lamu-logo-mark.svg", type: "image/svg+xml" }],
+  },
 };
 
 export const viewport: Viewport = {
