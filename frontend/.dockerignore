@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+coverage
+tests
+.stitch
+
+# Never bake local env overrides into the production build. `.env.local`
+# would otherwise flip NEXT_PUBLIC_AUTH_MODE back to mock.
+.env
+.env.*
+!.env.example
+
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
