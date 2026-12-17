@@ -53,7 +53,7 @@ jobs:
             context: services/notification-service
             dockerfile: services/notification-service/Dockerfile
           - name: lamu-frontend
-            context: frontend
+            context: .
             dockerfile: frontend/Dockerfile
             build_args: |
               NEXT_PUBLIC_AUTH_MODE=real
