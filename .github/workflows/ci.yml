@@ -35,6 +35,11 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
+      # tests/frontend-auth-browser.spec.ts imports ../frontend/node_modules/playwright,
+      # so the root typecheck (`tsc -p tsconfig.tests.json`) needs frontend deps.
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
       # `src/generated` is gitignored; identity/event build with plain tsc, so
       # the Prisma clients must exist before `npm run typecheck` builds them.
       - name: Generate Prisma clients
