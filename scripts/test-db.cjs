@@ -1,22 +1,47 @@
 // Isolated disposable DB; never targets the Compose/demo volumes.
 const { spawnSync } = require("node:child_process");
+const { existsSync } = require("node:fs");
+const { dirname, join } = require("node:path");
 const { randomBytes } = require("node:crypto");
 const { Pool } = require("pg");
 const name = "lamu-m1-test-" + Date.now();
+// npm is invoked through the same Node binary when its CLI can be located;
+// otherwise fall back to the `npm` shim on PATH (GitHub-hosted runners keep
+// npm outside dirname(process.execPath), and `npm_execpath` is unset when this
+// script is started with plain `node`).
+function npmInvocation(args) {
+  if (process.env.npm_execpath)
+    return {
+      command: process.execPath,
+      argv: [process.env.npm_execpath, ...args],
+      shell: false,
+    };
+  const cli = [
+    join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"),
+    join(
+      dirname(process.execPath),
+      "..",
+      "lib",
+      "node_modules",
+      "npm",
+      "bin",
+      "npm-cli.js",
+    ),
+  ].find((candidate) => existsSync(candidate));
+  if (cli)
+    return { command: process.execPath, argv: [cli, ...args], shell: false };
+  return { command: "npm", argv: args, shell: true };
+}
 function run(bin, args, env = process.env) {
-  const command = bin === "npm" ? process.execPath : bin;
-  const argv =
+  const invocation =
     bin === "npm"
-      ? [
-          process.env.npm_execpath ||
-            require("node:path").join(
-              require("node:path").dirname(process.execPath),
-              "node_modules/npm/bin/npm-cli.js",
-            ),
-          ...args,
-        ]
-      : args;
-  const r = spawnSync(command, argv, { env, encoding: "utf8" });
+      ? npmInvocation(args)
+      : { command: bin, argv: args, shell: false };
+  const r = spawnSync(invocation.command, invocation.argv, {
+    env,
+    encoding: "utf8",
+    shell: invocation.shell,
+  });
   if (r.stdout) process.stdout.write(r.stdout);
   if (r.stderr) process.stderr.write(r.stderr);
   if (r.status !== 0) throw new Error(bin + " exited " + r.status);
