@@ -1,6 +1,20 @@
 import { declarePaymentTopology } from "../services/payment-service/src/messaging/topology";
+import { PAYMENT_CATALOG } from "../services/payment-service/src/messaging/catalog";
+import { CONSUMER_QUEUES } from "../services/event-service/src/messaging/event-messages";
 
 describe("Payment-owned RabbitMQ topology", () => {
+  it("keeps the consumed queue TTL identical to the producer declaration", () => {
+    const producer = CONSUMER_QUEUES.find(
+      (queue) => queue.name === "payment.event-cancelled",
+    );
+    const consumer = PAYMENT_CATALOG.queues.find(
+      (queue) => queue.name === "payment.event-cancelled",
+    );
+    // Queue arguments are immutable: a mismatch makes the consumer crash-loop
+    // with PRECONDITION_FAILED when the producer declared the queue first.
+    expect(consumer?.ttlMs).toBe(producer?.ttlMs);
+    expect(consumer?.ttlMs).toBe(86_400_000);
+  });
   it("declares exactly the durable catalog exchanges, queues and dead-letter bindings", async () => {
     const channel = {
       assertExchange: jest.fn().mockResolvedValue({}),
@@ -34,6 +48,7 @@ describe("Payment-owned RabbitMQ topology", () => {
           arguments: {
             "x-dead-letter-exchange": "luma.dead",
             "x-dead-letter-routing-key": "payment.event-cancelled",
+            "x-message-ttl": 86400000,
           },
         },
       ],

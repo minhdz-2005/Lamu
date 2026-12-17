@@ -30,6 +30,10 @@ export async function declarePaymentTopology(
       arguments: {
         "x-dead-letter-exchange": dead.name,
         "x-dead-letter-routing-key": queue.name,
+        // A consumer queue may be declared first by its producer (event-service
+        // does this with a 24h TTL so an unconsumed backlog ages into the DLQ).
+        // Queue arguments are immutable, so both sides must use the same value.
+        ...(queue.ttlMs === undefined ? {} : { "x-message-ttl": queue.ttlMs }),
       },
     });
     await channel.assertQueue(queue.dlq, {

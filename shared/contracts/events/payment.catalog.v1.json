@@ -71,6 +71,7 @@
       "name": "payment.event-cancelled",
       "dlq": "payment.event-cancelled.dlq",
       "prefetch": 1,
+      "ttlMs": 86400000,
       "bindings": [
         { "exchange": "luma.event", "routingKey": "event.cancelled.v1" }
       ]
