@@ -1739,16 +1739,19 @@ const enabled =
           exact: true,
         });
         await decline.waitFor();
-        await article
-          .getByText(
-            "Lời mời có vai trò hoặc phạm vi chưa được hỗ trợ để chấp nhận.",
-            { exact: true },
-          )
-          .waitFor();
+        // inboxPolicy accepts EVENT SPEAKER/ATTENDEE invitations with a UUID
+        // resource, so no "unsupported scope" notice and Accept stays enabled.
+        expect(
+          await article
+            .getByText(
+              "Lời mời có vai trò hoặc phạm vi chưa được hỗ trợ để chấp nhận.",
+            )
+            .count(),
+        ).toBe(0);
         expect(
           await article
             .getByRole("button", { name: "Chấp nhận", exact: true })
-            .isDisabled(),
+            .isEnabled(),
         ).toBe(true);
         expect(await page.getByRole("article").count()).toBe(1);
         await decline.click();
