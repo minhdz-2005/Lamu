@@ -351,7 +351,7 @@ export function BookingPanel(view: BookingView) {
                     ? "Đang chuẩn bị thanh toán…"
                     : view.checkoutRetry
                       ? "Thử lại thanh toán cho giữ chỗ này"
-                      : "Thanh toán qua SePay (QR chuyển khoản)"}
+                      : "Thanh toán"}
               </Button>
               <div role="status" aria-live="polite" aria-atomic="true">
                 {view.paying && (

@@ -218,7 +218,7 @@ async function scenario(name, test) {
     page.evaluate(() => window.__checkoutSubmissions.length);
   fixture.pay = () =>
     page.getByRole("button", {
-      name: /Thanh toán qua SePay|Thử lại thanh toán/,
+      name: /^Thanh toán$|Thử lại thanh toán/,
     });
   fixture.open = async () => {
     await page.goto(`${base}events/${slug}`, { timeout: 60000 });
@@ -277,7 +277,7 @@ async function main() {
       f.page.getByRole("button", { name: "Hủy giữ chỗ", exact: true }),
     ).toBeDisabled();
     await f.page
-      .getByRole("button", { name: /Đang mở SePay|Thanh toán qua SePay/ })
+      .getByRole("button", { name: /Đang mở SePay|^Thanh toán$/ })
       .evaluate((button) => {
         button.click();
         button.click();
