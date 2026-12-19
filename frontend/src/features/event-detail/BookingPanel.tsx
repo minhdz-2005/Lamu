@@ -77,6 +77,8 @@ export interface BookingView {
   restoringHold?: boolean;
   restoreFailed?: boolean;
   paymentBlocked?: boolean;
+  /** Tickets this user already holds for the event (shown outside the success phase). */
+  ownedTickets?: IssuedTicket[];
 }
 
 function waitLabel(status: PaymentStatus): string {
@@ -479,6 +481,23 @@ export function BookingPanel(view: BookingView) {
               Tải vé
             </Button>
           </div>
+        </div>
+      )}
+
+      {phase.kind !== "success" && !!view.ownedTickets?.length && (
+        <div style={{ marginTop: 12 }}>
+          <Banner kind="ok">Bạn đã có vé cho sự kiện này.</Banner>
+          <ul className="list-plain" style={{ marginBottom: 12 }}>
+            {view.ownedTickets.map((ticket) => (
+              <li key={ticket.ticket_id} style={{ marginBottom: 6 }}>
+                <div className="mono">{ticket.code}</div>
+                <span className="muted small">{ticket.ticket_type_name}</span>
+              </li>
+            ))}
+          </ul>
+          <Link href="/me/tickets" className="btn btn-sm">
+            Xem vé của tôi
+          </Link>
         </div>
       )}
 

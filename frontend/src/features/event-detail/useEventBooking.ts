@@ -18,6 +18,7 @@ import {
   submitCheckout,
 } from "@/lib/sepayCheckout";
 import type { CancellationNotice } from "@/lib/sepayCancellation";
+import { ownedTicketsForEvent } from "@/lib/ownedTickets";
 import {
   clearTerminalPointer,
   createHoldActions,
@@ -138,15 +139,29 @@ export function useEventBooking({
 
   const collectTickets = async (): Promise<IssuedTicket[]> => {
     const mine = await request<MyTicket[]>("/users/me/tickets", { generation });
-    return mine
-      .filter((ticket) => ticket.event_id === eventId)
-      .map((ticket) => ({
-        ticket_id: ticket.ticket_id,
-        code: ticket.code,
-        ticket_type_name: ticket.ticket_type_name,
-        status: ticket.status,
-      }));
+    return ownedTicketsForEvent(mine, eventId);
   };
+
+  // Tickets already held show on every visit, not only right after a payment.
+  const [owned, setOwned] = useState<IssuedTicket[]>([]);
+  const successKey = phase.kind === "success" ? phase.tickets.length : -1;
+  useEffect(() => {
+    if (!eventId || !isAuthenticated()) {
+      setOwned([]);
+      return;
+    }
+    let stale = false;
+    collectTickets()
+      .then((tickets) => {
+        if (!stale) setOwned(tickets);
+      })
+      .catch(() => {
+        // Best effort: the booking flow itself does not depend on this list.
+      });
+    return () => {
+      stale = true;
+    };
+  }, [eventId, generation, successKey]);
 
   const applyState = async (id: string, state: ReservationState) => {
     if (!context.current()) return;
@@ -717,6 +732,7 @@ export function useEventBooking({
     setPhase({ kind: "cart" });
   };
   return {
+    owned,
     cart,
     phase,
     bookingError,

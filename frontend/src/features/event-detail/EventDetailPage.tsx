@@ -343,6 +343,7 @@ function EventDetailContent({
             confirmingCancellation={booking.confirming}
             cancellationNotice={booking.notice}
             onDismissCancellation={booking.dismissConfirmation}
+            ownedTickets={booking.owned}
             restoringHold={booking.restoring}
             restoreFailed={booking.restoreFailed}
             paymentBlocked={booking.paymentBlocked}
