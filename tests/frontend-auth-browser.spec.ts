@@ -1740,7 +1740,10 @@ const enabled =
         });
         await decline.waitFor();
         await article
-          .getByText("Phạm vi sự kiện chưa được tích hợp", { exact: true })
+          .getByText(
+            "Lời mời có vai trò hoặc phạm vi chưa được hỗ trợ để chấp nhận.",
+            { exact: true },
+          )
           .waitFor();
         expect(
           await article
