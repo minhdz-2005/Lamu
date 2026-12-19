@@ -134,6 +134,18 @@ export class IsolatedPaymentBroker {
     await this.ready();
   }
 
+  // TC-PAY-37: a longer outage than restart(); the container and its
+  // durable queues stay, resume() waits until AMQP and management answer.
+  async stop(): Promise<void> {
+    await this.closeConnections();
+    this.docker(["stop", "--time", "10", this.name]);
+  }
+
+  async resume(): Promise<void> {
+    this.docker(["start", this.name]);
+    await this.ready();
+  }
+
   private async closeConnections(): Promise<void> {
     const connections = this.connections;
     this.connections = [];

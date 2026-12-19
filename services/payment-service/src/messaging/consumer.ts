@@ -7,12 +7,19 @@ type Failure = Readonly<{
   queue: PaymentQueue;
   kind: "transport" | "cancelled" | "rejected";
   attempts?: number;
+  message_id?: string;
+  correlation_id?: string;
 }>;
 type ConsumerOptions = Readonly<{
   sleep?: (milliseconds: number) => Promise<void>;
   report?: (failure: Failure) => void;
 }>;
 const RETRY_DELAYS = [1000, 5000, 25000] as const;
+// PAY-18: only IDs that are safe to log verbatim (printable ASCII, the AMQP
+// shortstr limit); anything else is left out rather than escaped or cut.
+const LOGGABLE_ID = /^[\x20-\x7e]{1,255}$/;
+const loggable = (value: unknown) =>
+  typeof value === "string" && LOGGABLE_ID.test(value) ? value : undefined;
 
 // The caller owns a dedicated channel and supplies the future transactional handler.
 // Resolving that handler is the only success signal; transport failures never retry it.
@@ -25,11 +32,19 @@ export async function consumePaymentQueue(
   const sleep = options.sleep ?? setTimeout;
   const fallbackReport = (failure: Failure) =>
     console.error(JSON.stringify(failure));
-  const report = (kind: Failure["kind"], attempts?: number) => {
+  const report = (
+    kind: Failure["kind"],
+    attempts?: number,
+    message?: ConsumeMessage,
+  ) => {
+    const messageId = loggable(message?.properties.messageId);
+    const correlationId = loggable(message?.properties.correlationId);
     const failure: Failure = {
       queue,
       kind,
       ...(attempts === undefined ? {} : { attempts }),
+      ...(messageId === undefined ? {} : { message_id: messageId }),
+      ...(correlationId === undefined ? {} : { correlation_id: correlationId }),
     };
     try {
       (options.report ?? fallbackReport)(failure);
@@ -62,7 +77,7 @@ export async function consumePaymentQueue(
       if (succeeded) channel.ack(message);
       else {
         channel.nack(message, false, false);
-        report("rejected", 4);
+        report("rejected", 4, message);
       }
       return;
     }

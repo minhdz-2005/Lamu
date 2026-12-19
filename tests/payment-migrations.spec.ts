@@ -4,6 +4,7 @@ import {
   migration,
   fixture,
   snapshot,
+  afterSepayMigration,
   prisma,
   payment,
 } from "./payment-database-helpers";
@@ -23,7 +24,7 @@ describe("PAY-03 additive hardening of the populated initial Payment schema", ()
     // This baseline is exactly our first migration, not a fictional legacy release.
     prisma(db.url, ["migrate", "resolve", "--applied", coreMigration]);
     prisma(db.url, ["migrate", "deploy"]);
-    expect(await snapshot(db.pool)).toEqual(before);
+    expect(await snapshot(db.pool)).toEqual(afterSepayMigration(before));
     prisma(db.url, [
       "migrate",
       "diff",

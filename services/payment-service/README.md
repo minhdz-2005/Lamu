@@ -1,5 +1,27 @@
 # Payment Service
 
+## Bắt đầu nhanh
+
+Người nhận bàn giao đọc [Runbook vận hành, demo và bàn giao](docs/PAYMENT_RUNBOOK.md): cấu hình, build/migrate/test, chạy Compose, hợp đồng API/event, vận hành (log, DLQ, refund), demo nghiệm thu `npm run demo:payment`, bù trừ, rollback, giới hạn còn mở và checklist bàn giao. Các mục bên dưới là lịch sử theo task.
+
+## Chờ checkout và thử lại — 13/12/2026
+
+Giao diện thông báo đang chuẩn bị thanh toán, chỉ tự thử lại HTTP 404 với tối đa 6 lần gửi và cho phép người dùng thử lại với cùng giữ chỗ. Ngân sách 12 giây bao gồm các lệnh POST checkout và khoảng chờ; GET của nút Thử lại sau khi hết lượt/ngân sách và của đường khôi phục chuyển trang nằm ngoài ngân sách này; giai đoạn chuyển trang cũng được tính riêng. Khóa ký được giữ phía server; giao diện chỉ xác nhận kết quả tiền và vé theo trạng thái do server trả về. Helper có 24 kiểm thử PASS, 8/8 mutation bị bắt bằng assertion và 7/7 kịch bản trình duyệt với phản hồi điều khiển PASS. Các gate đều PASS: checkout 748, DB 712, m1 989 và frontend 107 kiểm thử. [Báo cáo bằng chứng, ưu nhược điểm và cải thiện](docs/PAYMENT_CHECKOUT_READINESS_EVALUATION.md). Lượt bị gián đoạn và lượt thanh toán QR thành công dùng hai giữ chỗ riêng; không suy rộng thành hoàn tất toàn bộ PAY-20, PAY-22 hoặc production.
+
+## Hủy giữ chỗ thống nhất — 13/12/2026
+
+Trong mode SePay, nút Hủy giữ chỗ tại sự kiện dùng cùng backend với trang return, có xác nhận và chặn đồng thời checkout/hủy. Chưa có checkout: failure, closure và outbox cùng transaction; checkout đã bắt đầu: xác minh provider, không fallback DELETE. Quay lại/reload khôi phục ID giữ chỗ theo phiên và sự kiện, lấy trạng thái/tiền từ server. Sandbox ba đơn đã xác minh hủy trước checkout, hủy sau QR và giữ vé khi tiền đã về; tồn kho cuối 3/1/0/2. Gates checkout 748, DB 712, m1 989 và frontend 83 PASS; 9/9 mutations bị bắt. [Đánh giá và giới hạn](docs/PAYMENT_SEPAY_CANCELLATION_EVALUATION.md). PAY-20 vẫn PARTIAL, PAY-22 và production chưa đóng.
+
+## Hủy checkout qua backend — checkpoint trước hợp nhất (13/12/2026)
+
+Trang return có nút hủy và bước xác nhận; Gateway JWT chuyển POST /api/payments/cancel tới Payment, kiểm chủ reservation và đối soát SePay trước/sau. Sandbox đã xác nhận PENDING → CANCELLED → RELEASED; hủy sau khi trả tiền bị trả 409 và vé giữ nguyên. 202 chưa chắc đã hủy, không phải durable cancellation job. [Báo cáo, giới hạn và phương án cải thiện](docs/PAYMENT_SEPAY_CANCELLATION_EVALUATION.md). Các gate736/700/977 và frontend66 PASS; chưa đóng toàn bộ PAY-20/PAY-22.
+
+## PAY-23 — baseline SePay sandbox (12/12/2026, trước bổ sung hủy)
+
+Hosted QR → API CAPTURED/APPROVED → receipt → CONFIRMED → vé ISSUED đã chạy trên stack thật với key sandbox, không tiền production. Đơn thử thứ hai hủy qua API đã RELEASED. [Báo cáo đánh giá và phương án cải thiện](docs/PAYMENT_SEPAY_SANDBOX_EVALUATION.md); [ADR-0012](../../docs/adr/0012-sepay-sandbox-provider.md).
+
+Bật PAYMENT_PROVIDER_MODE=sepay_sandbox, tự ghi merchant/key vào .env; không gửi key trong chat. TTL 900 ở Registration/Payment; frontend NEXT_PUBLIC_AUTH_MODE=real và NEXT_PUBLIC_PAYMENT_PROVIDER=sepay. Gateway chỉ mở POST /api/payments/checkout, không public lookup/refund/simulate. Polling là nguồn xác nhận, return URL không phải bằng chứng tiền. PENDING_MANUAL phải được ops hoàn bên ngoài rồi xác nhận; chưa có audit người/thời điểm xác nhận lưu bền vững. Các mục dưới là lịch sử trước PAY-23.
+
 ## Stage 2 PAY-05 hiện tại — 2026-12-10
 
 **PAY-05 IMPLEMENTED / SCOPED VERIFIED, commit/push theo chỉ thị người dùng 2026-12-10.** `ReservationCreated` có phí tạo đúng một payment PENDING (mock: due = thời điểm xử lý + delay; manual: due NULL), vé miễn phí không tạo payment, tombstone có sẵn tạo FAILED `EVENT_CANCELLED`; marker `processed_messages` và payment cùng một transaction dưới event advisory lock; ACK chỉ sau commit; payload immutable mâu thuẫn → DLQ sau 4 attempts. [Evidence](docs/PAYMENT_TEST_PLAN.md#evidence-pay-05--2026-12-10).
@@ -8,7 +30,7 @@
 npm run test:payment:checkout
 ```
 
-Gate comprehensive (cũng là `npm run test:payment`): build runtime/Payment, cấp PostgreSQL disposable qua `scripts/test-db.cjs`, các broker specs tự cấp RabbitMQ disposable; **cần Docker**. Gồm kill/restart compiled worker process. `test:payment:db` và `test:payment:messaging` vẫn chạy riêng với source mới.
+Gate comprehensive (cũng là `npm run test:payment`): build runtime/Payment, cấp PostgreSQL disposable qua `scripts/test-db.cjs`, các broker specs tự cấp RabbitMQ disposable; **cần Docker**. Gồm kill/restart compiled worker process. `test:payment:db` và `test:payment:messaging` vẫn chạy riêng với source mới. Spec mới `tests/payment-*.spec.*` phải được thêm vào `scripts/test-payment-checkout.cjs` (và `test-payment-db.cjs` nếu không cần RabbitMQ): `tests/payment-test-discovery.spec.ts` (PAY-19) sẽ fail nếu quên, kể cả khi ai đó hạ ngưỡng coverage 80% hoặc thu hẹp phạm vi coverage. Ma trận bằng chứng TC-PAY-01..48: [Evidence PAY-19](docs/PAYMENT_TEST_PLAN.md#evidence-pay-19--2026-12-11).
 
 Worker opt-in (không tự start trong HTTP `main.ts`), subscribe `payment.checkout` và `payment.event-cancelled` (PAY-15, channel riêng), dùng chung `paymentConfig` (DATABASE_URL, RABBITMQ_URL, IDENTITY_URL, PAYMENT_SIMULATE_HMAC_SECRET, scheduling):
 
@@ -17,7 +39,19 @@ npm run build -w @lamu/payment
 npm run worker -w @lamu/payment
 ```
 
-Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Đã có Compose profile `payment` (`payment-migrate` → `payment-service` → `payment-worker`), chạy bằng `docker compose --profile payment up --build -d --wait payment-service payment-worker`; PAY-18 vẫn còn phần rollout/production. Mục PAY-04 bên dưới là lịch sử.
+Worker còn chạy mock poller (PAY-07) và outbox relay (PAY-10). Mục PAY-04 bên dưới là lịch sử.
+
+Docker/Compose (PAY-18): một image (`services/payment-service/Dockerfile`, chạy bằng user `node`) cho hai process: HTTP service và worker. Profile Compose `payment` gồm `payment-migrate` (chạy `db:deploy` một lần), `payment-service` (healthcheck `/readyz`, `HTTP_LOG=1`) và `payment-worker` (`stop_grace_period: 40s` để SIGTERM drain message đang retry). Không service nào publish port ra host (BR-PAY-08); Gateway không route Payment. Cần `.env` có `PAYMENT_SIMULATE_HMAC_SECRET` ngẫu nhiên ≥ 32 byte (tạo bằng `scripts/init-local-env.cjs`, không commit). Refund cần Identity (profile `m1`), không có thì trả 502.
+
+```powershell
+docker compose --profile payment up --build -d --wait payment-service payment-worker
+```
+
+Log của worker là JSON một dòng (`time`, `level`, `service`, `event`, ví dụ `worker_ready`, `consumer_failure`); message vào DLQ được báo kèm `message_id`, `correlation_id`. Không in URL, secret hay nội dung message. Smoke Compose thật (project tạm riêng, tự dọn, không chạm stack demo; build image nên mất vài phút):
+
+```powershell
+npm run test:payment:compose
+```
 
 Refund thủ công (PAY-16): `POST /internal/payments/{paymentId}/refund` với header `X-User-Id` (UUID) và body tùy chọn `{amount?, reason?}`. Thứ tự: thiếu/sai `X-User-Id` → 401; path/body sai → 400; payment không có → 404; hỏi Identity `payment.refund` trên scope `EVENT` (`event_id`, `organization_id` lấy từ chính payment, không gọi Event) **trước khi** khóa gì; deny → 403, Identity lỗi/timeout (`PAYMENT_IDENTITY_TIMEOUT_MS`, mặc định 3000) → 502; payment chưa `SUCCEEDED`, vượt phần còn lại hoặc đã hoàn hết → 409. Deny/lỗi không ghi gì. Không có Idempotency-Key (DEC-15): nếu mất response, đọc `GET /internal/payments/{paymentId}` (`refunded_amount`) trước khi gọi lại, vì gọi lại là một refund mới (tổng không bao giờ vượt `amount`).
 
@@ -118,13 +152,13 @@ Một câu: ghi nhận **một lượt giữ chỗ có phí đã trả hay chưa
 
 Nguồn hợp đồng là [docs/api/catalog.md](../../docs/api/catalog.md). Bảng này không định nghĩa API mới.
 
-| API                                                     | Dùng để làm gì                                                                            | Ai gọi                                                   | Quyền              |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
-| `GET /internal/payments/{paymentId}`                    | Trạng thái một giao dịch                                                                  | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ             |
-| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát                                 | Lời gọi trong network nội bộ                             | Nội bộ             |
-| `POST /internal/payments/{paymentId}/simulate`          | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm              | Người vận hành demo                                      | Nội bộ             |
-| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền thủ công toàn phần hoặc một phần cho ngoại lệ (PAY-16); hủy sự kiện thì refund tự động qua `EventCancelled` (PAY-15) | Người vận hành, lời gọi trong network nội bộ | `payment.refund`   |
-| `GET /healthz`                                          | Liveness: process còn sống; không kiểm dependency                                         | Docker Compose                                           | Không qua cổng vào |
+| API                                                     | Dùng để làm gì                                                                                                                 | Ai gọi                                                   | Quyền              |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- | ------------------ |
+| `GET /internal/payments/{paymentId}`                    | Trạng thái một giao dịch                                                                                                       | Service khác trong network nội bộ, hoặc cổng vào khi cần | Nội bộ             |
+| `GET /internal/payments/by-reservation/{reservationId}` | Giao dịch của một lượt giữ chỗ, dùng cho demo và đối soát                                                                      | Lời gọi trong network nội bộ                             | Nội bộ             |
+| `POST /internal/payments/{paymentId}/simulate`          | Bấm kết quả thành công/thất bại khi trình diễn; có chữ ký chặn bên ngoài bấm                                                   | Người vận hành demo                                      | Nội bộ             |
+| `POST /internal/payments/{paymentId}/refund`            | Hoàn tiền thủ công toàn phần hoặc một phần cho ngoại lệ (PAY-16); hủy sự kiện thì refund tự động qua `EventCancelled` (PAY-15) | Người vận hành, lời gọi trong network nội bộ             | `payment.refund`   |
+| `GET /healthz`                                          | Liveness: process còn sống; không kiểm dependency                                                                              | Docker Compose                                           | Không qua cổng vào |
 
 Bốn API trên là toàn bộ phần cổng của service này; frontend không gọi bất kỳ API nào trong số đó trực tiếp.
 

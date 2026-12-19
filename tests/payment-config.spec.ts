@@ -81,3 +81,72 @@ describe("PAY-02 Payment configuration", () => {
     });
   });
 });
+
+// PAY-23 / ADR-0012 DEC-34: SePay sandbox, never production.
+describe("PAY-23 SePay sandbox configuration", () => {
+  const sepayEnvironment = () => ({
+    ...paymentEnvironment(),
+    PAYMENT_PROVIDER_MODE: "sepay_sandbox",
+    SEPAY_MERCHANT_ID: "SP-TEST-NT1234",
+    SEPAY_SECRET_KEY: "spsk_test_" + "f".repeat(32),
+    SEPAY_RETURN_URL: "http://localhost:3000/payments/return",
+  });
+  it("defaults to the sandbox hosts and bank transfer", () => {
+    const config = paymentConfig(sepayEnvironment());
+    expect(config.providerMode).toBe("sepay_sandbox");
+    expect(config.sepay).toEqual({
+      merchantId: "SP-TEST-NT1234",
+      secretKey: "spsk_test_" + "f".repeat(32),
+      checkoutUrl: "https://pay-sandbox.sepay.vn/v1/checkout/init",
+      apiUrl: "https://pgapi-sandbox.sepay.vn",
+      returnUrl: "http://localhost:3000/payments/return",
+      paymentMethod: "BANK_TRANSFER",
+      pollIntervalSeconds: 5,
+      timeoutMs: 5000,
+    });
+    expect(Object.isFrozen(config.sepay)).toBe(true);
+  });
+  it("has no SePay settings outside sepay_sandbox", () => {
+    expect(paymentConfig(paymentEnvironment()).sepay).toBeNull();
+    // A leftover key in mock mode is ignored, not validated or kept.
+    expect(
+      paymentConfig({ ...paymentEnvironment(), SEPAY_SECRET_KEY: "x" }).sepay,
+    ).toBeNull();
+  });
+  it.each([
+    ["SEPAY_MERCHANT_ID", ""],
+    ["SEPAY_MERCHANT_ID", "bad id"],
+    ["SEPAY_SECRET_KEY", ""],
+    ["SEPAY_SECRET_KEY", "spsk_live_" + "f".repeat(32)],
+    ["SEPAY_SECRET_KEY", "spsk_test_short"],
+    ["SEPAY_CHECKOUT_URL", "https://pay.sepay.vn/v1/checkout/init"],
+    ["SEPAY_API_URL", "https://pgapi.sepay.vn"],
+    ["SEPAY_RETURN_URL", ""],
+    ["SEPAY_RETURN_URL", "javascript:alert(1)"],
+    ["SEPAY_RETURN_URL", "http://localhost:3000/r#frag"],
+    ["SEPAY_PAYMENT_METHOD", "CARD"],
+    ["SEPAY_POLL_INTERVAL_SECONDS", "0"],
+    ["SEPAY_POLL_INTERVAL_SECONDS", "61"],
+    ["SEPAY_TIMEOUT_MS", "0"],
+  ])("rejects invalid %s without exposing its value", (name, value) => {
+    let message = "";
+    try {
+      paymentConfig({ ...sepayEnvironment(), [name]: value });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe(`Invalid ${name}`);
+  });
+  it("accepts NAPAS transfers and a tighter poll", () => {
+    expect(
+      paymentConfig({
+        ...sepayEnvironment(),
+        SEPAY_PAYMENT_METHOD: "NAPAS_BANK_TRANSFER",
+        SEPAY_POLL_INTERVAL_SECONDS: "2",
+      }).sepay,
+    ).toMatchObject({
+      paymentMethod: "NAPAS_BANK_TRANSFER",
+      pollIntervalSeconds: 2,
+    });
+  });
+});

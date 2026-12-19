@@ -12,6 +12,10 @@ import { confirmPublisher } from "../services/payment-service/src/messaging/conf
 import { PostgresOutboxRepository } from "../services/payment-service/src/infrastructure/outbox.repository";
 import { PostgresCancellationRepository } from "../services/payment-service/src/infrastructure/cancellation.repository";
 import { createCancellationHandler } from "../services/payment-service/src/application/cancel-event-payments";
+import { startSepayReconciler } from "../services/payment-service/src/messaging/sepay-reconciler.worker";
+import * as mockSettlement from "../services/payment-service/src/messaging/mock-settlement.worker";
+import { PostgresSepayRepository } from "../services/payment-service/src/infrastructure/sepay.repository";
+import { SepayHttpClient } from "../services/payment-service/src/infrastructure/sepay.client";
 
 jest.mock("amqplib", () => ({ connect: jest.fn() }));
 jest.mock("../services/payment-service/src/infrastructure/database", () => ({
@@ -50,6 +54,10 @@ jest.mock(
 jest.mock(
   "../services/payment-service/src/application/cancel-event-payments",
   () => ({ createCancellationHandler: jest.fn() }),
+);
+jest.mock(
+  "../services/payment-service/src/messaging/sepay-reconciler.worker",
+  () => ({ startSepayReconciler: jest.fn() }),
 );
 
 const config = () =>
@@ -147,6 +155,16 @@ function setup() {
 }
 
 beforeEach(() => jest.resetAllMocks());
+
+// PAY-18: every console.error call is one JSON log line; drop the clock.
+function logged(log: jest.SpyInstance): Record<string, unknown>[] {
+  return log.mock.calls.map((call) => {
+    expect(call).toHaveLength(1);
+    const { time, ...rest } = JSON.parse(String(call[0]));
+    expect(time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    return rest;
+  });
+}
 
 describe("PAY-05 checkout worker composition", () => {
   it("connects the real handler only to checkout and drains it before releasing owned resources", async () => {
@@ -335,9 +353,13 @@ describe("PAY-05 checkout worker composition", () => {
         report!({ queue: "payment.checkout", kind });
         expect(await worker.completion).toBe("transport");
         expect(dependencies.subscription.stop).toHaveBeenCalledTimes(1);
-        expect(log).toHaveBeenCalledWith(
-          JSON.stringify({ queue: "payment.checkout", kind }),
-        );
+        expect(logged(log)).toContainEqual({
+          level: "error",
+          service: "payment-worker",
+          event: "consumer_failure",
+          queue: "payment.checkout",
+          kind,
+        });
       } finally {
         log.mockRestore();
       }
@@ -356,9 +378,13 @@ describe("PAY-05 checkout worker composition", () => {
         report!({ queue: "payment.event-cancelled", kind });
         expect(await worker.completion).toBe("transport");
         expect(dependencies.cancelSubscription.stop).toHaveBeenCalledTimes(1);
-        expect(log).toHaveBeenCalledWith(
-          JSON.stringify({ queue: "payment.event-cancelled", kind }),
-        );
+        expect(logged(log)).toContainEqual({
+          level: "error",
+          service: "payment-worker",
+          event: "consumer_failure",
+          queue: "payment.event-cancelled",
+          kind,
+        });
       } finally {
         log.mockRestore();
       }
@@ -379,6 +405,60 @@ describe("PAY-05 checkout worker composition", () => {
       expect(dependencies.cancelSubscription.stop).not.toHaveBeenCalled();
       await worker.stop();
       expect(await worker.completion).toBe("stopped");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("logs consumer and relay failures as JSON lines (PAY-18)", async () => {
+    setup();
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const worker = await startPaymentCheckoutWorker(config());
+      jest.mocked(consumePaymentQueue).mock.calls[0][3]!.report!({
+        queue: "payment.checkout",
+        kind: "rejected",
+        attempts: 4,
+        message_id: "10000000-0000-4000-8000-000000000001",
+        correlation_id: "corr-1",
+      });
+      jest.mocked(startOutboxRelay).mock.calls[0][2].report!({
+        kind: "publish-failed",
+        outbox_id: "7",
+      } as never);
+      const all = logged(log);
+      // The mock settlement poller runs for real here; its lines are JSON too.
+      for (const line of all.filter(
+        (entry) => entry.event === "mock_settlement_failure",
+      ))
+        expect(line).toEqual({
+          level: "error",
+          service: "payment-worker",
+          event: "mock_settlement_failure",
+          kind: "poll-failed",
+        });
+      expect(
+        all.filter((entry) => entry.event !== "mock_settlement_failure"),
+      ).toEqual([
+        {
+          level: "error",
+          service: "payment-worker",
+          event: "consumer_failure",
+          queue: "payment.checkout",
+          kind: "rejected",
+          attempts: 4,
+          message_id: "10000000-0000-4000-8000-000000000001",
+          correlation_id: "corr-1",
+        },
+        {
+          level: "error",
+          service: "payment-worker",
+          event: "outbox_relay_failure",
+          kind: "publish-failed",
+          outbox_id: "7",
+        },
+      ]);
+      await worker.stop();
     } finally {
       log.mockRestore();
     }
@@ -406,9 +486,13 @@ describe("PAY-05 checkout worker composition", () => {
       const worker = await startPaymentCheckoutWorker(config());
       const report = jest.mocked(startOutboxRelay).mock.calls[0][2].report;
       report({ kind: "unroutable", outbox_id: "7" });
-      expect(log).toHaveBeenCalledWith(
-        JSON.stringify({ kind: "unroutable", outbox_id: "7" }),
-      );
+      expect(logged(log)).toContainEqual({
+        level: "error",
+        service: "payment-worker",
+        event: "outbox_relay_failure",
+        kind: "unroutable",
+        outbox_id: "7",
+      });
       expect(dependencies.relay.stop).not.toHaveBeenCalled();
       await worker.stop();
       expect(await worker.completion).toBe("stopped");
@@ -427,5 +511,77 @@ describe("PAY-05 checkout worker composition", () => {
     );
     expect(consumePaymentQueue).not.toHaveBeenCalled();
     expect(dependencies.database.$disconnect).toHaveBeenCalledTimes(1);
+  });
+});
+
+// PAY-23 / ADR-0012 DEC-33/38: SePay sandbox replaces the mock poller.
+describe("PAY-23 worker in sepay_sandbox mode", () => {
+  const sepayConfig = () =>
+    paymentConfig({
+      DATABASE_URL: "postgresql://host/payment_test",
+      RABBITMQ_URL: "amqp://host",
+      IDENTITY_URL: "http://identity-service:8080",
+      PAYMENT_SIMULATE_HMAC_SECRET: "fixture-hmac-value-".repeat(3),
+      PAYMENT_PROVIDER_MODE: "sepay_sandbox",
+      SEPAY_MERCHANT_ID: "SP-TEST-NT1234",
+      SEPAY_SECRET_KEY: "spsk_test_" + "f".repeat(32),
+      SEPAY_RETURN_URL: "http://localhost:3000/payments/return",
+      SEPAY_POLL_INTERVAL_SECONDS: "3",
+    });
+
+  it("starts the SePay reconciler, never the mock poller, and stops it first", async () => {
+    const dependencies = setup();
+    const reconciler = {
+      stop: jest.fn(async () => {
+        dependencies.order.push("reconciler-stop");
+      }),
+    };
+    jest.mocked(startSepayReconciler).mockReturnValue(reconciler);
+    const mockPoller = jest.spyOn(mockSettlement, "startMockSettlementPoller");
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const worker = await startPaymentCheckoutWorker(sepayConfig());
+      expect(mockPoller).not.toHaveBeenCalled();
+      expect(startSepayReconciler).toHaveBeenCalledTimes(1);
+      const [deps, options] = jest.mocked(startSepayReconciler).mock.calls[0];
+      expect(options).toEqual({
+        intervalMs: 1000,
+        batchSize: 20,
+        intervalSeconds: 3,
+      });
+      expect(deps.store).toBeInstanceOf(PostgresSepayRepository);
+      expect(deps.gateway).toBeInstanceOf(SepayHttpClient);
+      deps.report({ kind: "provider-unavailable", payment_id: "p" });
+      expect(logged(log)).toContainEqual({
+        level: "error",
+        service: "payment-worker",
+        event: "sepay_reconcile_failure",
+        kind: "provider-unavailable",
+        payment_id: "p",
+      });
+      await worker.stop();
+      expect(dependencies.order.indexOf("reconciler-stop")).toBeGreaterThan(-1);
+      expect(dependencies.order.indexOf("reconciler-stop")).toBeLessThan(
+        dependencies.order.indexOf("db-close"),
+      );
+    } finally {
+      log.mockRestore();
+      mockPoller.mockRestore();
+    }
+  });
+
+  it("keeps the mock poller in mock mode and starts no reconciler", async () => {
+    setup();
+    const mockPoller = jest
+      .spyOn(mockSettlement, "startMockSettlementPoller")
+      .mockReturnValue({ stop: jest.fn(async () => {}) });
+    try {
+      const worker = await startPaymentCheckoutWorker(config());
+      expect(mockPoller).toHaveBeenCalledTimes(1);
+      expect(startSepayReconciler).not.toHaveBeenCalled();
+      await worker.stop();
+    } finally {
+      mockPoller.mockRestore();
+    }
   });
 });

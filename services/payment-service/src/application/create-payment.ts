@@ -82,7 +82,7 @@ export function createPaymentHandler(
   policy: CreationPolicy,
 ): (delivery: PaymentDelivery) => Promise<void> {
   if (
-    !["mock", "manual"].includes(policy.providerMode) ||
+    !["mock", "manual", "sepay_sandbox"].includes(policy.providerMode) ||
     !Number.isInteger(policy.mockDelaySeconds) ||
     policy.mockDelaySeconds < 1 ||
     policy.mockDelaySeconds > 86400

@@ -81,7 +81,13 @@ async function main() {
   ];
   if (!process.argv.includes("--red"))
     tests.push(
+      "tests/payment-test-discovery.spec.ts",
+      "tests/payment-runtime-contracts.spec.ts",
+      "tests/payment-runbook.spec.ts",
+      "tests/payment-demo-lib.spec.ts",
       "tests/payment-config.spec.ts",
+      "tests/payment-logging.spec.ts",
+      "tests/payment-compose.spec.ts",
       "tests/payment-bootstrap.spec.ts",
       "tests/payment-readiness.spec.ts",
       "tests/payment-startup.spec.cjs",
@@ -94,6 +100,7 @@ async function main() {
       "tests/payment-lifecycle-db.spec.ts",
       "tests/payment-settlement.spec.ts",
       "tests/payment-settlement-db.spec.ts",
+      "tests/payment-mock-settlement-worker.spec.ts",
       "tests/payment-outbox-db.spec.ts",
       "tests/payment-outbox-relay.spec.ts",
       "tests/payment-simulate-hmac.spec.ts",
@@ -112,6 +119,13 @@ async function main() {
       "tests/payment-dlq-replay.spec.ts",
       "tests/payment-no-requeue.spec.ts",
       "tests/payment-checkout-worker.spec.ts",
+      "tests/payment-sepay-domain.spec.ts",
+      "tests/payment-sepay-db.spec.ts",
+      "tests/payment-sepay-reconciler.spec.ts",
+      "tests/payment-sepay-http.spec.ts",
+      "tests/payment-sepay-cancel.spec.ts",
+      "tests/payment-sepay-cancel-http.spec.ts",
+      "tests/payment-refund-confirm-http.spec.ts",
       "tests/payment-worker-process.spec.ts",
       "tests/payment-checkout-startup.spec.cjs",
     );

@@ -11,6 +11,15 @@ function delivery() {
 }
 
 describe("PAY-05 ReservationCreated application boundary", () => {
+  it("accepts SePay sandbox without starting the mock schedule", async () => {
+    const createReservation = jest.fn(async () => {});
+    const policy = {
+      providerMode: "sepay_sandbox" as const,
+      mockDelaySeconds: 5,
+    };
+    await createPaymentHandler({ createReservation }, policy)(delivery());
+    expect(createReservation).toHaveBeenCalledWith(expect.any(Object), policy);
+  });
   it("passes an immutable normalized reservation and scheduling policy to the transaction port", async () => {
     const input = delivery();
     const before = structuredClone(input);

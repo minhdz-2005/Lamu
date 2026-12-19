@@ -310,6 +310,8 @@ describe("PAY-04 isolated RabbitMQ topology and delivery", () => {
         queue: "payment.checkout",
         kind: "rejected",
         attempts: 4,
+        message_id: properties.messageId,
+        correlation_id: correlation,
       });
       expect(dead.content).toEqual(bytes);
       expect(dead.properties).toMatchObject({
@@ -359,6 +361,8 @@ describe("PAY-04 isolated RabbitMQ topology and delivery", () => {
           queue,
           kind: "rejected",
           attempts: 4,
+          message_id: message.properties.messageId,
+          correlation_id: message.properties.correlationId,
         });
         expect(dead.content).toEqual(message.bytes);
         expect(dead.properties.headers).toMatchObject({

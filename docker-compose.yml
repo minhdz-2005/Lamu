@@ -1,4 +1,25 @@
 name: lumasoa
+# Payment runtime settings shared by payment-service and payment-worker (PAY-18).
+x-payment-env: &payment-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@payment-db:5432/payment_db
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-luma}:${RABBITMQ_PASSWORD:-local_dev_only}@rabbitmq:5672
+  # Refund RBAC asks Identity (needs the m1 profile up); deny/fault answer 403/502.
+  IDENTITY_URL: http://identity-service:8080
+  # Not required here so other profiles start without it; Payment itself
+  # refuses to start unless it is a random value of at least 32 bytes.
+  PAYMENT_SIMULATE_HMAC_SECRET: ${PAYMENT_SIMULATE_HMAC_SECRET:-}
+  PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-mock}
+  PAYMENT_MOCK_DELAY_SECONDS: ${PAYMENT_MOCK_DELAY_SECONDS:-5}
+  RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
+  PAYMENT_PROBE_TIMEOUT_MS: ${PAYMENT_PROBE_TIMEOUT_MS:-3000}
+  PAYMENT_IDENTITY_TIMEOUT_MS: ${PAYMENT_IDENTITY_TIMEOUT_MS:-3000}
+  # PAY-23 (ADR-0012): read only when PAYMENT_PROVIDER_MODE=sepay_sandbox. The
+  # merchant id and spsk_test_ key come from .env, never from git.
+  SEPAY_MERCHANT_ID: ${SEPAY_MERCHANT_ID:-}
+  SEPAY_SECRET_KEY: ${SEPAY_SECRET_KEY:-}
+  SEPAY_RETURN_URL: ${SEPAY_RETURN_URL:-http://localhost:3000/payments/return}
+  SEPAY_PAYMENT_METHOD: ${SEPAY_PAYMENT_METHOD:-BANK_TRANSFER}
+  SEPAY_POLL_INTERVAL_SECONDS: ${SEPAY_POLL_INTERVAL_SECONDS:-5}
 services:
   identity-migrate:
     profiles: [m1, m3]
@@ -127,6 +148,9 @@ services:
       # GET /api/users/me/notifications reads the inbox from Notification. Same
       # degrade rule: unset ("NOTIFICATION_URL=") answers 503, other routes live.
       NOTIFICATION_URL: ${NOTIFICATION_URL-http://notification-service:8080}
+      # PAY-23: POST /api/payments/checkout (SePay). Unset ("PAYMENT_URL=")
+      # answers 503; Payment itself answers 404 outside sepay_sandbox mode.
+      PAYMENT_URL: ${PAYMENT_URL-http://payment-service:8080}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 bytes}
       JWT_ISSUER: ${JWT_ISSUER:-lumasoa}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lumasoa-frontend}
@@ -212,7 +236,8 @@ services:
         condition: service_healthy
     stop_grace_period: 20s
     networks: [backend]
-  # Payment Service: docker compose --profile payment up --build -d --wait payment-service payment-worker
+  # Payment Service (PAY-18): docker compose --profile payment up --build -d --wait payment-service payment-worker
+  # Internal only (BR-PAY-08): no host port; the Gateway does not route it.
   payment-migrate:
     profiles: [payment]
     build:
@@ -229,22 +254,13 @@ services:
     restart: "no"
   payment-service:
     profiles: [payment]
-    build:
+    build: &payment-build
       context: .
       dockerfile: services/payment-service/Dockerfile
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@payment-db:5432/payment_db?schema=public
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-luma}:${RABBITMQ_PASSWORD:-local_dev_only}@rabbitmq:5672
-      # Ops refund (PAY-16) asks Identity POST /internal/authorization/check.
-      IDENTITY_URL: http://identity-service:8080
-      # Required even at startup: config fails fast when the HMAC secret is missing/short.
-      PAYMENT_SIMULATE_HMAC_SECRET: ${PAYMENT_SIMULATE_HMAC_SECRET:?Set a random PAYMENT_SIMULATE_HMAC_SECRET of at least 32 bytes}
-      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-mock}
-      PAYMENT_MOCK_DELAY_SECONDS: ${PAYMENT_MOCK_DELAY_SECONDS:-5}
-      RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
-      PAYMENT_IDENTITY_TIMEOUT_MS: ${PAYMENT_IDENTITY_TIMEOUT_MS:-3000}
+      <<: *payment-env
       HTTP_LOG: "1"
-    depends_on:
+    depends_on: &payment-depends
       payment-migrate:
         condition: service_completed_successfully
       rabbitmq:
@@ -255,28 +271,17 @@ services:
       timeout: 4s
       retries: 15
     networks: [backend]
-  # Consumes ReservationCreated/EventCancelled, runs the mock settlement poller and the outbox relay.
+  # Consumes payment.checkout / payment.event-cancelled, settles mock
+  # payments and relays the outbox. Same image as payment-service.
   payment-worker:
     profiles: [payment]
-    build:
-      context: .
-      dockerfile: services/payment-service/Dockerfile
+    build: *payment-build
     command: ["node", "services/payment-service/dist/messaging/worker.main.js"]
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-lumasoa}:${POSTGRES_PASSWORD:-local_dev_only}@payment-db:5432/payment_db?schema=public
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-luma}:${RABBITMQ_PASSWORD:-local_dev_only}@rabbitmq:5672
-      IDENTITY_URL: http://identity-service:8080
-      PAYMENT_SIMULATE_HMAC_SECRET: ${PAYMENT_SIMULATE_HMAC_SECRET:?Set a random PAYMENT_SIMULATE_HMAC_SECRET of at least 32 bytes}
-      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-mock}
-      PAYMENT_MOCK_DELAY_SECONDS: ${PAYMENT_MOCK_DELAY_SECONDS:-5}
-      RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
-      PAYMENT_IDENTITY_TIMEOUT_MS: ${PAYMENT_IDENTITY_TIMEOUT_MS:-3000}
-    depends_on:
-      payment-migrate:
-        condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
-    stop_grace_period: 20s
+    environment: *payment-env
+    depends_on: *payment-depends
+    # SIGTERM drains the in-flight delivery, which may sit in the 1s/5s/25s
+    # retry delays (31 s); unacked work returns to the queue otherwise.
+    stop_grace_period: 40s
     networks: [backend]
   identity-db:
     image: postgres:16-alpine
@@ -394,6 +399,8 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-luma}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-local_dev_only}
+      # Same hold as Payment's expires_at; 900 when paying through SePay (DEC-39).
+      RESERVATION_HOLD_TTL_SECONDS: ${RESERVATION_HOLD_TTL_SECONDS:-120}
     depends_on:
       registration-db:
         condition: service_healthy

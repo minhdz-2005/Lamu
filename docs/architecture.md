@@ -150,6 +150,12 @@ Migration seed của Identity tạo đúng 10 mã permission: `org.read`, `org.m
 
 `reservation_id`/`user_id`/`event_id`/`organization_id` là ID tham chiếu, không FK chéo. Luồng MUST: nhận `ReservationCreated` → tạo `payments` ở `PENDING` với `idempotency_key` lấy bằng `reservation_id` của message (một reservation một giao dịch) → mock provider cho kết quả (tự SUCCESS sau `PAYMENT_MOCK_DELAY_SECONDS`, hoặc do `simulate` bấm trong demo) → phát `PaymentSucceeded`/`PaymentFailed`. Nhận `EventCancelled` → refund 100% các giao dịch SUCCESS có cùng `event_id`, phát `RefundCompleted` (quyết định 7). API nội bộ: `GET /internal/payments/{id}`, `GET /internal/payments/by-reservation/{reservationId}`, `POST /internal/payments/{id}/simulate`, `POST /internal/payments/{id}/refund`. STRETCH: `POST /internal/payments` (tạo giao dịch bằng REST), adapter provider thật, báo cáo đối soát.
 
+PAY-23 STRETCH được người dùng duyệt riêng (12/12/2026): SePay sandbox qua hosted form; Gateway JWT checkout và owner check; polling API ngoài lock; TTL 900 giây, không IPN. Metadata provider và `provider_captures` trong payment_db; transaction ID duy nhất chống dùng lại biên nhận. Refund SePay là PENDING_MANUAL, chỉ phát RefundCompleted khi ops xác nhận đã hoàn ngoài ngân hàng. Capture sau FAILED/cancel vẫn ghi receipt và nghĩa vụ hoàn, không đảo final status. Mock MUST giữ nguyên. Chi tiết và giới hạn ở [ADR-0012](adr/0012-sepay-sandbox-provider.md); không cho phép production.
+
+**Bổ sung PAY-23: hủy checkout backend (13/12/2026).**
+
+Người mua gọi Gateway JWT POST /api/payments/cancel; Payment kiểm chủ reservation rồi detail/cancel/reread SePay ngoài lock. Chỉ xác nhận hủy theo provider và committed local state; capture dùng receipt/settlement hiện hữu. Không có migration mới, không publish trực tiếp lên broker và không đọc DB chéo service. 202 chỉ là attempt chưa rõ, chưa có durable cancellation intent. UI return giữ reservation làm nguồn kết quả quota/vé. Hủy giữ chỗ Registration, full compensation PAY-22 và production vẫn ngoài phạm vi; [ADR-0012](adr/0012-sepay-sandbox-provider.md).
+
 ### 3.5 Notification Service (`notification_db`)
 
 **Trách nhiệm:** consumer sự kiện, email/thông báo, retry và theo dõi gửi.
