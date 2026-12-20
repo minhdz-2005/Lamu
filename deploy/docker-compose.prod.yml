@@ -518,10 +518,16 @@ services:
       RABBITMQ_NODENAME: rabbit@rabbitmq
     volumes: [rabbitmq-data:/var/lib/rabbitmq]
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      # Port probe only: rabbitmq-diagnostics spawns a full Erlang VM per run,
+      # which can exceed the timeout on a CPU-throttled host and leave hung
+      # probe processes behind, flipping the container unhealthy mid-deploy.
+      test: ["CMD-SHELL", "nc -z -w 2 127.0.0.1 5672"]
       interval: 10s
       timeout: 5s
       retries: 12
+      # A cold RabbitMQ boot took ~2 min on this CPU-throttled host; do not
+      # count probes as failures until the broker has had time to open 5672.
+      start_period: 180s
     mem_limit: 384m
 
   mailpit:

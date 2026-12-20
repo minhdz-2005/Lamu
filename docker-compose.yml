@@ -362,10 +362,11 @@ services:
     ports:
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD-SHELL", "nc -z -w 2 127.0.0.1 5672"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 12
+      start_period: 180s
     networks: [backend]
 
   identity-worker:
