@@ -679,9 +679,11 @@ p:last-child {
   box-shadow: var(--neu);
 }
 
+/* Panel loại vé cuộn cùng trang, không dính theo viewport: tránh che card
+   trạng thái/CTA (.card.no-print) nằm ngay bên dưới khi cuộn. */
 .sticky-panel {
-  position: sticky;
-  top: calc(var(--header-h) + var(--s-4));
+  position: static;
+  top: auto;
 }
 .sticky-panel h2 {
   font-size: 22px;
@@ -2446,9 +2448,6 @@ tbody tr:last-child td {
   }
   .event-detail-page .split {
     gap: 22px;
-  }
-  .event-detail-page .sticky-panel {
-    position: static;
   }
   .organizer-page > .page-head {
     align-items: stretch;
